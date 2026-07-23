@@ -1,0 +1,9 @@
+# Maintained by ai-model-scout (M1). Shape only — no real entries yet.
+#
+# video_generation:
+#   - name: example-model
+#     provider: example
+#     cost_per_unit: 0.0
+#     notes: ""
+# audio_generation: []
+# image_generation: []

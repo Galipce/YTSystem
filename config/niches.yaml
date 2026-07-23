@@ -1,0 +1,11 @@
+# Maintained by niche-analyzer (M1). Shape only — no real entries yet.
+# Scoring model: CLAUDE.md section 5.2 (0-100, decision rule >= 70 -> pilot channel).
+#
+# - name: example-niche
+#   score: 0
+#   demand: 0
+#   competition_weakness: 0
+#   rpm_geo_value: 0
+#   producibility: 0
+#   policy_risk: 0
+#   multilingual_scalability: 0

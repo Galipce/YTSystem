@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>YTSystem Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>YTSystem Dashboard</h1>
+    <p class="subtitle">M0 skeleton &mdash; populated as Phase 1/2 services land (M1+)</p>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>Niche Scores</h2>
+      <div id="niches" class="empty">No niches scored yet &mdash; niche-analyzer lands in M1.</div>
+    </section>
+
+    <section class="card">
+      <h2>Pipeline Status</h2>
+      <div id="pipeline" class="empty">No videos in the pipeline yet &mdash; production pipeline lands in M2.</div>
+    </section>
+
+    <section class="card">
+      <h2>Channel Metrics</h2>
+      <div class="empty">No channels yet.</div>
+    </section>
+
+    <section class="card">
+      <h2>Revenue</h2>
+      <div class="empty">No revenue data yet.</div>
+    </section>
+  </main>
+
+  <script>
+    async function loadData() {
+      const niches = await fetch('/api/niches').then(r => r.json());
+      if (niches.length) {
+        document.getElementById('niches').textContent = JSON.stringify(niches);
+      }
+      const pipeline = await fetch('/api/pipeline').then(r => r.json());
+      if (Object.keys(pipeline.videos_by_state || {}).length) {
+        document.getElementById('pipeline').textContent = JSON.stringify(pipeline);
+      }
+    }
+    loadData();
+  </script>
+</body>
+</html>

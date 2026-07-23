@@ -1,0 +1,6 @@
+# Maintained by niche-analyzer / analytics feedback loop (CLAUDE.md section 5.3).
+# Per-country prime-time publish windows, refreshed from real Analytics API data.
+#
+# US:
+#   timezone: America/New_York
+#   prime_time_windows: []
