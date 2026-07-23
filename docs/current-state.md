@@ -22,7 +22,9 @@ Shared layer (`shared/`): `config.py` (settings), `db.py` (async engine/session)
 
 Not yet built (M1+ scope): any `services/*` agent (trend_collector, platform_watcher, competitor_scout, niche_analyzer, ai_model_scout, report_builder, idea_gen, script_gen, originality_gate, asset_gen, assembler, thumbnail_gen, metadata_gen, uploader, analytics_collector, performance_analyzer), real prompts, real config values, real cron jobs beyond the heartbeat placeholder.
 
-Verification done this session (see `docs/adr/0001-bootstrap-stack.md` for the stack decisions behind this): `docker compose config` — validated via YAML parse (docker CLI unavailable in this environment); `pytest tests/` — 5 passed, 2 skipped (postgres/redis-dependent tests skip cleanly when those services aren't running, which they weren't in this environment). **Docker build/up and container healthchecks have not been verified end-to-end** — no docker installation available in this session's environment. Run `docker compose up -d` and confirm all 5 containers reach healthy before relying on this stack.
+Verification done this session (see `docs/adr/0001-bootstrap-stack.md` for the stack decisions behind this): `docker compose config` — validated via YAML parse (docker CLI unavailable locally); `pytest tests/` — 5 passed, 2 skipped locally (postgres/redis-dependent tests skip cleanly when those services aren't running).
+
+**End-to-end deployment verified on the production VPS** (Contabo, `docker.galipbadem.com`, managed via Dokploy): all 5 containers (`postgres`, `redis`, `dashboard`, `worker`, `scheduler`) built and reached `healthy` status. `GET /health` on the public dashboard URL returns `{"status":"ok"}`. `alembic upgrade head` was run inside the `dashboard` container and created `videos` + `state_transitions` + `alembic_version` tables in the deployed Postgres — confirmed via `\dt`. Note: this VPS also hosts unrelated projects (`momoandbobo`, `petrichor`) under the same Dokploy instance — scope any future ops commands to the `ytsystem-*` containers only.
 
 ## Finding: infrastructure described in CLAUDE.md §3 did not exist at session start
 
