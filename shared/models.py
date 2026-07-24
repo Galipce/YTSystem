@@ -66,7 +66,7 @@ class TrendSnapshot(Base):
     source: Mapped[str] = mapped_column(String(64), nullable=False)  # "google_trends" | "youtube_trending"
     geo: Mapped[str] = mapped_column(String(8), nullable=False)
     category: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    keyword: Mapped[str] = mapped_column(String(255), nullable=False)
+    keyword: Mapped[str] = mapped_column(Text, nullable=False)  # unbounded: some Trends "rising" queries are full sentences
     metric_type: Mapped[str] = mapped_column(String(32), nullable=False)  # "rising_pct" | "view_count" | etc.
     value: Mapped[float] = mapped_column(Float, nullable=False)
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
