@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, Enum, Float, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -55,3 +55,51 @@ class StateTransition(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     video: Mapped["Video"] = relationship(back_populates="transitions")
+
+
+class TrendSnapshot(Base):
+    """Raw demand signal collected by trend_collector (CLAUDE.md section 5.1/5.2)."""
+
+    __tablename__ = "trend_snapshots"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)  # "google_trends" | "youtube_trending"
+    geo: Mapped[str] = mapped_column(String(8), nullable=False)
+    category: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    keyword: Mapped[str] = mapped_column(String(255), nullable=False)
+    metric_type: Mapped[str] = mapped_column(String(32), nullable=False)  # "rising_pct" | "view_count" | etc.
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PolicyUpdate(Base):
+    """Platform/policy changelog entry collected by platform_watcher (CLAUDE.md section 5.1)."""
+
+    __tablename__ = "policy_updates"
+    __table_args__ = (UniqueConstraint("url", name="uq_policy_updates_url"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(64), nullable=False)  # "youtube_blog" | "creator_insider"
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    url: Mapped[str] = mapped_column(String(1024), nullable=False)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NicheScore(Base):
+    """Scored niche candidate per the CLAUDE.md section 5.2 model (0-100)."""
+
+    __tablename__ = "niche_scores"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    niche: Mapped[str] = mapped_column(String(128), nullable=False)
+    geo: Mapped[str] = mapped_column(String(8), nullable=False)
+    demand_score: Mapped[float] = mapped_column(Float, nullable=False)
+    competition_score: Mapped[float] = mapped_column(Float, nullable=False)
+    rpm_score: Mapped[float] = mapped_column(Float, nullable=False)
+    producibility_score: Mapped[float] = mapped_column(Float, nullable=False)
+    policy_risk_score: Mapped[float] = mapped_column(Float, nullable=False)
+    multilingual_score: Mapped[float] = mapped_column(Float, nullable=False)
+    total_score: Mapped[float] = mapped_column(Float, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

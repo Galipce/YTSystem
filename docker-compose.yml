@@ -55,5 +55,52 @@ services:
       redis:
         condition: service_healthy
 
+  trend_collector:
+    build:
+      context: .
+      dockerfile: services/trend_collector/Dockerfile
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  platform_watcher:
+    build:
+      context: .
+      dockerfile: services/platform_watcher/Dockerfile
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  niche_analyzer:
+    build:
+      context: .
+      dockerfile: services/niche_analyzer/Dockerfile
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  report_builder:
+    build:
+      context: .
+      dockerfile: services/report_builder/Dockerfile
+    env_file: .env
+    volumes:
+      - report_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  report_data:

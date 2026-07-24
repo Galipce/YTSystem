@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
 
     youtube_api_key: str = ""
+    youtube_client_id: str = ""
+    youtube_client_secret: str = ""
+    youtube_refresh_token: str = ""
     youtube_daily_quota_units: int = 10_000
 
     @property

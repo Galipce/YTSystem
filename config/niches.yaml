@@ -1,11 +1,57 @@
-# Maintained by niche-analyzer (M1). Shape only — no real entries yet.
-# Scoring model: CLAUDE.md section 5.2 (0-100, decision rule >= 70 -> pilot channel).
+# Candidate niches for niche_analyzer to score (CLAUDE.md section 5.2).
+# `keywords` drive both trend_collector's Google Trends / YouTube search
+# queries and niche_analyzer's competition-strength lookup.
 #
-# - name: example-niche
-#   score: 0
-#   demand: 0
-#   competition_weakness: 0
-#   rpm_geo_value: 0
-#   producibility: 0
-#   policy_risk: 0
-#   multilingual_scalability: 0
+# producibility / policy_risk / multilingual_scalability are 0-100
+# heuristic estimates (not measured), documented here so they're revisable
+# once we have real production/moderation experience:
+# - producibility: higher = easier for current AI tooling to produce
+#   (faceless narration + stock/AI visuals scores higher than
+#   personality- or gameplay-capture-driven formats)
+# - policy_risk: higher = more scrutiny risk (YMYL/misinformation-adjacent
+#   topics score higher; CLAUDE.md section 2 guardrails apply regardless
+#   of score)
+# - multilingual_scalability: higher = easier to localize across
+#   languages/cultures without losing the content's appeal
+
+US:
+  - niche: finance
+    keywords: ["personal finance tips", "investing for beginners", "budgeting"]
+    producibility: 70
+    policy_risk: 55
+    multilingual_scalability: 65
+  - niche: insurance_legal
+    keywords: ["car insurance explained", "know your rights", "how insurance works"]
+    producibility: 65
+    policy_risk: 70
+    multilingual_scalability: 50
+  - niche: tech_reviews
+    keywords: ["tech review 2026", "best gadgets", "AI tools review"]
+    producibility: 60
+    policy_risk: 20
+    multilingual_scalability: 75
+  - niche: history_documentary
+    keywords: ["history documentary", "what happened to", "ancient history facts"]
+    producibility: 85
+    policy_risk: 30
+    multilingual_scalability: 60
+  - niche: true_crime
+    keywords: ["true crime case", "unsolved mystery", "true crime documentary"]
+    producibility: 80
+    policy_risk: 60
+    multilingual_scalability: 55
+  - niche: self_improvement
+    keywords: ["self improvement", "productivity tips", "how to build discipline"]
+    producibility: 85
+    policy_risk: 15
+    multilingual_scalability: 80
+  - niche: health_fitness
+    keywords: ["home workout", "nutrition tips", "fitness for beginners"]
+    producibility: 70
+    policy_risk: 45
+    multilingual_scalability: 70
+  - niche: gaming_entertainment
+    keywords: ["gaming highlights", "game review", "gameplay walkthrough"]
+    producibility: 55
+    policy_risk: 15
+    multilingual_scalability: 65

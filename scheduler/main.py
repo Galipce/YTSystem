@@ -1,8 +1,9 @@
 """arq scheduler: runs cron jobs only, never queue-consumed job functions.
 
-M1+ services register periodic triggers here (trend-collector polling,
-platform-watcher RSS checks, analytics pulls at +48h/+7d). M0 ships a
-5-minute heartbeat so the container's liveness is provable end-to-end.
+Cron jobs here don't do the work themselves — they enqueue a trigger job
+onto each Phase 1 service's own queue (docs/adr/0002-phase1-service-topology.md),
+so scheduling stays centralized while each service's container does its
+own thing in isolation.
 """
 
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from arq import cron
 from arq.connections import RedisSettings
 
 from shared.config import settings
+from shared.queue import enqueue
 
 HEARTBEAT_KEY = "scheduler:heartbeat"
 
@@ -24,6 +26,28 @@ async def heartbeat(ctx) -> None:
         await r.aclose()
 
 
+async def trigger_trend_collection(ctx) -> None:
+    await enqueue("collect_trends", queue_name="trend_collector")
+
+
+async def trigger_platform_watch(ctx) -> None:
+    await enqueue("watch_platform", queue_name="platform_watcher")
+
+
+async def trigger_niche_analysis(ctx) -> None:
+    await enqueue("analyze_niches", queue_name="niche_analyzer")
+
+
+async def trigger_report_build(ctx) -> None:
+    await enqueue("build_report", queue_name="report_builder")
+
+
 class WorkerSettings:
-    cron_jobs = [cron(heartbeat, minute=set(range(0, 60, 5)))]
+    cron_jobs = [
+        cron(heartbeat, minute=set(range(0, 60, 5))),
+        cron(trigger_trend_collection, hour={3}, minute={0}),
+        cron(trigger_platform_watch, hour={3, 15}, minute={15}),
+        cron(trigger_niche_analysis, hour={4}, minute={0}),
+        cron(trigger_report_build, weekday={0}, hour={5}, minute={0}),
+    ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

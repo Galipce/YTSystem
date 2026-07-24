@@ -1,0 +1,23 @@
+# US YouTube RPM benchmarks (USD, per 1000 views), used by niche_analyzer's
+# RPM/geo scoring factor (CLAUDE.md section 5.2, weight 20%). These are
+# 2026 industry estimates, not measured from our own channels — replace
+# with real Analytics API data once we have publishing history (per
+# CLAUDE.md section 5.4 feedback loop).
+#
+# Sources (fetched 2026-07-24):
+# - https://fluxnote.io/blog/youtube-rpm-by-niche-2026 (finance $50, true crime $9, gaming $3)
+# - https://outlierkit.com/blog/most-profitable-youtube-niches
+# - https://becomeviral.com/blog/youtube-rpm-by-niche
+#
+# rpm_low/rpm_high are USD RPM range midpoint used as rpm_score input;
+# niche_analyzer normalizes against the max across this table.
+
+US:
+  finance: {rpm_low: 28, rpm_high: 40}
+  insurance_legal: {rpm_low: 20, rpm_high: 50}
+  tech_reviews: {rpm_low: 8, rpm_high: 15}
+  history_documentary: {rpm_low: 5, rpm_high: 12}
+  true_crime: {rpm_low: 4, rpm_high: 9}
+  self_improvement: {rpm_low: 5, rpm_high: 10}
+  health_fitness: {rpm_low: 3, rpm_high: 7}
+  gaming_entertainment: {rpm_low: 2, rpm_high: 5}
