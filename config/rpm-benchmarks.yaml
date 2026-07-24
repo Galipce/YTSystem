@@ -1,23 +1,36 @@
-# US YouTube RPM benchmarks (USD, per 1000 views), used by niche_analyzer's
-# RPM/geo scoring factor (CLAUDE.md section 5.2, weight 20%). These are
-# 2026 industry estimates, not measured from our own channels — replace
-# with real Analytics API data once we have publishing history (per
-# CLAUDE.md section 5.4 feedback loop).
+# RPM/geo scoring factor for niche_analyzer (CLAUDE.md section 5.2, weight
+# 20%). Two-part model: a base US RPM band per content category, scaled by
+# a per-country multiplier — not an independently-measured RPM for every
+# (category, country) pair, which would need far more sourcing than is
+# practical right now. Replace with real Analytics API data once we have
+# publishing history (CLAUDE.md section 5.4 feedback loop).
 #
-# Sources (fetched 2026-07-24):
-# - https://fluxnote.io/blog/youtube-rpm-by-niche-2026 (finance $50, true crime $9, gaming $3)
+# Category base RPM sources (fetched 2026-07-24):
+# - https://fluxnote.io/blog/youtube-rpm-by-niche-2026
 # - https://outlierkit.com/blog/most-profitable-youtube-niches
 # - https://becomeviral.com/blog/youtube-rpm-by-niche
-#
-# rpm_low/rpm_high are USD RPM range midpoint used as rpm_score input;
-# niche_analyzer normalizes against the max across this table.
+# finance_markets_weekly / tech_ai_weekly / true_crime_mystery_weekly reuse
+# the closest matching researched vertical (finance, tech reviews, true
+# crime respectively — categories were consolidated into weekly-format
+# names after this research, see niches.yaml). trending_culture_news has
+# no direct source for "weekly viral commentary" specifically — approximated
+# between the researched entertainment ($2-5) and self-improvement ($5-10)
+# bands; revise once we have real data.
+base_rpm_US:
+  finance_markets_weekly: {rpm_low: 28, rpm_high: 40}
+  tech_ai_weekly: {rpm_low: 8, rpm_high: 15}
+  trending_culture_news: {rpm_low: 3, rpm_high: 8}
+  true_crime_mystery_weekly: {rpm_low: 4, rpm_high: 9}
 
-US:
-  finance: {rpm_low: 28, rpm_high: 40}
-  insurance_legal: {rpm_low: 20, rpm_high: 50}
-  tech_reviews: {rpm_low: 8, rpm_high: 15}
-  history_documentary: {rpm_low: 5, rpm_high: 12}
-  true_crime: {rpm_low: 4, rpm_high: 9}
-  self_improvement: {rpm_low: 5, rpm_high: 10}
-  health_fitness: {rpm_low: 3, rpm_high: 7}
-  gaming_entertainment: {rpm_low: 2, rpm_high: 5}
+# Country multipliers relative to US, derived from published 2026 CPM
+# figures (RPM tracks CPM at a roughly constant creator-revenue-share, so
+# the CPM ratio approximates the RPM ratio). Sources (fetched 2026-07-24):
+# - https://incomefromviews.com/blog/youtube-rpm-by-country/ (AU $39.83, US $36.03, CA $32.07, NZ $30.97 CPM)
+# - https://fluxnote.io/guides/youtube-rpm-by-country (IE $19.50 CPM; UK RPM $6.04 cited separately from CPM figures elsewhere — GB multiplier below is a rougher estimate given conflicting source CPMs, revisit when real data exists)
+country_multiplier:
+  US: 1.00
+  AU: 1.11
+  CA: 0.89
+  NZ: 0.86
+  IE: 0.54
+  GB: 0.36

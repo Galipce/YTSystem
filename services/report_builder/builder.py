@@ -13,7 +13,7 @@ from shared.models import NicheScore, PolicyUpdate, TrendSnapshot
 
 BULLETINS_DIR = Path(__file__).resolve().parents[2] / "data" / "bulletins"
 PILOT_THRESHOLD = 70.0
-TOP_N = 3
+TOP_N = 5
 LOOKBACK = timedelta(days=7)
 
 
@@ -67,17 +67,17 @@ def _render_markdown(scores: list[NicheScore], trends: list[TrendSnapshot], poli
         lines.append("_No niche_analyzer run yet._")
     else:
         top = scores[:TOP_N]
-        lines.append("| Niche | Total | Demand | Competition | RPM | Producibility | Policy Risk | Multilingual | Pilot? |")
-        lines.append("|---|---|---|---|---|---|---|---|---|")
+        lines.append("| Niche | Country | Total | Demand | Competition | RPM | Producibility | Policy Risk | Multilingual | Pilot? |")
+        lines.append("|---|---|---|---|---|---|---|---|---|---|")
         for s in top:
             pilot = "✅ yes" if s.total_score >= PILOT_THRESHOLD else "no"
             lines.append(
-                f"| {s.niche} | {s.total_score:.1f} | {s.demand_score:.1f} | {s.competition_score:.1f} "
+                f"| {s.niche} | {s.geo} | {s.total_score:.1f} | {s.demand_score:.1f} | {s.competition_score:.1f} "
                 f"| {s.rpm_score:.1f} | {s.producibility_score:.1f} | {s.policy_risk_score:.1f} "
                 f"| {s.multilingual_score:.1f} | {pilot} |"
             )
         lines.append("")
-        eligible = [s.niche for s in top if s.total_score >= PILOT_THRESHOLD]
+        eligible = [f"{s.niche} ({s.geo})" for s in top if s.total_score >= PILOT_THRESHOLD]
         if eligible:
             lines.append(f"**Action:** {', '.join(eligible)} clear the >= {PILOT_THRESHOLD:.0f} pilot threshold (CLAUDE.md 5.2).")
         else:

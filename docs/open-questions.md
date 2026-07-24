@@ -26,3 +26,9 @@ CLAUDE.md §5.1 names these as a platform-watcher source. There's no dedicated R
 ## 5. niche_analyzer's RPM/producibility/policy-risk/multilingual figures are heuristic
 
 `config/rpm-benchmarks.yaml` is grounded in web-searched 2026 industry estimates (cited in the file), not our own Analytics data — there is no history to measure yet. `config/niches.yaml`'s producibility/policy_risk/multilingual_scalability fields are hand-estimated, documented as revisable. Once channels are live, CLAUDE.md §5.4's feedback loop should replace these with real measured figures.
+
+As of ADR 0003 (2026-07-24), RPM is further approximated as base-US-RPM × a per-country multiplier rather than an independently researched figure per (category, country) pair — see the ADR for why, and revisit once real Analytics data exists.
+
+## 6. Category redesign (ADR 0003) may still not clear the pilot threshold — that's expected, not a bug
+
+The 4 trend-reactive categories × 6 countries give the scoring model a much bigger surface than the original 8-niche, US-only run, but there's no guarantee a combination clears 70 either. CLAUDE.md §5.2's threshold is a decision aid for launching a 10-video pilot, not a hard gate — if nothing clears it after this redesign, the next step is a human call (pick the top-ranked candidate anyway, or expand/adjust the category list further), not more automatic model tweaking.

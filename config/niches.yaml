@@ -1,57 +1,63 @@
-# Candidate niches for niche_analyzer to score (CLAUDE.md section 5.2).
-# `keywords` drive both trend_collector's Google Trends / YouTube search
-# queries and niche_analyzer's competition-strength lookup.
+# Candidate content categories for niche_analyzer (CLAUDE.md section 5.2),
+# redesigned 2026-07-24 per user direction: these are trend-reactive
+# FORMATS, not static evergreen topic verticals. Each category's specific
+# weekly video subject comes from trend_collector's/platform_watcher's
+# signals (this week's market move, this week's AI release, this week's
+# viral story, this week's case) — the category just defines the stable
+# production format/angle, so idea_gen (M2) always has fresh, real,
+# non-repetitive material to work from (satisfies CLAUDE.md section 2's
+# originality requirement structurally, not just via the originality_score
+# gate).
+#
+# All four are chosen to be AI-video-production friendly: voiceover +
+# stock/AI-generated visuals, no on-camera talent or live capture needed.
+#
+# `geos` are the 6 countries niche_analyzer scores every category against
+# (English-language, top YouTube RPM markets per web research — see
+# rpm-benchmarks.yaml for the citations and the country multipliers).
 #
 # producibility / policy_risk / multilingual_scalability are 0-100
-# heuristic estimates (not measured), documented here so they're revisable
-# once we have real production/moderation experience:
-# - producibility: higher = easier for current AI tooling to produce
-#   (faceless narration + stock/AI visuals scores higher than
-#   personality- or gameplay-capture-driven formats)
-# - policy_risk: higher = more scrutiny risk (YMYL/misinformation-adjacent
-#   topics score higher; CLAUDE.md section 2 guardrails apply regardless
-#   of score)
-# - multilingual_scalability: higher = easier to localize across
-#   languages/cultures without losing the content's appeal
+# heuristic estimates (not measured), same convention as before: higher
+# producibility = easier for current AI tooling; higher policy_risk = more
+# scrutiny risk (YMYL/misinformation-adjacent, or CLAUDE.md section 2's
+# reused-content risk for clip-recap-style formats — those guardrails
+# apply regardless of score); higher multilingual_scalability = easier to
+# localize.
 
-US:
-  - niche: finance
-    keywords: ["personal finance tips", "investing for beginners", "budgeting"]
-    producibility: 70
+geos: [US, AU, CA, NZ, IE, GB]
+
+categories:
+  - niche: finance_markets_weekly
+    description: >
+      Weekly market/economy news explainer — this week's stock moves,
+      earnings, rate decisions, crypto news — narrated with charts/slides.
+    keywords: ["stock market news this week", "economy news explained", "market update this week"]
+    producibility: 85
     policy_risk: 55
     multilingual_scalability: 65
-  - niche: insurance_legal
-    keywords: ["car insurance explained", "know your rights", "how insurance works"]
-    producibility: 65
-    policy_risk: 70
-    multilingual_scalability: 50
-  - niche: tech_reviews
-    keywords: ["tech review 2026", "best gadgets", "AI tools review"]
-    producibility: 60
+  - niche: tech_ai_weekly
+    description: >
+      Weekly tech/AI news roundup — new model releases, product launches,
+      industry moves — narrated over screenshots/b-roll, no hands-on demo needed.
+    keywords: ["AI news this week", "tech news this week", "new AI tools this week"]
+    producibility: 80
     policy_risk: 20
     multilingual_scalability: 75
-  - niche: history_documentary
-    keywords: ["history documentary", "what happened to", "ancient history facts"]
-    producibility: 85
-    policy_risk: 30
+  - niche: trending_culture_news
+    description: >
+      Weekly viral/current-events explainer — commentary and context on
+      this week's most-discussed stories, not a clip compilation (CLAUDE.md
+      section 2 forbids reused/derived content — this must be original
+      analysis, never re-uploaded footage).
+    keywords: ["viral news this week", "trending story explained", "what happened this week"]
+    producibility: 75
+    policy_risk: 60
     multilingual_scalability: 60
-  - niche: true_crime
-    keywords: ["true crime case", "unsolved mystery", "true crime documentary"]
+  - niche: true_crime_mystery_weekly
+    description: >
+      Weekly true-crime/unsolved-mystery case update or breaking
+      development — narration-heavy, original research and scripting.
+    keywords: ["true crime update this week", "unsolved mystery case", "crime news this week"]
     producibility: 80
     policy_risk: 60
     multilingual_scalability: 55
-  - niche: self_improvement
-    keywords: ["self improvement", "productivity tips", "how to build discipline"]
-    producibility: 85
-    policy_risk: 15
-    multilingual_scalability: 80
-  - niche: health_fitness
-    keywords: ["home workout", "nutrition tips", "fitness for beginners"]
-    producibility: 70
-    policy_risk: 45
-    multilingual_scalability: 70
-  - niche: gaming_entertainment
-    keywords: ["gaming highlights", "game review", "gameplay walkthrough"]
-    producibility: 55
-    policy_risk: 15
-    multilingual_scalability: 65

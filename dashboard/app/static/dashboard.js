@@ -11,6 +11,10 @@ function humanize(niche) {
   return niche.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function labelFor(n) {
+  return `${humanize(n.niche)} (${n.geo})`;
+}
+
 function fmt(n) {
   return Number(n).toFixed(1);
 }
@@ -55,17 +59,20 @@ function hideTooltip() {
 
 // --- niche score bar chart ----------------------------------------------
 
-function renderNicheChart(niches) {
+const CHART_MAX_ROWS = 12;
+
+function renderNicheChart(allNiches) {
   const container = document.getElementById("niche-chart");
   container.textContent = "";
 
-  if (!niches.length) {
+  if (!allNiches.length) {
     container.innerHTML = '<p class="empty">No niche_analyzer run yet.</p>';
     return;
   }
 
-  const labelWidth = 150;
-  const barAreaWidth = 340;
+  const niches = allNiches.slice(0, CHART_MAX_ROWS);
+  const labelWidth = 210;
+  const barAreaWidth = 300;
   const rowHeight = 32;
   const barHeight = 22;
   const topMargin = 28;
@@ -74,12 +81,20 @@ function renderNicheChart(niches) {
   const width = labelWidth + barAreaWidth + rightPad;
   const height = topMargin + niches.length * rowHeight + bottomMargin;
 
+  if (allNiches.length > CHART_MAX_ROWS) {
+    const note = document.createElement("p");
+    note.className = "empty";
+    note.style.marginTop = "0";
+    note.textContent = `Showing top ${CHART_MAX_ROWS} of ${allNiches.length} (niche × country) combinations — full ranking in the table below.`;
+    container.appendChild(note);
+  }
+
   const svg = svgEl("svg", {
     viewBox: `0 0 ${width} ${height}`,
     width: "100%",
     height: String(height),
     role: "img",
-    "aria-label": "Niche total score by candidate",
+    "aria-label": "Niche total score by candidate and country",
   });
 
   const thresholdX = labelWidth + (PILOT_THRESHOLD / 100) * barAreaWidth;
@@ -112,7 +127,7 @@ function renderNicheChart(niches) {
     const g = svgEl("g", { class: "bar-row", tabindex: "0" });
 
     const label = svgEl("text", { class: "bar-label", x: x0 - 10, y: midY });
-    label.textContent = humanize(n.niche);
+    label.textContent = labelFor(n);
     g.appendChild(label);
 
     const d = `M${x0},${y} L${x1 - r},${y} Q${x1},${y} ${x1},${y + r} L${x1},${y + barHeight - r} Q${x1},${y + barHeight} ${x1 - r},${y + barHeight} L${x0},${y + barHeight} Z`;
@@ -134,7 +149,7 @@ function renderNicheChart(niches) {
       ["Policy risk (inverted)", fmt(n.policy_risk_score)],
       ["Multilingual scale", fmt(n.multilingual_score)],
     ];
-    const onShow = (evt) => showTooltip(evt, `${humanize(n.niche)} — ${fmt(n.total_score)}`, tooltipRows);
+    const onShow = (evt) => showTooltip(evt, `${labelFor(n)} — ${fmt(n.total_score)}`, tooltipRows);
     g.addEventListener("mouseenter", onShow);
     g.addEventListener("mousemove", moveTooltip);
     g.addEventListener("mouseleave", hideTooltip);
@@ -155,6 +170,7 @@ function renderNicheTable(niches) {
   }
   const cols = [
     ["niche", "Niche", false],
+    ["geo", "Country", false],
     ["total_score", "Total", true],
     ["demand_score", "Demand", true],
     ["competition_score", "Competition", true],
@@ -184,7 +200,9 @@ function renderNicheTable(niches) {
     for (const [key, , numeric] of cols) {
       const td = document.createElement("td");
       if (numeric) td.className = "num";
-      td.textContent = key === "niche" ? humanize(n[key]) : fmt(n[key]);
+      if (key === "niche") td.textContent = humanize(n[key]);
+      else if (key === "geo") td.textContent = n[key];
+      else td.textContent = fmt(n[key]);
       tr.appendChild(td);
     }
     const pilotTd = document.createElement("td");
