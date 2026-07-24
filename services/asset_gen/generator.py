@@ -74,7 +74,10 @@ async def run_asset_gen() -> str | None:
             prompt=f"## Script\n\n{video.script}\n\n## Shorts segment\n\n{video.shorts_segment}",
             schema=SCENE_SCHEMA,
             system=_system_prompt(),
-            max_tokens=4096,
+            # The script's full text is echoed back verbatim inside `scenes`,
+            # plus an image_prompt per scene - needs real headroom above the
+            # script's own token count or the JSON gets truncated mid-string.
+            max_tokens=8192,
         )
 
         video_dir = MEDIA_ROOT / str(video.id)
