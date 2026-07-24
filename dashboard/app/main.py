@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -7,7 +8,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
 from shared.db import get_session
-from shared.models import NicheScore
+from shared.models import NicheScore, PolicyUpdate, TrendSnapshot
+
+LOOKBACK = timedelta(days=7)
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -46,6 +49,55 @@ async def niches():
             "policy_risk_score": r.policy_risk_score,
             "multilingual_score": r.multilingual_score,
             "computed_at": r.computed_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/trends")
+async def trends(limit: int = 15):
+    """Recent trend_snapshots (last 7 days), highest value first."""
+    since = datetime.now(timezone.utc) - LOOKBACK
+    async with get_session() as session:
+        result = await session.execute(
+            select(TrendSnapshot)
+            .where(TrendSnapshot.collected_at >= since)
+            .order_by(TrendSnapshot.value.desc())
+            .limit(limit)
+        )
+        rows = result.scalars().all()
+    return [
+        {
+            "source": r.source,
+            "geo": r.geo,
+            "category": r.category,
+            "keyword": r.keyword,
+            "metric_type": r.metric_type,
+            "value": r.value,
+            "collected_at": r.collected_at.isoformat(),
+        }
+        for r in rows
+    ]
+
+
+@app.get("/api/policy-updates")
+async def policy_updates(limit: int = 15):
+    """Recent platform/policy changelog entries (last 7 days)."""
+    since = datetime.now(timezone.utc) - LOOKBACK
+    async with get_session() as session:
+        result = await session.execute(
+            select(PolicyUpdate)
+            .where(PolicyUpdate.collected_at >= since)
+            .order_by(PolicyUpdate.collected_at.desc())
+            .limit(limit)
+        )
+        rows = result.scalars().all()
+    return [
+        {
+            "source": r.source,
+            "title": r.title,
+            "url": r.url,
+            "published_at": r.published_at.isoformat() if r.published_at else None,
         }
         for r in rows
     ]

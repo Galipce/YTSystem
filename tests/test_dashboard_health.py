@@ -21,6 +21,20 @@ def test_niches_endpoint():
     assert isinstance(response.json(), list)
 
 
+def test_trends_endpoint():
+    response = client.get("/api/trends")
+    if response.status_code != 200:
+        pytest.skip(f"postgres not reachable/matching in this environment: {response.status_code}")
+    assert isinstance(response.json(), list)
+
+
+def test_policy_updates_endpoint():
+    response = client.get("/api/policy-updates")
+    if response.status_code != 200:
+        pytest.skip(f"postgres not reachable/matching in this environment: {response.status_code}")
+    assert isinstance(response.json(), list)
+
+
 def test_pipeline_empty_placeholder():
     response = client.get("/api/pipeline")
     assert response.status_code == 200

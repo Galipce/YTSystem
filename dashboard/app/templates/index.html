@@ -8,43 +8,35 @@
 <body>
   <header>
     <h1>YTSystem Dashboard</h1>
-    <p class="subtitle">M0 skeleton &mdash; populated as Phase 1/2 services land (M1+)</p>
+    <p class="subtitle">Phase 1 Intelligence — niche scores, trend signals, platform/policy updates</p>
   </header>
 
-  <main class="grid">
-    <section class="card">
-      <h2>Niche Scores</h2>
-      <div id="niches" class="empty">No niches scored yet &mdash; niche-analyzer lands in M1.</div>
+  <main class="grid wide">
+    <section class="card" style="grid-column: 1 / -1;">
+      <h2>Niche Scores <span class="hint">latest niche_analyzer run, US</span></h2>
+      <div class="chart-legend">
+        <span class="key"><span class="swatch" style="background:var(--series-1)"></span>Below pilot threshold</span>
+        <span class="key"><span class="swatch" style="background:var(--status-good)"></span>Pilot eligible (&ge; 70)</span>
+      </div>
+      <div id="niche-chart"></div>
+    </section>
+
+    <section class="card" style="grid-column: 1 / -1;">
+      <h2>Niche Score Breakdown</h2>
+      <div id="niche-table"></div>
     </section>
 
     <section class="card">
-      <h2>Pipeline Status</h2>
-      <div id="pipeline" class="empty">No videos in the pipeline yet &mdash; production pipeline lands in M2.</div>
+      <h2>Recent Trend Signals <span class="hint">last 7 days</span></h2>
+      <div id="trends-table"></div>
     </section>
 
     <section class="card">
-      <h2>Channel Metrics</h2>
-      <div class="empty">No channels yet.</div>
-    </section>
-
-    <section class="card">
-      <h2>Revenue</h2>
-      <div class="empty">No revenue data yet.</div>
+      <h2>Platform / Policy Updates <span class="hint">last 7 days</span></h2>
+      <div id="policy-table"></div>
     </section>
   </main>
 
-  <script>
-    async function loadData() {
-      const niches = await fetch('/api/niches').then(r => r.json());
-      if (niches.length) {
-        document.getElementById('niches').textContent = JSON.stringify(niches);
-      }
-      const pipeline = await fetch('/api/pipeline').then(r => r.json());
-      if (Object.keys(pipeline.videos_by_state || {}).length) {
-        document.getElementById('pipeline').textContent = JSON.stringify(pipeline);
-      }
-    }
-    loadData();
-  </script>
+  <script src="/static/dashboard.js"></script>
 </body>
 </html>
