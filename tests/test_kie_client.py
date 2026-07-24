@@ -6,10 +6,10 @@ def test_client_constructs_with_default_key():
     assert client._api_key == "test-key"
 
 
-def test_default_model_is_nano_banana_pro():
-    assert DEFAULT_IMAGE_MODEL == "nano-banana-pro"
+def test_default_model_is_nano_banana_2():
+    assert DEFAULT_IMAGE_MODEL == "nano-banana-2"
 
 
 # No automated real-generation test here: each call costs real Kie.ai
-# credits (~18/image). Verified manually this session — see
+# credits (~8/image). Verified manually this session — see
 # config/models.yaml's image_generation notes.

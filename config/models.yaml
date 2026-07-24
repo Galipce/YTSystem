@@ -24,22 +24,23 @@ voice_generation:
 
 image_generation:
   provider: kie.ai
-  model: nano-banana-pro
+  model: nano-banana-2
   adapter: shared/kie_client.py
-  cost: 18 credits/image at 1K resolution (3257 credits ≈ 180 images as of 2026-07-24)
+  cost: 8 credits/image at 1K resolution (3257 credits ≈ 407 images as of 2026-07-24)
   notes: >
     Endpoint shape confirmed 2026-07-24 via
     https://github.com/newtosh/kie-ai-skill and verified live:
     POST /api/v1/jobs/createTask (model + input.{prompt,resolution,
     aspect_ratio,output_format}) → poll GET /api/v1/jobs/recordInfo?taskId=
-    until state=="success" → resultJson.resultUrls. Real test generation
-    (psychology/brain concept art) produced a clean flat-design
-    illustration matching the Psych2Go/Kurzgesagt reference style —
-    good fit for psychology_behavior_daily's still-image + pan/zoom
-    visual approach (see video_generation note below). One quirk
-    observed: the model sometimes bakes a text label into the image
-    unprompted — worth an explicit "no text/labels" prompt instruction
-    in asset_gen.
+    until state=="success" → resultJson.resultUrls.
+    Chosen over nano-banana-pro (18 credits/image, same endpoint) for
+    cost — real side-by-side test generation (psychology/communication
+    concept art, 16:9) produced equally clean Psych2Go/Kurzgesagt-style
+    flat-design output at less than half the credit cost, with no
+    unwanted text baked in (a quirk seen once on the -pro test). An even
+    cheaper `nano-banana-2-lite` variant exists (4 credits/image,
+    verified working) — not chosen because quality/detail at that tier
+    wasn't compared; worth a look if credit budget gets tight.
 
 video_generation: []  # not needed for psychology_behavior_daily's
                        # still-image + pan/zoom visual style; revisit if

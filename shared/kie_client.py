@@ -15,7 +15,7 @@ import httpx
 from shared.config import settings
 
 API_BASE = "https://api.kie.ai/api/v1"
-DEFAULT_IMAGE_MODEL = "nano-banana-pro"
+DEFAULT_IMAGE_MODEL = "nano-banana-2"
 POLL_INTERVAL_SECONDS = 5
 POLL_TIMEOUT_SECONDS = 600
 
