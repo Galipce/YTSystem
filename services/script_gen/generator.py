@@ -16,6 +16,20 @@ PROMPT_PATH = ROOT / "prompts" / "script_gen" / "v1.md"
 SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
 
 
+SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "script": {"type": "string", "description": "The full long-form narration script"},
+        "shorts_segment": {
+            "type": "string",
+            "description": "Verbatim excerpt from script chosen as the self-contained Shorts cut",
+        },
+    },
+    "required": ["script", "shorts_segment"],
+    "additionalProperties": False,
+}
+
+
 def _system_prompt() -> str:
     prompt = PROMPT_PATH.read_text(encoding="utf-8")
     sources = SOURCES_PATH.read_text(encoding="utf-8")
@@ -36,13 +50,16 @@ async def run_script_gen() -> str | None:
             f"Title: {video.title}\n"
             f"Concept anchor: {video.concept_anchor}\n"
             f"{video.brief}\n\n"
-            "Write the full narration script per your instructions."
+            "Write the full narration script and pick the Shorts segment per your instructions."
         )
 
         client = LLMClient()
-        script = await client.generate(prompt=user_prompt, system=_system_prompt(), max_tokens=4096)
+        result_json = await client.generate_json(
+            prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(), max_tokens=6144
+        )
 
-        video.script = script
+        video.script = result_json["script"]
+        video.shorts_segment = result_json["shorts_segment"]
         video.state = VideoState.SCRIPTED
         session.add(
             StateTransition(

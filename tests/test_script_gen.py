@@ -1,4 +1,4 @@
-from services.script_gen.generator import _system_prompt
+from services.script_gen.generator import SCRIPT_SCHEMA, _system_prompt
 
 
 def test_system_prompt_includes_prompt_and_sources():
@@ -6,3 +6,9 @@ def test_system_prompt_includes_prompt_and_sources():
     assert "Grounding rules" in prompt
     assert "credibility_rule" in prompt
     assert "originality_gate" in prompt
+    assert "Shorts" in prompt
+
+
+def test_script_schema_requires_script_and_shorts_segment():
+    assert set(SCRIPT_SCHEMA["required"]) == {"script", "shorts_segment"}
+    assert SCRIPT_SCHEMA["additionalProperties"] is False
