@@ -1,8 +1,27 @@
-# Current State — M0 Inventory
+# Current State — M0/M1 Inventory
 
-> Generated per CLAUDE.md §3/§9 (M0 milestone). Section "Finding" below reflects the repo as found on 2026-07-24 (empty, pre-scaffold). Section "M0 scaffold" reflects what was subsequently built in the same session, after the user chose to bootstrap from zero.
+> Generated per CLAUDE.md §3/§9. Section "Finding" below reflects the repo as found on 2026-07-24 (empty, pre-scaffold). "M0 scaffold" and "M1 scaffold" reflect what was subsequently built, in order, in the same ongoing engagement.
 
-## M0 scaffold (current)
+## M1 scaffold (current — Phase 1 Intelligence MVP)
+
+Four dedicated-queue arq services added (`docs/adr/0002-phase1-service-topology.md`), each its own container/Dockerfile, triggered by `scheduler`'s cron jobs enqueuing onto each service's queue:
+
+| Service | Cron cadence | Writes | Notes |
+|---|---|---|---|
+| `services/trend_collector` | daily 03:00 | `trend_snapshots` | Google Trends (`pytrends`) + YouTube `mostPopular` US. pytrends is rate-limited from this VPS's IP (429s) — YouTube half works, Trends half doesn't currently. |
+| `services/platform_watcher` | every 12h | `policy_updates` | YouTube Official Blog RSS + Creator Insider channel RSS. No AI summarization yet (see open-questions). |
+| `services/niche_analyzer` | daily 04:00 | `niche_scores` | CLAUDE.md §5.2 weighted scoring model; competition weakness from a real YouTube `search.list` call per niche. |
+| `services/report_builder` | weekly Mon 05:00 | `data/bulletins/<ISO-week>.md` | Renders the CLAUDE.md §5.4 weekly bulletin from the above. |
+
+`shared/youtube_client.py` (new): OAuth (client_id/secret/refresh_token, not a plain API key) wrapper over Data API v3, quota-gated through `shared/quota.py`. `config/rpm-benchmarks.yaml` + seeded `config/niches.yaml` (8 US candidate niches) ground the scoring model (sources cited in the yaml). `dashboard`'s `/api/niches` now serves real `niche_scores` rows.
+
+**End-to-end verified live on the VPS** (all 9 containers healthy, migrations 0002+0003 applied): real rows landed in all three new tables, a real bulletin was generated (`data/bulletins/2026-W30.md`, top 3: insurance_legal 62.8, self_improvement 58.0, finance 54.2 — none yet clear the >=70 pilot threshold), and `/api/niches` serves them publicly.
+
+**Known issue found during verification, now fixed in code:** `trend_snapshots.keyword` was originally `VARCHAR(255)` and overflowed on real Google Trends "rising" query text (some are full sentences) — widened to `Text` in migration `0003_widen_trend_keyword.py`.
+
+**Operational gotcha (unresolved, process not code):** Dokploy regenerates this VPS's `.env` from its own internally-stored config on every auto-deploy, silently discarding any vars added by directly editing the file over SSH. The three `YOUTUBE_CLIENT_ID`/`YOUTUBE_CLIENT_SECRET`/`YOUTUBE_REFRESH_TOKEN` vars were added by direct file edit to unblock verification, but **will not survive the next deploy** unless also added through the Dokploy web UI's environment settings for this app. Do that before relying on the scheduled cron jobs long-term.
+
+## M0 scaffold
 
 Services (docker-compose.yml):
 
@@ -20,7 +39,7 @@ Postgres schema (`alembic/versions/0001_initial.py`): `videos` (state machine pe
 
 Shared layer (`shared/`): `config.py` (settings), `db.py` (async engine/session), `models.py` (ORM), `queue.py` (arq pool + enqueue helper), `quota.py` (YouTube API quota guard, cache-first per §8).
 
-Not yet built (M1+ scope): any `services/*` agent (trend_collector, platform_watcher, competitor_scout, niche_analyzer, ai_model_scout, report_builder, idea_gen, script_gen, originality_gate, asset_gen, assembler, thumbnail_gen, metadata_gen, uploader, analytics_collector, performance_analyzer), real prompts, real config values, real cron jobs beyond the heartbeat placeholder.
+Not yet built (M2+ scope): `competitor_scout`, `ai_model_scout` (Phase 1 stragglers — M1 only required trend_collector/platform_watcher/niche_analyzer/report_builder), and all Phase 2 pipeline services (idea_gen, script_gen, originality_gate, asset_gen, assembler, thumbnail_gen, metadata_gen, uploader, analytics_collector, performance_analyzer). See "M1 scaffold" above for what M1 added.
 
 Verification done this session (see `docs/adr/0001-bootstrap-stack.md` for the stack decisions behind this): `docker compose config` — validated via YAML parse (docker CLI unavailable locally); `pytest tests/` — 5 passed, 2 skipped locally (postgres/redis-dependent tests skip cleanly when those services aren't running).
 
