@@ -1,63 +1,78 @@
-# Candidate content categories for niche_analyzer (CLAUDE.md section 5.2),
-# redesigned 2026-07-24 per user direction: these are trend-reactive
-# FORMATS, not static evergreen topic verticals. Each category's specific
-# weekly video subject comes from trend_collector's/platform_watcher's
-# signals (this week's market move, this week's AI release, this week's
-# viral story, this week's case) — the category just defines the stable
-# production format/angle, so idea_gen (M2) always has fresh, real,
-# non-repetitive material to work from (satisfies CLAUDE.md section 2's
-# originality requirement structurally, not just via the originality_score
-# gate).
+# Candidate content categories for niche_analyzer (CLAUDE.md section 5.2).
 #
-# All four are chosen to be AI-video-production friendly: voiceover +
-# stock/AI-generated visuals, no on-camera talent or live capture needed.
+# v4 (2026-07-24, per user direction): score 6 DISTINCT daily-format
+# categories with real YouTube data before merging any of them — the v3
+# attempt pre-merged finance+tech based on the scorer's own judgment,
+# and the user asked to see broader options scored empirically instead
+# of merged on assumption. See docs/adr/0004-broaden-category-research.md.
+#
+# Each is still a trend-reactive FORMAT (not a fixed topic list) — the
+# specific daily video subject comes from trend_collector's/
+# platform_watcher's live signals, whichever angle is most newsworthy
+# that day. All six are chosen to be AI-video-production friendly:
+# voiceover + stock/AI-generated visuals, no on-camera talent or live
+# capture needed.
 #
 # `geos` are the 6 countries niche_analyzer scores every category against
-# (English-language, top YouTube RPM markets per web research — see
-# rpm-benchmarks.yaml for the citations and the country multipliers).
+# (English-language, top YouTube RPM markets — see rpm-benchmarks.yaml).
 #
 # producibility / policy_risk / multilingual_scalability are 0-100
-# heuristic estimates (not measured), same convention as before: higher
-# producibility = easier for current AI tooling; higher policy_risk = more
-# scrutiny risk (YMYL/misinformation-adjacent, or CLAUDE.md section 2's
-# reused-content risk for clip-recap-style formats — those guardrails
-# apply regardless of score); higher multilingual_scalability = easier to
-# localize.
+# heuristic estimates (not measured); see rpm-benchmarks.yaml for RPM
+# sources.
 
 geos: [US, AU, CA, NZ, IE, GB]
 
 categories:
-  - niche: finance_markets_weekly
+  - niche: finance_markets_daily
     description: >
-      Weekly market/economy news explainer — this week's stock moves,
-      earnings, rate decisions, crypto news — narrated with charts/slides.
-    keywords: ["stock market news this week", "economy news explained", "market update this week"]
+      Daily markets/economy news briefing — rate decisions, earnings,
+      crypto moves — narrated with charts/slides.
+    keywords: ["stock market news today", "economy news explained", "market update today"]
     producibility: 85
     policy_risk: 55
     multilingual_scalability: 65
-  - niche: tech_ai_weekly
+  - niche: ai_tech_daily
     description: >
-      Weekly tech/AI news roundup — new model releases, product launches,
-      industry moves — narrated over screenshots/b-roll, no hands-on demo needed.
-    keywords: ["AI news this week", "tech news this week", "new AI tools this week"]
-    producibility: 80
+      Daily AI/tech news briefing — model releases, product launches,
+      industry moves — narrated over screenshots/b-roll. Highest
+      researched RPM band of the six; thematically on-brand for an
+      AI-production shop.
+    keywords: ["AI news today", "new AI tools today", "tech news today"]
+    producibility: 82
     policy_risk: 20
-    multilingual_scalability: 75
-  - niche: trending_culture_news
+    multilingual_scalability: 78
+  - niche: science_discovery_daily
     description: >
-      Weekly viral/current-events explainer — commentary and context on
-      this week's most-discussed stories, not a clip compilation (CLAUDE.md
+      Daily science/space/discovery news briefing — new research,
+      space missions, breakthroughs — narrated with stock/AI visuals.
+    keywords: ["science news today", "new scientific discovery", "space discovery news"]
+    producibility: 80
+    policy_risk: 25
+    multilingual_scalability: 75
+  - niche: psychology_behavior_daily
+    description: >
+      Daily psychology/human-behavior explainer — cognitive biases,
+      relationships, social dynamics — pure voiceover + abstract/stock
+      visuals, very low production complexity, low reported competition.
+    keywords: ["psychology facts today", "human behavior explained", "why we do this psychology"]
+    producibility: 88
+    policy_risk: 30
+    multilingual_scalability: 72
+  - niche: trending_culture_daily
+    description: >
+      Daily viral/current-events explainer — commentary and context on
+      the day's most-discussed stories, not a clip compilation (CLAUDE.md
       section 2 forbids reused/derived content — this must be original
       analysis, never re-uploaded footage).
-    keywords: ["viral news this week", "trending story explained", "what happened this week"]
+    keywords: ["trending news today", "viral story explained", "what happened today"]
     producibility: 75
     policy_risk: 60
     multilingual_scalability: 60
-  - niche: true_crime_mystery_weekly
+  - niche: true_crime_mystery_daily
     description: >
-      Weekly true-crime/unsolved-mystery case update or breaking
+      Daily true-crime/unsolved-mystery case update or breaking
       development — narration-heavy, original research and scripting.
-    keywords: ["true crime update this week", "unsolved mystery case", "crime news this week"]
+    keywords: ["true crime update today", "unsolved mystery case", "crime news today"]
     producibility: 80
     policy_risk: 60
     multilingual_scalability: 55

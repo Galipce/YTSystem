@@ -19,11 +19,11 @@ def _score(niche: str, total: float) -> NicheScore:
 
 
 def test_render_marks_pilot_eligible_niche():
-    scores = [_score("finance_markets_weekly", PILOT_THRESHOLD + 5), _score("tech_ai_weekly", PILOT_THRESHOLD - 20)]
+    scores = [_score("finance_markets_daily", PILOT_THRESHOLD + 5), _score("ai_tech_daily", PILOT_THRESHOLD - 20)]
     markdown = _render_markdown(scores, [], [])
 
-    assert "finance_markets_weekly" in markdown
-    assert "Action:** finance_markets_weekly (US) clear" in markdown
+    assert "finance_markets_daily" in markdown
+    assert "Action:** finance_markets_daily (US) clear" in markdown
 
 
 def test_render_handles_empty_data():

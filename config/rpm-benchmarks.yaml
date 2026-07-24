@@ -9,18 +9,16 @@
 # - https://fluxnote.io/blog/youtube-rpm-by-niche-2026
 # - https://outlierkit.com/blog/most-profitable-youtube-niches
 # - https://becomeviral.com/blog/youtube-rpm-by-niche
-# finance_markets_weekly / tech_ai_weekly / true_crime_mystery_weekly reuse
-# the closest matching researched vertical (finance, tech reviews, true
-# crime respectively — categories were consolidated into weekly-format
-# names after this research, see niches.yaml). trending_culture_news has
-# no direct source for "weekly viral commentary" specifically — approximated
-# between the researched entertainment ($2-5) and self-improvement ($5-10)
-# bands; revise once we have real data.
+# - https://air.io/en/air-data-findings/which-youtube-niche-makes-the-most-money-in-2026-ranked-by-real-rpm-and-cpm (Education & Science $10.22 median)
+# - https://virvid.ai/blog/best-ai-niches-faceless-channels-2026 (AI & Technology $15-35 RPM; psychology ~$7 RPM, dark psychology sub-niche)
+# - https://www.earngenix.com/blog/most-profitable-youtube-niches-in-2026 (a conflicting, notably lower Finance & Investing figure, $9-11 — aggregator sources disagree substantially on finance; band widened below to reflect that rather than picking one source silently)
 base_rpm_US:
-  finance_markets_weekly: {rpm_low: 28, rpm_high: 40}
-  tech_ai_weekly: {rpm_low: 8, rpm_high: 15}
-  trending_culture_news: {rpm_low: 3, rpm_high: 8}
-  true_crime_mystery_weekly: {rpm_low: 4, rpm_high: 9}
+  finance_markets_daily: {rpm_low: 15, rpm_high: 35}       # sources disagree ($9-11 vs $28-40); widened band, not narrowed
+  ai_tech_daily: {rpm_low: 15, rpm_high: 35}
+  science_discovery_daily: {rpm_low: 8, rpm_high: 13}       # centered on the $10.22 median citation
+  psychology_behavior_daily: {rpm_low: 5, rpm_high: 9}      # centered on the ~$7 citation
+  trending_culture_daily: {rpm_low: 3, rpm_high: 8}         # no direct source for this exact format; approximated
+  true_crime_mystery_daily: {rpm_low: 4, rpm_high: 9}
 
 # Country multipliers relative to US, derived from published 2026 CPM
 # figures (RPM tracks CPM at a roughly constant creator-revenue-share, so

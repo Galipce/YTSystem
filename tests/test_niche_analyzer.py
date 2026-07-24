@@ -34,5 +34,5 @@ def test_rpm_score_highest_combo_scores_100():
 
 
 def test_rpm_score_unknown_niche_is_zero():
-    rpm_doc = {"base_rpm_US": {"finance_markets_weekly": {"rpm_low": 28, "rpm_high": 40}}, "country_multiplier": {"US": 1.0}}
+    rpm_doc = {"base_rpm_US": {"finance_markets_daily": {"rpm_low": 28, "rpm_high": 40}}, "country_multiplier": {"US": 1.0}}
     assert _rpm_score("nonexistent_niche", "US", rpm_doc) == 0.0
