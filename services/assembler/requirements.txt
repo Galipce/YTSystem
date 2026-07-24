@@ -1,0 +1,1 @@
+# no extra Python deps - ffmpeg/ffprobe binaries installed via apt in the Dockerfile.

@@ -16,11 +16,15 @@ script_generation:
 voice_generation:
   provider: elevenlabs
   model: eleven_flash_v2_5
+  voice_id: SAz9YHcvj6GT2YYXdXww  # "River" - Relaxed, Neutral, Informative (american, neutral gender)
   adapter: shared/tts_client.py
   notes: >
-    Verified real synthesis 2026-07-24 (41KB MP3 from a test string).
-    voice_id TBD — pick a voice during script_gen/asset_gen build-out,
-    record it here once chosen.
+    Verified real synthesis 2026-07-24 (41KB MP3 from a test string, then
+    an 87KB MP3 from real script narration text using River). Chosen from
+    the account's voice list for the pure-facts/informative content style
+    (config/psychology_sources.yaml's content_style) — calm and neutral
+    rather than hyped/social-media-energetic, and gender-neutral fits a
+    faceless channel better than a strongly gendered voice.
 
 image_generation:
   provider: kie.ai

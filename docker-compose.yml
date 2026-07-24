@@ -31,6 +31,8 @@ services:
     env_file: .env
     ports:
       - "${DASHBOARD_PORT:-8000}:8000"
+    volumes:
+      - report_data:/app/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -128,6 +130,32 @@ services:
       context: .
       dockerfile: services/originality_gate/Dockerfile
     env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  asset_gen:
+    build:
+      context: .
+      dockerfile: services/asset_gen/Dockerfile
+    env_file: .env
+    volumes:
+      - report_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  assembler:
+    build:
+      context: .
+      dockerfile: services/assembler/Dockerfile
+    env_file: .env
+    volumes:
+      - report_data:/app/data
     depends_on:
       postgres:
         condition: service_healthy

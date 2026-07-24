@@ -1,0 +1,47 @@
+from pathlib import Path
+
+import pytest
+
+from services.assembler.renderer import (
+    FPS,
+    LONG_HEIGHT,
+    LONG_WIDTH,
+    MAX_ZOOM,
+    SHORTS_HEIGHT,
+    SHORTS_WIDTH,
+    ZOOM_RATE,
+    _concat,
+)
+
+
+def test_dimensions_and_rates_are_sane():
+    assert LONG_WIDTH > LONG_HEIGHT  # 16:9 landscape
+    assert SHORTS_HEIGHT > SHORTS_WIDTH  # 9:16 portrait
+    assert FPS > 0
+    assert 0 < ZOOM_RATE < 1
+    assert MAX_ZOOM > 1
+
+
+@pytest.mark.asyncio
+async def test_concat_writes_filelist(tmp_path, monkeypatch):
+    calls = []
+
+    async def fake_run(cmd):
+        calls.append(cmd)
+
+    monkeypatch.setattr("services.assembler.renderer._run", fake_run)
+
+    clip_a = tmp_path / "clip_0.mp4"
+    clip_b = tmp_path / "clip_1.mp4"
+    clip_a.touch()
+    clip_b.touch()
+    out_path = tmp_path / "video.mp4"
+
+    await _concat([clip_a, clip_b], out_path)
+
+    filelist = tmp_path / "video_filelist.txt"
+    content = filelist.read_text()
+    assert f"file '{clip_a}'" in content
+    assert f"file '{clip_b}'" in content
+    assert len(calls) == 1
+    assert calls[0][0] == "ffmpeg"

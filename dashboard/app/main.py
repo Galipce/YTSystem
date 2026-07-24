@@ -8,14 +8,17 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
 from shared.db import get_session
-from shared.models import NicheScore, PolicyUpdate, TrendSnapshot
+from shared.models import NicheScore, PolicyUpdate, TrendSnapshot, Video
 
 LOOKBACK = timedelta(days=7)
 
 BASE_DIR = Path(__file__).resolve().parent
+MEDIA_ROOT = BASE_DIR.parents[1] / "data" / "media"
+MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="YTSystem Dashboard")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
 
@@ -105,10 +108,45 @@ async def policy_updates(limit: int = 15):
 
 @app.get("/api/pipeline")
 async def pipeline():
-    """Populated once the M2 production pipeline exists. Empty for now."""
-    return {"videos_by_state": {}}
+    """Video counts by state (M2 production pipeline)."""
+    async with get_session() as session:
+        result = await session.execute(select(Video.state))
+        states = [row[0].value for row in result.all()]
+    counts: dict[str, int] = {}
+    for state in states:
+        counts[state] = counts.get(state, 0) + 1
+    return {"videos_by_state": counts}
+
+
+@app.get("/api/videos")
+async def videos(limit: int = 20):
+    """Recent pipeline videos, newest first."""
+    async with get_session() as session:
+        result = await session.execute(select(Video).order_by(Video.created_at.desc()).limit(limit))
+        rows = result.scalars().all()
+    return [
+        {
+            "id": str(r.id),
+            "title": r.title,
+            "niche": r.niche,
+            "state": r.state.value,
+            "originality_score": r.originality_score,
+            "video_path": r.video_path,
+            "shorts_video_path": r.shorts_video_path,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]
 
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {})
+
+
+@app.get("/videos", response_class=HTMLResponse)
+async def videos_page(request: Request):
+    async with get_session() as session:
+        result = await session.execute(select(Video).order_by(Video.created_at.desc()).limit(20))
+        rows = result.scalars().all()
+    return templates.TemplateResponse(request, "videos.html", {"videos": rows})

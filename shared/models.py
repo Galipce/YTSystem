@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -40,6 +40,9 @@ class Video(Base):
     script: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen output (narration text)
     shorts_segment: Mapped[str | None] = mapped_column(Text, nullable=True)  # verbatim excerpt of `script` for the Shorts cut
     originality_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # originality_gate: 0-100, higher = more distinct from recent scripts
+    assets_manifest: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # asset_gen: scene narration/image/audio file map, see services/asset_gen
+    video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
+    shorts_video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

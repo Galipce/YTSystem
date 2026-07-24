@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>YTSystem — Videos</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .video-card { grid-column: span 1; }
+    .video-card video { width: 100%; border-radius: 8px; background: #000; }
+    .video-card.shorts video { max-width: 260px; display: block; margin: 0 auto; }
+    .video-meta { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text-secondary); }
+    .video-meta .title { color: var(--text-primary); font-weight: 600; display: block; margin-bottom: 0.2rem; }
+    .clips { display: flex; gap: 1rem; margin-top: 0.75rem; flex-wrap: wrap; }
+    .clips > div { flex: 1; min-width: 220px; }
+    .clips h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0 0 0.4rem; }
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; }
+    nav.top a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a></nav>
+    <h1>Pipeline Videos</h1>
+    <p class="subtitle">Generated psychology_behavior_daily videos — state, originality score, and playable output</p>
+  </header>
+
+  <main class="grid wide">
+    {% for v in videos %}
+    <section class="card video-card">
+      <h2>{{ v.state.value }}
+        {% if v.originality_score is not none %}<span class="hint">originality {{ "%.1f"|format(v.originality_score) }}</span>{% endif %}
+      </h2>
+      <span class="video-meta title">{{ v.title or "(untitled)" }}</span>
+      <div class="video-meta">{{ v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</div>
+
+      {% if v.video_path or v.shorts_video_path %}
+      <div class="clips">
+        {% if v.video_path %}
+        <div>
+          <h3>Long-form</h3>
+          <video controls preload="metadata" src="/media/{{ v.video_path }}"></video>
+        </div>
+        {% endif %}
+        {% if v.shorts_video_path %}
+        <div>
+          <h3>Shorts</h3>
+          <video controls preload="metadata" src="/media/{{ v.shorts_video_path }}" style="max-width:220px;display:block;"></video>
+        </div>
+        {% endif %}
+      </div>
+      {% else %}
+      <p class="empty">Not assembled yet (state: {{ v.state.value }}).</p>
+      {% endif %}
+    </section>
+    {% else %}
+    <p class="empty">No videos yet.</p>
+    {% endfor %}
+  </main>
+</body>
+</html>

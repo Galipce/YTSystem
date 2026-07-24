@@ -1,0 +1,119 @@
+"""Renders the actual mp4s from an ASSETS_READY video's assets_manifest:
+one Ken-Burns-style pan/zoom clip per scene (ffmpeg zoompan), concatenated
+into the long-form video, plus a separate vertical clip for the Shorts
+cut. No motion-video generation needed (config/models.yaml's
+video_generation is intentionally empty) — just image + audio + ffmpeg.
+"""
+
+import asyncio
+import uuid
+from pathlib import Path
+
+from sqlalchemy import select
+
+from shared.db import get_session
+from shared.models import StateTransition, Video, VideoState
+
+MEDIA_ROOT = Path(__file__).resolve().parents[2] / "data" / "media"
+
+FPS = 30
+ZOOM_RATE = 0.0008
+MAX_ZOOM = 1.15
+LONG_WIDTH, LONG_HEIGHT = 1920, 1080
+SHORTS_WIDTH, SHORTS_HEIGHT = 1080, 1920
+
+
+async def _run(cmd: list[str]) -> None:
+    proc = await asyncio.create_subprocess_exec(
+        *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    _, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(f"{cmd[0]} failed: {stderr.decode(errors='replace')[-2000:]}")
+
+
+async def _ffprobe_duration(path: Path) -> float:
+    proc = await asyncio.create_subprocess_exec(
+        "ffprobe",
+        "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        str(path),
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate()
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffprobe failed: {stderr.decode(errors='replace')}")
+    return float(stdout.decode().strip())
+
+
+async def _render_clip(image_path: Path, audio_path: Path, out_path: Path, width: int, height: int) -> None:
+    duration = await _ffprobe_duration(audio_path)
+    frames = max(1, int(duration * FPS))
+    zoompan = f"zoompan=z='min(zoom+{ZOOM_RATE},{MAX_ZOOM})':d={frames}:s={width}x{height}:fps={FPS}"
+    filter_complex = f"[0:v]scale={width * 2}:{height * 2},{zoompan},format=yuv420p[v]"
+    await _run(
+        [
+            "ffmpeg", "-y",
+            "-loop", "1", "-i", str(image_path),
+            "-i", str(audio_path),
+            "-filter_complex", filter_complex,
+            "-map", "[v]", "-map", "1:a",
+            "-c:v", "libx264", "-c:a", "aac",
+            "-t", f"{duration:.3f}",
+            str(out_path),
+        ]
+    )
+
+
+async def _concat(clip_paths: list[Path], out_path: Path) -> None:
+    filelist = out_path.parent / f"{out_path.stem}_filelist.txt"
+    filelist.write_text("".join(f"file '{p}'\n" for p in clip_paths), encoding="utf-8")
+    await _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(filelist), "-c", "copy", str(out_path)])
+
+
+async def run_assembler() -> str | None:
+    async with get_session() as session:
+        result = await session.execute(
+            select(Video).where(Video.state == VideoState.ASSETS_READY).order_by(Video.created_at.asc()).limit(1)
+        )
+        video = result.scalar_one_or_none()
+        if video is None:
+            return None
+
+        video_dir = MEDIA_ROOT / str(video.id)
+        manifest = video.assets_manifest
+
+        clip_paths = []
+        for i, scene in enumerate(manifest["scenes"]):
+            clip_path = video_dir / f"clip_{i}.mp4"
+            await _render_clip(video_dir / scene["image"], video_dir / scene["audio"], clip_path, LONG_WIDTH, LONG_HEIGHT)
+            clip_paths.append(clip_path)
+
+        final_path = video_dir / "video.mp4"
+        await _concat(clip_paths, final_path)
+
+        shorts_path = video_dir / "shorts.mp4"
+        await _render_clip(
+            video_dir / manifest["shorts"]["image"],
+            video_dir / manifest["shorts"]["audio"],
+            shorts_path,
+            SHORTS_WIDTH,
+            SHORTS_HEIGHT,
+        )
+
+        video.video_path = f"{video.id}/video.mp4"
+        video.shorts_video_path = f"{video.id}/shorts.mp4"
+        video.state = VideoState.ASSEMBLED
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=VideoState.ASSETS_READY,
+                to_state=VideoState.ASSEMBLED,
+                reason=f"assembler: {len(clip_paths)} scenes rendered + concatenated, shorts clip rendered",
+            )
+        )
+        await session.commit()
+        return str(video.id)
