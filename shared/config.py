@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     youtube_refresh_token: str = ""
     youtube_daily_quota_units: int = 10_000
 
+    # M2 production pipeline (config/models.yaml records which task uses which)
+    anthropic_api_key: str = ""
+    elevenlabs_api_key: str = ""
+    kie_api_key: str = ""
+
     @property
     def database_url(self) -> str:
         return (

@@ -1,0 +1,87 @@
+# Curated grounding corpus for the psychology_behavior_daily channel
+# (services/idea_gen, services/script_gen — M2). This is NOT a corpus to
+# quote or paraphrase from — CLAUDE.md section 2 forbids reused/derived
+# content, and copying book text would also be a copyright problem.
+# It exists so idea_gen/script_gen anchor every video on an established,
+# named, real psychological concept (explained in fully original wording)
+# instead of inventing pop-psychology-sounding claims.
+#
+# Research grounding this file (fetched 2026-07-24):
+# - https://bookauthority.org/books/best-psychology-books
+# - https://academicinfluence.com/inflection/study-guides/psychology-influential-books
+# - https://www.mindbodygreen.com/articles/best-books-on-attachment-theory
+# - https://cognitiontoday.com/top-5-psychology-channels-on-youtube/
+# - https://fluxnote.io/blog/psychology-facts-youtube-channel-guide-2026-start-and-monetize
+# - https://ajkumar.com/strategy/psychology-first-youtube/ (format-performance data below)
+
+# The single most important finding from format research: pure
+# psychology facts/insights content reaches viral status in 1-3 months
+# and gets 80%+ completion rates with a strong 3-second hook, versus
+# 6-9 months for generic motivation/self-help content. Content strategy
+# conclusion: lead with a real psychological concept/finding, not a
+# motivational message — motivation can be an implicit takeaway, never
+# the headline.
+content_style: pure_facts_and_insights   # not generic self-help/motivation
+
+# Credibility heuristic (from research on distinguishing real psychology
+# books from pop-psychology grift): if a claim names a real researcher,
+# a real study, or a well-established named effect/bias, it's usable.
+# If a claim promises "secret techniques to control anyone" and names no
+# researcher, it's rejected outright — never scripted, regardless of how
+# engaging it sounds. script_gen must enforce this per-claim, not just
+# per-video.
+credibility_rule: >
+  Only script claims that cite a named psychologist, a named study, or a
+  well-established named psychological effect/bias/theory. Reject any
+  claim that offers "secret" manipulation/control techniques without a
+  named source — these are the clearest tell of pop-psychology grift,
+  per the research behind this file.
+
+# Trusted authors/books, by concept area — idea_gen draws topic seeds
+# from these named concepts; script_gen explains the CONCEPT in original
+# wording, never quotes or paraphrases the source text.
+trusted_sources:
+  cognitive_biases_and_decision_making:
+    - author: Daniel Kahneman
+      work: "Thinking, Fast and Slow"
+      concepts: [System 1 vs System 2 thinking, anchoring, availability heuristic, loss aversion]
+  persuasion_and_social_influence:
+    - author: Robert Cialdini
+      work: Influence
+      concepts: [reciprocity, commitment and consistency, social proof, authority, liking, scarcity]
+      caution: >
+        Verify the author name carefully — imposter titles like
+        "Manipulation Through Dark Psychology by Craig Cialdini" trade on
+        the real Robert Cialdini's name. Only the real Cialdini's
+        documented six principles are usable.
+  attachment_and_relationships:
+    - author: Amir Levine & Rachel Heller
+      work: Attached
+      concepts: [anxious/avoidant/secure attachment styles]
+    - author: Sue Johnson
+      work: Hold Me Tight
+      concepts: [emotionally focused therapy, adult attachment in couples]
+    - author: John Bowlby / Mary Ainsworth
+      work: foundational attachment theory research
+      concepts: [attachment theory origins, strange situation study]
+  emotional_intelligence:
+    - author: Daniel Goleman
+      work: Emotional Intelligence
+      concepts: [self-awareness, self-regulation, empathy, social skill]
+  social_psychology_of_relationships:
+    - author: Eric Berne
+      work: Games People Play
+      concepts: [transactional analysis, social "games" and roles]
+
+# Reference channels — studied for FORMAT/pacing conventions only (hook
+# structure, video length, visual style benchmarks), never for content or
+# scripts. Never reuse or closely imitate their actual videos (CLAUDE.md
+# section 2's originality requirement, plus real-variation script_gen
+# rules).
+format_reference_channels:
+  - name: Psych2Go
+    style_notes: "Animated, bite-sized, 'applied psychology', high accessibility"
+  - name: Kurzgesagt
+    style_notes: "Pop-science framing, higher production value, strong hooks"
+  - name: Charisma on Command
+    style_notes: "Analysis-driven self-development framing"

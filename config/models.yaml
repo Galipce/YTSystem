@@ -1,9 +1,41 @@
-# Maintained by ai-model-scout (M1). Shape only — no real entries yet.
-#
-# video_generation:
-#   - name: example-model
-#     provider: example
-#     cost_per_unit: 0.0
-#     notes: ""
-# audio_generation: []
-# image_generation: []
+# Maintained by ai-model-scout (M2). Model/provider choices for the
+# psychology_behavior_daily production pipeline — CLAUDE.md section 6:
+# "Model çağrıları adapter pattern ile soyutlanır (model değişimi tek
+# satır config)". Real credentials validated 2026-07-24 (see
+# docs/current-state.md).
+
+script_generation:
+  provider: anthropic
+  model: claude-opus-4-8
+  adapter: shared/llm_client.py
+  notes: >
+    Used by idea_gen + script_gen. Chosen for quality/grounding reliability
+    over cost — script accuracy (config/psychology_sources.yaml's
+    credibility_rule) matters more here than token cost.
+
+voice_generation:
+  provider: elevenlabs
+  model: eleven_flash_v2_5
+  adapter: shared/tts_client.py
+  notes: >
+    Verified real synthesis 2026-07-24 (41KB MP3 from a test string).
+    voice_id TBD — pick a voice during script_gen/asset_gen build-out,
+    record it here once chosen.
+
+image_generation:
+  provider: kie.ai
+  model: TBD
+  adapter: TBD (not yet built)
+  notes: >
+    Account verified 2026-07-24 (3257 credits, api.kie.ai auth confirmed
+    via GET /api/v1/chat/credit). Kie.ai's image-generation endpoint is an
+    async task-create + poll pattern (per docs.kie.ai), but the exact
+    endpoint path/payload schema wasn't available from the public docs
+    fetched this session — needs the model-specific playground page or
+    their API reference before writing shared/kie_client.py's image
+    method. Do not guess the request shape; verify first (CLAUDE.md
+    section 8).
+
+video_generation: []  # not needed for psychology_behavior_daily's
+                       # still-image + pan/zoom visual style; revisit if
+                       # a future niche needs motion video clips.
