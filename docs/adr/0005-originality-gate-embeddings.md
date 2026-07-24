@@ -23,6 +23,14 @@ The 0.55 threshold is a starting heuristic, not derived from CLAUDE.md —
 it will be recalibrated once real max_similarity values accumulate across
 more genuinely-different scripts (see `services/originality_gate/README.md`).
 
+**First real data point** (2026-07-24): the channel's first two real
+scripts — Kahneman/loss-aversion vs. Ainsworth/attachment, genuinely
+different concepts — scored `max_similarity = 0.163`. That's far below
+0.55, suggesting 0.55 has real margin rather than being a knife-edge; it
+should mainly catch actual near-duplicates (synonym-swapped structure),
+not merely same-niche scripts. Needs more data points, including a
+deliberately-similar pair, to find where true near-duplicates land.
+
 ## Consequences
 
 - No new API key/provider needed; adds one CPU-only ML dependency
