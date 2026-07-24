@@ -8,6 +8,13 @@ YouTube Data API once per niche (one representative keyword, to keep
 search.list quota cost down — 100 units/call) for competition weakness,
 and reads the static config/*.yaml heuristics for the rest. Writes one
 row per niche to niche_scores.
+
+Demand fallback: Google Trends (pytrends) is commonly rate-limited from
+datacenter IPs (docs/open-questions.md #4) — when trend_snapshots has no
+fresh google_trends rows for a niche, demand falls back to a YouTube
+search-volume proxy (average view count of the niche's top search
+results) instead of a flat neutral default, so scores keep differentiating
+on real signal even during a Trends outage.
 """
 
 import logging
@@ -29,6 +36,7 @@ GEO = "US"
 LOOKBACK = timedelta(days=7)
 COMPETITION_SUBS_CAP = 5_000_000
 DEMAND_RISING_PCT_CAP = 2000.0
+DEMAND_VIEWS_CAP = 3_000_000
 
 
 def _load_config() -> tuple[list[dict], dict]:
@@ -37,7 +45,36 @@ def _load_config() -> tuple[list[dict], dict]:
     return niches, rpm
 
 
-async def _demand_score(niche: str) -> float:
+async def _youtube_signals(client: YouTubeClient, keyword: str) -> tuple[float, float]:
+    """One search.list call, reused for both competition weakness (channel
+    subscriber counts) and a demand proxy (video view counts) — avoids a
+    second 100-unit search call per niche."""
+    try:
+        results = await client.search_videos(keyword, region_code=GEO, max_results=5)
+        video_ids = [item["id"]["videoId"] for item in results if "id" in item and "videoId" in item["id"]]
+        channel_ids = list({item["snippet"]["channelId"] for item in results if "snippet" in item})
+        channels = await client.get_channel_stats(channel_ids)
+        videos = await client.get_video_stats(video_ids)
+        subs = [int(c["statistics"].get("subscriberCount", 0)) for c in channels if "statistics" in c]
+        views = [int(v["statistics"].get("viewCount", 0)) for v in videos if "statistics" in v]
+    except Exception as exc:
+        logger.warning("YouTube signal lookup failed for %r: %s", keyword, exc)
+        return 50.0, 40.0  # neutral defaults on API failure
+
+    competition = 50.0
+    if subs:
+        avg_subs = sum(subs) / len(subs)
+        competition = (1 - min(avg_subs, COMPETITION_SUBS_CAP) / COMPETITION_SUBS_CAP) * 100.0
+
+    demand_proxy = 40.0
+    if views:
+        avg_views = sum(views) / len(views)
+        demand_proxy = min(100.0, (avg_views / DEMAND_VIEWS_CAP) * 100.0)
+
+    return competition, demand_proxy
+
+
+async def _demand_score(niche: str, fallback: float) -> float:
     since = datetime.now(timezone.utc) - LOOKBACK
     async with get_session() as session:
         result = await session.execute(
@@ -50,26 +87,9 @@ async def _demand_score(niche: str) -> float:
         )
         values = [row[0] for row in result.all()]
     if not values:
-        return 40.0  # neutral-low default when no fresh trend data (e.g. pytrends outage)
+        return fallback  # pytrends outage (or simply no rising queries) -> YouTube search-volume proxy
     avg = sum(values) / len(values)
     return min(100.0, (avg / DEMAND_RISING_PCT_CAP) * 100.0)
-
-
-async def _competition_score(client: YouTubeClient, keyword: str) -> float:
-    try:
-        results = await client.search_videos(keyword, region_code=GEO, max_results=5)
-        channel_ids = list({item["snippet"]["channelId"] for item in results if "snippet" in item})
-        channels = await client.get_channel_stats(channel_ids)
-        subs = [int(c["statistics"].get("subscriberCount", 0)) for c in channels if "statistics" in c]
-    except Exception as exc:
-        logger.warning("Competition lookup failed for %r: %s", keyword, exc)
-        return 50.0  # neutral default on API failure
-
-    if not subs:
-        return 50.0
-    avg_subs = sum(subs) / len(subs)
-    weakness = 1 - min(avg_subs, COMPETITION_SUBS_CAP) / COMPETITION_SUBS_CAP
-    return weakness * 100.0
 
 
 def _rpm_score(niche: str, rpm_table: dict) -> float:
@@ -88,8 +108,8 @@ async def run_scoring() -> int:
 
     for entry in niches:
         niche = entry["niche"]
-        demand = await _demand_score(niche)
-        competition = await _competition_score(client, entry["keywords"][0])
+        competition, demand_proxy = await _youtube_signals(client, entry["keywords"][0])
+        demand = await _demand_score(niche, demand_proxy)
         rpm = _rpm_score(niche, rpm_table)
         producibility = float(entry["producibility"])
         policy_risk_score = 100.0 - float(entry["policy_risk"])

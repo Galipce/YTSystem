@@ -103,3 +103,13 @@ class YouTubeClient:
             COST_CHANNELS_LIST,
         )
         return data.get("items", [])
+
+    async def get_video_stats(self, video_ids: list[str]) -> list[dict]:
+        if not video_ids:
+            return []
+        data = await self._get(
+            "videos",
+            {"part": "statistics", "id": ",".join(video_ids)},
+            COST_VIDEOS_LIST,
+        )
+        return data.get("items", [])
