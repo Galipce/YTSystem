@@ -2,20 +2,24 @@
 
 > Generated per CLAUDE.md §3/§9. Section "Finding" below reflects the repo as found on 2026-07-24 (empty, pre-scaffold). "M0 scaffold" and "M1 scaffold" reflect what was subsequently built, in order, in the same ongoing engagement.
 
-## M1 scaffold (current — Phase 1 Intelligence MVP)
+## M1 scaffold (current — Phase 1 Intelligence MVP) — PILOT NICHE DECIDED
 
-Four dedicated-queue arq services added (`docs/adr/0002-phase1-service-topology.md`), each its own container/Dockerfile, triggered by `scheduler`'s cron jobs enqueuing onto each service's queue:
+**Decision: `psychology_behavior_daily` / US** (score 74.9, clears the CLAUDE.md §5.2 ≥70 pilot threshold — in fact clears it in all 6 scored countries, 71.4-75.2). Daily psychology/human-behavior explainer format (cognitive biases, relationships, social dynamics), narrated with AI voiceover + stock/abstract visuals — no on-camera talent, very low production complexity, very high demand signal (avg. top-search view count over the 3M cap), weak competition (avg. subscriber count low relative to view counts). This is the input M2 should build its first pipeline against.
+
+How this was reached (see ADR 0002-0004 for full rationale): M1 originally scored 8 static evergreen topics US-only — nothing cleared 70. Redesigned to trend-reactive daily-format categories scored across 6 top-RPM English countries (US/AU/CA/NZ/IE/GB) — finance_markets_daily hit 69.3/US, just under. User asked to research beyond finance; broadened to 6 categories (finance, AI/tech, science, psychology, trending culture, true crime) scored empirically — psychology_behavior_daily won decisively, not a borderline call.
+
+Four dedicated-queue arq services power this (`docs/adr/0002-phase1-service-topology.md`), each its own container/Dockerfile, triggered by `scheduler`'s cron jobs enqueuing onto each service's queue:
 
 | Service | Cron cadence | Writes | Notes |
 |---|---|---|---|
-| `services/trend_collector` | daily 03:00 | `trend_snapshots` | Google Trends (`pytrends`) + YouTube `mostPopular` US. pytrends is rate-limited from this VPS's IP (429s) — YouTube half works, Trends half doesn't currently. |
+| `services/trend_collector` | daily 03:00 | `trend_snapshots` | Google Trends (`pytrends`) + YouTube `mostPopular`, across all 6 geos. pytrends is rate-limited from this VPS's IP (429s) — YouTube half works, Trends half doesn't currently. |
 | `services/platform_watcher` | every 12h | `policy_updates` | YouTube Official Blog RSS + Creator Insider channel RSS. No AI summarization yet (see open-questions). |
-| `services/niche_analyzer` | daily 04:00 | `niche_scores` | CLAUDE.md §5.2 weighted scoring model; competition weakness from a real YouTube `search.list` call per niche. |
+| `services/niche_analyzer` | daily 04:00 | `niche_scores` | CLAUDE.md §5.2 weighted scoring model, 6 categories × 6 countries = 36 combos/run; competition + demand-fallback from one YouTube `search.list` call per combo. |
 | `services/report_builder` | weekly Mon 05:00 | `data/bulletins/<ISO-week>.md` | Renders the CLAUDE.md §5.4 weekly bulletin from the above. |
 
-`shared/youtube_client.py` (new): OAuth (client_id/secret/refresh_token, not a plain API key) wrapper over Data API v3, quota-gated through `shared/quota.py`. `config/rpm-benchmarks.yaml` + seeded `config/niches.yaml` (8 US candidate niches) ground the scoring model (sources cited in the yaml). `dashboard`'s `/api/niches` now serves real `niche_scores` rows.
+`shared/youtube_client.py` (new): OAuth (client_id/secret/refresh_token, not a plain API key) wrapper over Data API v3, quota-gated through `shared/quota.py`. `config/rpm-benchmarks.yaml` + `config/niches.yaml` (6 categories × 6 geos) ground the scoring model (sources cited in the yaml). `dashboard`'s `/api/niches` now serves real `niche_scores` rows, visualized as a chart + tables.
 
-**End-to-end verified live on the VPS** (all 9 containers healthy, migrations 0002+0003 applied): real rows landed in all three new tables, a real bulletin was generated (`data/bulletins/2026-W30.md`, top 3: insurance_legal 62.8, self_improvement 58.0, finance 54.2 — none yet clear the >=70 pilot threshold), and `/api/niches` serves them publicly.
+**End-to-end verified live on the VPS** (all 9 containers healthy, migrations 0002+0003 applied): real rows in all three new tables, real bulletins generated, `/api/niches` serves them publicly, dashboard renders them as a bar chart + breakdown tables.
 
 **Known issue found during verification, now fixed in code:** `trend_snapshots.keyword` was originally `VARCHAR(255)` and overflowed on real Google Trends "rising" query text (some are full sentences) — widened to `Text` in migration `0003_widen_trend_keyword.py`.
 
