@@ -1,0 +1,138 @@
+"""Generates one daily video brief for psychology_behavior_daily, per
+prompts/idea_gen/v1.md. Reads real trend/policy signals + the last N
+briefs (to avoid repeats) + the trusted-concept grounding list, and asks
+Claude for a structured brief (CLAUDE.md section 6.1 originality intent).
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import yaml
+from sqlalchemy import select
+
+from shared.db import get_session
+from shared.llm_client import LLMClient
+from shared.models import PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
+
+ROOT = Path(__file__).resolve().parents[2]
+PROMPT_PATH = ROOT / "prompts" / "idea_gen" / "v1.md"
+SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
+
+NICHE = "psychology_behavior_daily"
+PILOT_CHANNEL = "psychology_behavior_daily_pilot"  # placeholder until a real channel exists (Phase 2 uploader)
+LOOKBACK = timedelta(days=7)
+RECENT_BRIEFS_LIMIT = 10
+
+BRIEF_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "concept_anchor": {"type": "string", "description": "The named psychological concept/effect/study"},
+        "concept_source": {"type": "string", "description": "The researcher/book this concept traces to"},
+        "angle": {"type": "string", "description": "Why this concept, today"},
+        "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
+        "hook_direction": {"type": "string", "description": "How the first 15 seconds opens the loop"},
+        "not_a_repeat_reason": {"type": "string", "description": "How this differs in substance from recent briefs"},
+    },
+    "required": ["concept_anchor", "concept_source", "angle", "title", "hook_direction", "not_a_repeat_reason"],
+    "additionalProperties": False,
+}
+
+
+async def _recent_trend_context(limit: int = 10) -> str:
+    since = datetime.now(timezone.utc) - LOOKBACK
+    async with get_session() as session:
+        result = await session.execute(
+            select(TrendSnapshot)
+            .where(TrendSnapshot.category == NICHE, TrendSnapshot.collected_at >= since)
+            .order_by(TrendSnapshot.value.desc())
+            .limit(limit)
+        )
+        rows = result.scalars().all()
+    if not rows:
+        return "(no fresh trend data this week)"
+    return "\n".join(f"- {r.keyword} ({r.metric_type}={r.value:.1f})" for r in rows)
+
+
+async def _recent_policy_context(limit: int = 5) -> str:
+    since = datetime.now(timezone.utc) - LOOKBACK
+    async with get_session() as session:
+        result = await session.execute(
+            select(PolicyUpdate)
+            .where(PolicyUpdate.collected_at >= since)
+            .order_by(PolicyUpdate.collected_at.desc())
+            .limit(limit)
+        )
+        rows = result.scalars().all()
+    if not rows:
+        return "(no new platform/policy updates this week)"
+    return "\n".join(f"- [{r.source}] {r.title}" for r in rows)
+
+
+async def _recent_briefs_context() -> str:
+    async with get_session() as session:
+        result = await session.execute(
+            select(Video)
+            .where(Video.niche == NICHE)
+            .order_by(Video.created_at.desc())
+            .limit(RECENT_BRIEFS_LIMIT)
+        )
+        rows = result.scalars().all()
+    if not rows:
+        return "(no prior videos yet — this is the first)"
+    return "\n".join(f"- {v.concept_anchor}: {v.title}" for v in rows if v.concept_anchor)
+
+
+def _system_prompt() -> str:
+    prompt = PROMPT_PATH.read_text(encoding="utf-8")
+    sources = SOURCES_PATH.read_text(encoding="utf-8")
+    return f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
+
+
+async def run_idea_gen() -> str:
+    trend_context = await _recent_trend_context()
+    policy_context = await _recent_policy_context()
+    briefs_context = await _recent_briefs_context()
+
+    user_prompt = (
+        f"## Recent trend signals (category={NICHE}, last 7 days)\n{trend_context}\n\n"
+        f"## Recent platform/policy updates (last 7 days)\n{policy_context}\n\n"
+        f"## Recent video briefs (avoid repeating these concept anchors)\n{briefs_context}\n\n"
+        "Produce today's brief per your instructions."
+    )
+
+    client = LLMClient()
+    brief = await client.generate_json(prompt=user_prompt, schema=BRIEF_SCHEMA, system=_system_prompt())
+
+    brief_text = (
+        f"Concept source: {brief['concept_source']}\n"
+        f"Angle: {brief['angle']}\n"
+        f"Hook direction: {brief['hook_direction']}\n"
+        f"Not a repeat because: {brief['not_a_repeat_reason']}"
+    )
+
+    video_id = uuid.uuid4()
+    async with get_session() as session:
+        session.add(
+            Video(
+                id=video_id,
+                channel=PILOT_CHANNEL,
+                niche=NICHE,
+                state=VideoState.IDEA,
+                title=brief["title"],
+                concept_anchor=brief["concept_anchor"],
+                brief=brief_text,
+            )
+        )
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video_id,
+                from_state=None,
+                to_state=VideoState.IDEA,
+                reason="idea_gen",
+            )
+        )
+        await session.commit()
+
+    return str(video_id)

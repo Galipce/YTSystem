@@ -42,6 +42,14 @@ async def trigger_report_build(ctx) -> None:
     await enqueue("build_report", queue_name="report_builder")
 
 
+async def trigger_idea_gen(ctx) -> None:
+    await enqueue("generate_idea", queue_name="idea_gen")
+
+
+async def trigger_script_gen(ctx) -> None:
+    await enqueue("generate_script", queue_name="script_gen")
+
+
 class WorkerSettings:
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
@@ -49,5 +57,7 @@ class WorkerSettings:
         cron(trigger_platform_watch, hour={3, 15}, minute={15}),
         cron(trigger_niche_analysis, hour={4}, minute={0}),
         cron(trigger_report_build, weekday={0}, hour={5}, minute={0}),
+        cron(trigger_idea_gen, hour={6}, minute={0}),
+        cron(trigger_script_gen, hour={6}, minute={30}),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
