@@ -24,17 +24,22 @@ voice_generation:
 
 image_generation:
   provider: kie.ai
-  model: TBD
-  adapter: TBD (not yet built)
+  model: nano-banana-pro
+  adapter: shared/kie_client.py
+  cost: 18 credits/image at 1K resolution (3257 credits ≈ 180 images as of 2026-07-24)
   notes: >
-    Account verified 2026-07-24 (3257 credits, api.kie.ai auth confirmed
-    via GET /api/v1/chat/credit). Kie.ai's image-generation endpoint is an
-    async task-create + poll pattern (per docs.kie.ai), but the exact
-    endpoint path/payload schema wasn't available from the public docs
-    fetched this session — needs the model-specific playground page or
-    their API reference before writing shared/kie_client.py's image
-    method. Do not guess the request shape; verify first (CLAUDE.md
-    section 8).
+    Endpoint shape confirmed 2026-07-24 via
+    https://github.com/newtosh/kie-ai-skill and verified live:
+    POST /api/v1/jobs/createTask (model + input.{prompt,resolution,
+    aspect_ratio,output_format}) → poll GET /api/v1/jobs/recordInfo?taskId=
+    until state=="success" → resultJson.resultUrls. Real test generation
+    (psychology/brain concept art) produced a clean flat-design
+    illustration matching the Psych2Go/Kurzgesagt reference style —
+    good fit for psychology_behavior_daily's still-image + pan/zoom
+    visual approach (see video_generation note below). One quirk
+    observed: the model sometimes bakes a text label into the image
+    unprompted — worth an explicit "no text/labels" prompt instruction
+    in asset_gen.
 
 video_generation: []  # not needed for psychology_behavior_daily's
                        # still-image + pan/zoom visual style; revisit if
