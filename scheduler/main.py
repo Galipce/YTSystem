@@ -50,6 +50,10 @@ async def trigger_script_gen(ctx) -> None:
     await enqueue("generate_script", queue_name="script_gen")
 
 
+async def trigger_originality_gate(ctx) -> None:
+    await enqueue("check_originality", queue_name="originality_gate")
+
+
 class WorkerSettings:
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
@@ -59,5 +63,6 @@ class WorkerSettings:
         cron(trigger_report_build, weekday={0}, hour={5}, minute={0}),
         cron(trigger_idea_gen, hour={6}, minute={0}),
         cron(trigger_script_gen, hour={6}, minute={30}),
+        cron(trigger_originality_gate, hour={7}, minute={0}),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

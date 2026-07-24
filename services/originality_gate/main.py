@@ -1,0 +1,14 @@
+from arq.connections import RedisSettings
+
+from shared.config import settings
+from services.originality_gate.checker import run_originality_gate
+
+
+async def check_originality(ctx) -> dict | None:
+    return await run_originality_gate()
+
+
+class WorkerSettings:
+    queue_name = "originality_gate"
+    functions = [check_originality]
+    redis_settings = RedisSettings.from_dsn(settings.redis_url)

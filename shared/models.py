@@ -39,6 +39,7 @@ class Video(Base):
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)  # idea_gen output (concept/angle/hook, see prompts/idea_gen)
     script: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen output (narration text)
     shorts_segment: Mapped[str | None] = mapped_column(Text, nullable=True)  # verbatim excerpt of `script` for the Shorts cut
+    originality_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # originality_gate: 0-100, higher = more distinct from recent scripts
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
