@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -45,6 +45,11 @@ class Video(Base):
     video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
     shorts_video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
     thumbnail_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # thumbnail_gen output, relative to data/media/
+    metadata_titles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{text, rationale}] A/B title variants
+    metadata_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen output
+    metadata_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: search tags
+    metadata_chapters: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{label, start_s}], real audio-derived timestamps
+    contains_synthetic_media: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # AI disclosure flag, CLAUDE.md section 2
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

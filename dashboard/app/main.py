@@ -135,6 +135,11 @@ async def videos(limit: int = 20):
             "video_path": r.video_path,
             "shorts_video_path": r.shorts_video_path,
             "thumbnail_path": r.thumbnail_path,
+            "metadata_titles": r.metadata_titles,
+            "metadata_description": r.metadata_description,
+            "metadata_tags": r.metadata_tags,
+            "metadata_chapters": r.metadata_chapters,
+            "contains_synthetic_media": r.contains_synthetic_media,
             "created_at": r.created_at.isoformat(),
         }
         for r in rows

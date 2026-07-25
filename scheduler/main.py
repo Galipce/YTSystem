@@ -66,6 +66,10 @@ async def trigger_thumbnail_gen(ctx) -> None:
     await enqueue("generate_thumbnail", queue_name="thumbnail_gen")
 
 
+async def trigger_metadata_gen(ctx) -> None:
+    await enqueue("generate_metadata", queue_name="metadata_gen")
+
+
 class WorkerSettings:
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
@@ -79,5 +83,6 @@ class WorkerSettings:
         cron(trigger_asset_gen, hour={7}, minute={30}),
         cron(trigger_assembler, hour={8}, minute={0}),
         cron(trigger_thumbnail_gen, hour={8}, minute={30}),
+        cron(trigger_metadata_gen, hour={9}, minute={0}),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

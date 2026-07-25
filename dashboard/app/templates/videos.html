@@ -15,6 +15,11 @@
     .clips h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0 0 0.4rem; }
     .thumbnail { margin-top: 0.6rem; }
     .thumbnail img { width: 100%; max-width: 320px; border-radius: 8px; display: block; }
+    .metadata { margin-top: 0.75rem; font-size: 0.82rem; }
+    .metadata h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0.6rem 0 0.3rem; }
+    .metadata ul { margin: 0; padding-left: 1.1rem; }
+    .metadata .tags .pill { margin: 0.15rem; }
+    .metadata .chapters li { font-variant-numeric: tabular-nums; }
     nav.top { margin-bottom: 1rem; }
     nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; }
     nav.top a:hover { text-decoration: underline; }
@@ -57,6 +62,23 @@
       </div>
       {% else %}
       <p class="empty">Not assembled yet (state: {{ v.state.value }}).</p>
+      {% endif %}
+
+      {% if v.metadata_description %}
+      <div class="metadata">
+        <h3>Title variants</h3>
+        <ul>{% for t in v.metadata_titles %}<li>{{ t.text }} <span class="hint">({{ t.rationale }})</span></li>{% endfor %}</ul>
+        <h3>Description</h3>
+        <p style="white-space:pre-wrap;">{{ v.metadata_description }}</p>
+        <h3>Tags</h3>
+        <p class="tags">{% for tag in v.metadata_tags %}<span class="pill muted">{{ tag }}</span>{% endfor %}</p>
+        <h3>Chapters</h3>
+        <ul class="chapters">
+          {% for ch in v.metadata_chapters %}
+          <li>{{ "%d:%02d"|format(ch.start_s // 60, ch.start_s % 60) }} — {{ ch.label }}</li>
+          {% endfor %}
+        </ul>
+      </div>
       {% endif %}
     </section>
     {% else %}
