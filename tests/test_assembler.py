@@ -3,6 +3,9 @@ from pathlib import Path
 import pytest
 
 from services.assembler.renderer import (
+    CTA_CHROMA_COLOR,
+    CTA_OVERLAY_END,
+    CTA_OVERLAY_START,
     CTA_PATH,
     FPS,
     HOOK_OVERLAY_SECONDS,
@@ -30,6 +33,13 @@ def test_dimensions_and_rates_are_sane():
 def test_cta_path_points_at_the_shared_asset():
     assert CTA_PATH.name == "cta.mp4"
     assert CTA_PATH.parent.name == "assets"
+
+
+def test_cta_overlay_window_matches_clip_runtime():
+    # assets/cta.mp4 is ~8.03s - the overlay window should match so the
+    # graphic doesn't freeze on its last frame or cut off early.
+    assert CTA_OVERLAY_END - CTA_OVERLAY_START == pytest.approx(8.0)
+    assert CTA_CHROMA_COLOR.startswith("0x")
 
 
 def test_escape_drawtext_escapes_reserved_chars():

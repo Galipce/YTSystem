@@ -33,6 +33,14 @@ FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 HOOK_OVERLAY_SECONDS = 4.0
 HOOK_WRAP_WIDTH = 26
 
+# assets/cta.mp4 is a like/dislike/subscribe/bell animation on a solid
+# green-screen background (sampled: RGB ~(37, 255, 14)) - it's meant to be
+# chroma-keyed and overlaid on top of the video, not appended as its own
+# segment. Window matches the clip's own ~8s runtime.
+CTA_CHROMA_COLOR = "0x25FF0E"
+CTA_OVERLAY_START = 10.0
+CTA_OVERLAY_END = 18.0
+
 
 async def _run(cmd: list[str]) -> None:
     proc = await asyncio.create_subprocess_exec(
@@ -124,17 +132,25 @@ async def _concat(clip_paths: list[Path], out_path: Path) -> None:
     await _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(filelist), "-c", "copy", str(out_path)])
 
 
-async def _prepare_cta_clip(out_path: Path) -> None:
-    """Re-encodes the shared like/comment/subscribe CTA clip to match the
-    scene clips' exact encoding (fps, codec, resolution) - the concat
-    demuxer's `-c copy` requires matching parameters across every input,
-    and the CTA asset is authored independently of this pipeline's output."""
+async def _overlay_cta(base_path: Path, out_path: Path) -> None:
+    """Chroma-keys the shared CTA clip's green background and overlays
+    just the like/subscribe graphic on top of the base video from
+    CTA_OVERLAY_START to CTA_OVERLAY_END - `-itsoffset` delays the CTA
+    stream's own timestamps so its frame 0 lands exactly at
+    CTA_OVERLAY_START in the combined timeline (its ~8s runtime then ends
+    right at CTA_OVERLAY_END), rather than showing as a separate segment."""
+    filter_complex = (
+        f"[1:v]chromakey={CTA_CHROMA_COLOR}:0.18:0.05,scale={LONG_WIDTH}:{LONG_HEIGHT}[cta];"
+        f"[0:v][cta]overlay=(W-w)/2:(H-h)/2:enable='between(t,{CTA_OVERLAY_START},{CTA_OVERLAY_END})'[v]"
+    )
     await _run(
         [
             "ffmpeg", "-y",
-            "-i", str(CTA_PATH),
-            "-vf", f"scale={LONG_WIDTH}:{LONG_HEIGHT},fps={FPS}",
-            "-c:v", "libx264", "-c:a", "aac",
+            "-i", str(base_path),
+            "-itsoffset", str(CTA_OVERLAY_START), "-i", str(CTA_PATH),
+            "-filter_complex", filter_complex,
+            "-map", "[v]", "-map", "0:a",
+            "-c:v", "libx264", "-c:a", "copy",
             str(out_path),
         ]
     )
@@ -165,13 +181,13 @@ async def run_assembler() -> str | None:
             )
             clip_paths.append(clip_path)
 
-        if CTA_PATH.exists():
-            cta_clip_path = video_dir / "cta_clip.mp4"
-            await _prepare_cta_clip(cta_clip_path)
-            clip_paths.append(cta_clip_path)
-
         final_path = video_dir / "video.mp4"
-        await _concat(clip_paths, final_path)
+        if CTA_PATH.exists():
+            concat_path = video_dir / "video_concat.mp4"
+            await _concat(clip_paths, concat_path)
+            await _overlay_cta(concat_path, final_path)
+        else:
+            await _concat(clip_paths, final_path)
 
         shorts_path = video_dir / "shorts.mp4"
         await _render_clip(
