@@ -75,9 +75,13 @@ async def run_asset_gen() -> str | None:
             schema=SCENE_SCHEMA,
             system=_system_prompt(),
             # The script's full text is echoed back verbatim inside `scenes`,
-            # plus an image_prompt per scene - needs real headroom above the
-            # script's own token count or the JSON gets truncated mid-string.
-            max_tokens=8192,
+            # plus an image_prompt per scene - with 15-25 scenes (one every
+            # 1-2 sentences, not 4-8 broad ones) the JSON structural overhead
+            # and image_prompt text add up fast; needs generous headroom
+            # above the script's own token count or the JSON gets truncated
+            # mid-string (hit this at 4096, then again margin-of-error at
+            # 8192 with the old coarser scene count).
+            max_tokens=16384,
         )
 
         video_dir = MEDIA_ROOT / str(video.id)

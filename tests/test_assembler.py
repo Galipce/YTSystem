@@ -4,6 +4,7 @@ import pytest
 
 from services.assembler.renderer import (
     FPS,
+    HOOK_OVERLAY_SECONDS,
     LONG_HEIGHT,
     LONG_WIDTH,
     MAX_ZOOM,
@@ -11,6 +12,8 @@ from services.assembler.renderer import (
     SHORTS_WIDTH,
     ZOOM_RATE,
     _concat,
+    _escape_drawtext,
+    _wrap_hook_text,
 )
 
 
@@ -20,6 +23,21 @@ def test_dimensions_and_rates_are_sane():
     assert FPS > 0
     assert 0 < ZOOM_RATE < 1
     assert MAX_ZOOM > 1
+    assert HOOK_OVERLAY_SECONDS > 0
+
+
+def test_escape_drawtext_escapes_reserved_chars():
+    escaped = _escape_drawtext("Time: 5:00pm, it's 'now' (100%)")
+    assert escaped == "Time\\: 5\\:00pm, it\\'s \\'now\\' (100\\%)"
+
+
+def test_wrap_hook_text_breaks_long_title_into_lines():
+    title = "The Baby Experiment That Explains How You Act in Relationships"
+    wrapped = _wrap_hook_text(title, width=26)
+    lines = wrapped.split("\n")
+    assert len(lines) > 1
+    assert all(len(line) <= 26 for line in lines)
+    assert " ".join(lines) == title
 
 
 @pytest.mark.asyncio

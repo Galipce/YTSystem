@@ -3,9 +3,14 @@ one Ken-Burns-style pan/zoom clip per scene (ffmpeg zoompan), concatenated
 into the long-form video, plus a separate vertical clip for the Shorts
 cut. No motion-video generation needed (config/models.yaml's
 video_generation is intentionally empty) — just image + audio + ffmpeg.
+
+The opening scene gets the video's title burned in as an on-screen hook
+for the first few seconds (retention: viewers decide whether to keep
+watching before the narration even lands, per CLAUDE.md's 15s-hook goal).
 """
 
 import asyncio
+import textwrap
 import uuid
 from pathlib import Path
 
@@ -21,6 +26,10 @@ ZOOM_RATE = 0.0008
 MAX_ZOOM = 1.15
 LONG_WIDTH, LONG_HEIGHT = 1920, 1080
 SHORTS_WIDTH, SHORTS_HEIGHT = 1080, 1920
+
+FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+HOOK_OVERLAY_SECONDS = 4.0
+HOOK_WRAP_WIDTH = 26
 
 
 async def _run(cmd: list[str]) -> None:
@@ -48,15 +57,55 @@ async def _ffprobe_duration(path: Path) -> float:
     return float(stdout.decode().strip())
 
 
-async def _render_clip(image_path: Path, audio_path: Path, out_path: Path, width: int, height: int) -> None:
+def _escape_drawtext(text: str) -> str:
+    """Escapes ffmpeg filter-graph-reserved characters. Newlines are left
+    alone on purpose — drawtext renders a literal \\n as a line break,
+    which _wrap_hook_text relies on."""
+    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace("%", "\\%")
+
+
+def _wrap_hook_text(text: str, width: int = HOOK_WRAP_WIDTH) -> str:
+    return "\n".join(textwrap.wrap(text, width=width))
+
+
+async def _render_clip(
+    image_path: Path,
+    audio_path: Path,
+    out_path: Path,
+    width: int,
+    height: int,
+    hook_text: str | None = None,
+) -> None:
     duration = await _ffprobe_duration(audio_path)
-    frames = max(1, int(duration * FPS))
-    zoompan = f"zoompan=z='min(zoom+{ZOOM_RATE},{MAX_ZOOM})':d={frames}:s={width}x{height}:fps={FPS}"
-    filter_complex = f"[0:v]scale={width * 2}:{height * 2},{zoompan},format=yuv420p[v]"
+    # d=1 + matching input/output framerate advances the zoom by one step
+    # per real frame; d=<total frames> (the previous, buggy version) made
+    # zoompan exhaust the zoom range almost immediately and hold the last
+    # (fully zoomed-in) frame for the rest of the clip - the "zooms in
+    # then freezes" bug. Explicit centered x/y keeps the zoom anchored on
+    # the image's middle instead of drifting toward a corner.
+    zoompan = (
+        f"zoompan=z='min(zoom+{ZOOM_RATE},{MAX_ZOOM})':d=1:"
+        f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s={width}x{height}:fps={FPS}"
+    )
+    filter_complex = f"[0:v]scale={width * 2}:{height * 2},{zoompan}"
+
+    if hook_text:
+        escaped = _escape_drawtext(_wrap_hook_text(hook_text))
+        fontsize = max(28, width // 22)
+        filter_complex += (
+            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
+            f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
+            f"box=1:boxcolor=black@0.55:boxborderw=18:"
+            f"x=(w-text_w)/2:y=h*0.72:"
+            f"enable='lt(t,{HOOK_OVERLAY_SECONDS})'"
+        )
+
+    filter_complex += ",format=yuv420p[v]"
+
     await _run(
         [
             "ffmpeg", "-y",
-            "-loop", "1", "-i", str(image_path),
+            "-loop", "1", "-framerate", str(FPS), "-i", str(image_path),
             "-i", str(audio_path),
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "1:a",
@@ -88,7 +137,14 @@ async def run_assembler() -> str | None:
         clip_paths = []
         for i, scene in enumerate(manifest["scenes"]):
             clip_path = video_dir / f"clip_{i}.mp4"
-            await _render_clip(video_dir / scene["image"], video_dir / scene["audio"], clip_path, LONG_WIDTH, LONG_HEIGHT)
+            await _render_clip(
+                video_dir / scene["image"],
+                video_dir / scene["audio"],
+                clip_path,
+                LONG_WIDTH,
+                LONG_HEIGHT,
+                hook_text=video.title if i == 0 else None,
+            )
             clip_paths.append(clip_path)
 
         final_path = video_dir / "video.mp4"
@@ -101,6 +157,7 @@ async def run_assembler() -> str | None:
             shorts_path,
             SHORTS_WIDTH,
             SHORTS_HEIGHT,
+            hook_text=video.title,
         )
 
         video.video_path = f"{video.id}/video.mp4"
