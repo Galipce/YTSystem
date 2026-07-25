@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from services.assembler.renderer import (
+    CTA_PATH,
     FPS,
     HOOK_OVERLAY_SECONDS,
     LONG_HEIGHT,
@@ -24,6 +25,11 @@ def test_dimensions_and_rates_are_sane():
     assert 0 < ZOOM_RATE < 1
     assert MAX_ZOOM > 1
     assert HOOK_OVERLAY_SECONDS > 0
+
+
+def test_cta_path_points_at_the_shared_asset():
+    assert CTA_PATH.name == "cta.mp4"
+    assert CTA_PATH.parent.name == "assets"
 
 
 def test_escape_drawtext_escapes_reserved_chars():

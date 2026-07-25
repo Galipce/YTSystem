@@ -1,4 +1,4 @@
-from services.idea_gen.generator import BRIEF_SCHEMA, NICHE, _system_prompt
+from services.idea_gen.generator import NICHE, _brief_schema, _sub_niche_names, _system_prompt
 
 
 def test_system_prompt_includes_prompt_and_sources():
@@ -6,12 +6,21 @@ def test_system_prompt_includes_prompt_and_sources():
     assert "psychology_behavior_daily" in prompt
     assert "credibility_rule" in prompt
     assert "trusted_sources" in prompt
+    assert "sub_niches" in prompt
 
 
 def test_brief_schema_requires_all_fields():
-    required = set(BRIEF_SCHEMA["required"])
-    assert required == set(BRIEF_SCHEMA["properties"].keys())
-    assert BRIEF_SCHEMA["additionalProperties"] is False
+    schema = _brief_schema()
+    required = set(schema["required"])
+    assert required == set(schema["properties"].keys())
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["sub_niche"]["enum"] == _sub_niche_names()
+
+
+def test_sub_niche_names_nonempty():
+    names = _sub_niche_names()
+    assert len(names) >= 5
+    assert "depression_psychology" in names
 
 
 def test_niche_constant():

@@ -18,25 +18,42 @@ from shared.models import PolicyUpdate, StateTransition, TrendSnapshot, Video, V
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "idea_gen" / "v1.md"
 SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
+SUB_NICHES_PATH = ROOT / "config" / "sub_niches.yaml"
 
 NICHE = "psychology_behavior_daily"
 PILOT_CHANNEL = "psychology_behavior_daily_pilot"  # placeholder until a real channel exists (Phase 2 uploader)
 LOOKBACK = timedelta(days=7)
 RECENT_BRIEFS_LIMIT = 10
 
-BRIEF_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "concept_anchor": {"type": "string", "description": "The named psychological concept/effect/study"},
-        "concept_source": {"type": "string", "description": "The researcher/book this concept traces to"},
-        "angle": {"type": "string", "description": "Why this concept, today"},
-        "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
-        "hook_direction": {"type": "string", "description": "How the first 15 seconds opens the loop"},
-        "not_a_repeat_reason": {"type": "string", "description": "How this differs in substance from recent briefs"},
-    },
-    "required": ["concept_anchor", "concept_source", "angle", "title", "hook_direction", "not_a_repeat_reason"],
-    "additionalProperties": False,
-}
+
+def _sub_niche_names() -> list[str]:
+    doc = yaml.safe_load(SUB_NICHES_PATH.read_text(encoding="utf-8"))
+    return [entry["name"] for entry in doc["sub_niches"]]
+
+
+def _brief_schema() -> dict:
+    return {
+        "type": "object",
+        "properties": {
+            "sub_niche": {"type": "string", "enum": _sub_niche_names(), "description": "One name from config/sub_niches.yaml"},
+            "concept_anchor": {"type": "string", "description": "The named psychological concept/effect/study"},
+            "concept_source": {"type": "string", "description": "The researcher/book this concept traces to"},
+            "angle": {"type": "string", "description": "Why this concept, today, framed through the sub-niche"},
+            "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
+            "hook_direction": {"type": "string", "description": "How the first 15 seconds opens the loop"},
+            "not_a_repeat_reason": {"type": "string", "description": "How this differs in substance from recent briefs"},
+        },
+        "required": [
+            "sub_niche",
+            "concept_anchor",
+            "concept_source",
+            "angle",
+            "title",
+            "hook_direction",
+            "not_a_repeat_reason",
+        ],
+        "additionalProperties": False,
+    }
 
 
 async def _recent_trend_context(limit: int = 10) -> str:
@@ -80,13 +97,17 @@ async def _recent_briefs_context() -> str:
         rows = result.scalars().all()
     if not rows:
         return "(no prior videos yet — this is the first)"
-    return "\n".join(f"- {v.concept_anchor}: {v.title}" for v in rows if v.concept_anchor)
+    return "\n".join(f"- [{v.sub_niche or 'unset'}] {v.concept_anchor}: {v.title}" for v in rows if v.concept_anchor)
 
 
 def _system_prompt() -> str:
     prompt = PROMPT_PATH.read_text(encoding="utf-8")
     sources = SOURCES_PATH.read_text(encoding="utf-8")
-    return f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
+    sub_niches = SUB_NICHES_PATH.read_text(encoding="utf-8")
+    return (
+        f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
+        f"\n\n---\n\n# config/sub_niches.yaml\n\n```yaml\n{sub_niches}\n```"
+    )
 
 
 async def run_idea_gen() -> str:
@@ -97,14 +118,15 @@ async def run_idea_gen() -> str:
     user_prompt = (
         f"## Recent trend signals (category={NICHE}, last 7 days)\n{trend_context}\n\n"
         f"## Recent platform/policy updates (last 7 days)\n{policy_context}\n\n"
-        f"## Recent video briefs (avoid repeating these concept anchors)\n{briefs_context}\n\n"
+        f"## Recent video briefs (avoid repeating these concept anchors and sub-niches)\n{briefs_context}\n\n"
         "Produce today's brief per your instructions."
     )
 
     client = LLMClient()
-    brief = await client.generate_json(prompt=user_prompt, schema=BRIEF_SCHEMA, system=_system_prompt())
+    brief = await client.generate_json(prompt=user_prompt, schema=_brief_schema(), system=_system_prompt())
 
     brief_text = (
+        f"Sub-niche: {brief['sub_niche']}\n"
         f"Concept source: {brief['concept_source']}\n"
         f"Angle: {brief['angle']}\n"
         f"Hook direction: {brief['hook_direction']}\n"
@@ -120,6 +142,7 @@ async def run_idea_gen() -> str:
                 niche=NICHE,
                 state=VideoState.IDEA,
                 title=brief["title"],
+                sub_niche=brief["sub_niche"],
                 concept_anchor=brief["concept_anchor"],
                 brief=brief_text,
             )

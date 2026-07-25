@@ -129,10 +129,12 @@ async def videos(limit: int = 20):
             "id": str(r.id),
             "title": r.title,
             "niche": r.niche,
+            "sub_niche": r.sub_niche,
             "state": r.state.value,
             "originality_score": r.originality_score,
             "video_path": r.video_path,
             "shorts_video_path": r.shorts_video_path,
+            "thumbnail_path": r.thumbnail_path,
             "created_at": r.created_at.isoformat(),
         }
         for r in rows

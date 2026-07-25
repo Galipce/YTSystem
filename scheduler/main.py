@@ -62,6 +62,10 @@ async def trigger_assembler(ctx) -> None:
     await enqueue("assemble_video", queue_name="assembler")
 
 
+async def trigger_thumbnail_gen(ctx) -> None:
+    await enqueue("generate_thumbnail", queue_name="thumbnail_gen")
+
+
 class WorkerSettings:
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
@@ -74,5 +78,6 @@ class WorkerSettings:
         cron(trigger_originality_gate, hour={7}, minute={0}),
         cron(trigger_asset_gen, hour={7}, minute={30}),
         cron(trigger_assembler, hour={8}, minute={0}),
+        cron(trigger_thumbnail_gen, hour={8}, minute={30}),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

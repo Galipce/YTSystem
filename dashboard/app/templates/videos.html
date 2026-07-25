@@ -13,6 +13,8 @@
     .clips { display: flex; gap: 1rem; margin-top: 0.75rem; flex-wrap: wrap; }
     .clips > div { flex: 1; min-width: 220px; }
     .clips h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0 0 0.4rem; }
+    .thumbnail { margin-top: 0.6rem; }
+    .thumbnail img { width: 100%; max-width: 320px; border-radius: 8px; display: block; }
     nav.top { margin-bottom: 1rem; }
     nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; }
     nav.top a:hover { text-decoration: underline; }
@@ -32,7 +34,11 @@
         {% if v.originality_score is not none %}<span class="hint">originality {{ "%.1f"|format(v.originality_score) }}</span>{% endif %}
       </h2>
       <span class="video-meta title">{{ v.title or "(untitled)" }}</span>
-      <div class="video-meta">{{ v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</div>
+      <div class="video-meta">{{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</div>
+
+      {% if v.thumbnail_path %}
+      <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail"></div>
+      {% endif %}
 
       {% if v.video_path or v.shorts_video_path %}
       <div class="clips">

@@ -19,7 +19,9 @@ from sqlalchemy import select
 from shared.db import get_session
 from shared.models import StateTransition, Video, VideoState
 
-MEDIA_ROOT = Path(__file__).resolve().parents[2] / "data" / "media"
+ROOT = Path(__file__).resolve().parents[2]
+MEDIA_ROOT = ROOT / "data" / "media"
+CTA_PATH = ROOT / "assets" / "cta.mp4"
 
 FPS = 30
 ZOOM_RATE = 0.0008
@@ -122,6 +124,22 @@ async def _concat(clip_paths: list[Path], out_path: Path) -> None:
     await _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(filelist), "-c", "copy", str(out_path)])
 
 
+async def _prepare_cta_clip(out_path: Path) -> None:
+    """Re-encodes the shared like/comment/subscribe CTA clip to match the
+    scene clips' exact encoding (fps, codec, resolution) - the concat
+    demuxer's `-c copy` requires matching parameters across every input,
+    and the CTA asset is authored independently of this pipeline's output."""
+    await _run(
+        [
+            "ffmpeg", "-y",
+            "-i", str(CTA_PATH),
+            "-vf", f"scale={LONG_WIDTH}:{LONG_HEIGHT},fps={FPS}",
+            "-c:v", "libx264", "-c:a", "aac",
+            str(out_path),
+        ]
+    )
+
+
 async def run_assembler() -> str | None:
     async with get_session() as session:
         result = await session.execute(
@@ -146,6 +164,11 @@ async def run_assembler() -> str | None:
                 hook_text=video.title if i == 0 else None,
             )
             clip_paths.append(clip_path)
+
+        if CTA_PATH.exists():
+            cta_clip_path = video_dir / "cta_clip.mp4"
+            await _prepare_cta_clip(cta_clip_path)
+            clip_paths.append(cta_clip_path)
 
         final_path = video_dir / "video.mp4"
         await _concat(clip_paths, final_path)

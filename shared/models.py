@@ -35,6 +35,7 @@ class Video(Base):
         Enum(VideoState, name="video_state"), nullable=False, default=VideoState.IDEA
     )
     title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    sub_niche: Mapped[str | None] = mapped_column(String(128), nullable=True)  # idea_gen: long-tail targeting bucket, config/sub_niches.yaml
     concept_anchor: Mapped[str | None] = mapped_column(String(255), nullable=True)  # idea_gen: named psychological concept
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)  # idea_gen output (concept/angle/hook, see prompts/idea_gen)
     script: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen output (narration text)
@@ -43,6 +44,7 @@ class Video(Base):
     assets_manifest: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # asset_gen: scene narration/image/audio file map, see services/asset_gen
     video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
     shorts_video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
+    thumbnail_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # thumbnail_gen output, relative to data/media/
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

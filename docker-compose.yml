@@ -162,6 +162,19 @@ services:
       redis:
         condition: service_healthy
 
+  thumbnail_gen:
+    build:
+      context: .
+      dockerfile: services/thumbnail_gen/Dockerfile
+    env_file: .env
+    volumes:
+      - report_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
 volumes:
   pgdata:
   report_data:

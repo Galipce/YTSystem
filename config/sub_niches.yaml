@@ -1,0 +1,36 @@
+# Long-tail, specific search-intent buckets within psychology_behavior_daily.
+#
+# Why this file exists: a brand-new channel has zero watch-history/search-
+# affinity data, so a broad query like "psychology" will never surface it -
+# YouTube's recommender and search both lean on specific, narrow intent
+# signals for cold-start channels. Each sub-niche below targets a concrete,
+# high-intent long-tail query instead. This is a starting set (all examples
+# per the user's own framing - depression, school failure, work failure),
+# not fixed - revisit once niche_analyzer/trend_collector have real demand
+# data per sub-niche.
+#
+# idea_gen rotates across these (avoiding whichever ran most recently) and
+# must weave the sub-niche's core keyword into the working title/angle, not
+# just the broad "psychology" umbrella.
+
+sub_niches:
+  - name: depression_psychology
+    keywords: ["depression psychology explained", "psychology of depression", "why depression happens psychology"]
+  - name: school_failure_psychology
+    keywords: ["psychology of failing school", "why students fail psychology", "academic failure psychology"]
+  - name: work_failure_psychology
+    keywords: ["psychology of failing at work", "career failure psychology", "why you fail at work psychology"]
+  - name: procrastination_psychology
+    keywords: ["procrastination psychology explained", "why we procrastinate psychology", "psychology of putting things off"]
+  - name: social_anxiety_psychology
+    keywords: ["social anxiety psychology explained", "psychology of social anxiety", "why social situations feel scary psychology"]
+  - name: breakup_heartbreak_psychology
+    keywords: ["psychology of heartbreak", "breakup psychology explained", "why breakups hurt psychology"]
+  - name: imposter_syndrome_psychology
+    keywords: ["imposter syndrome psychology explained", "psychology of feeling like a fraud", "why successful people feel like frauds psychology"]
+  - name: burnout_psychology
+    keywords: ["burnout psychology explained", "psychology of burnout", "why burnout happens psychology"]
+  - name: perfectionism_psychology
+    keywords: ["perfectionism psychology explained", "psychology of perfectionism", "why perfectionism backfires psychology"]
+  - name: loneliness_psychology
+    keywords: ["psychology of loneliness", "why loneliness feels physical psychology", "loneliness psychology explained"]
