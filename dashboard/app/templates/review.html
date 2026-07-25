@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>YTSystem — Review Queue</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .review-card video { width: 100%; max-width: 480px; border-radius: 8px; background: #000; display: block; }
+    .review-card .thumbnail img { width: 100%; max-width: 320px; border-radius: 8px; margin-top: 0.6rem; }
+    .review-meta { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text-secondary); }
+    .review-meta .title { color: var(--text-primary); font-weight: 600; display: block; margin-bottom: 0.2rem; }
+    .metadata h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0.6rem 0 0.3rem; }
+    .metadata ul { margin: 0; padding-left: 1.1rem; }
+    .actions { display: flex; gap: 0.75rem; margin-top: 1rem; align-items: flex-start; flex-wrap: wrap; }
+    .actions form { display: flex; gap: 0.5rem; align-items: flex-start; }
+    .btn { padding: 0.55rem 1.1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.85rem; }
+    .btn.approve { background: var(--status-good); color: white; }
+    .btn.reject { background: var(--bad, #d63b2a); color: white; }
+    textarea.reason { width: 220px; height: 2.2rem; padding: 0.4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--page); color: var(--text-primary); font-family: inherit; resize: vertical; }
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
+    nav.top a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/videos">All videos</a></nav>
+    <h1>Review Queue</h1>
+    <p class="subtitle">Human review gate — every video needs one-click approve/reject before it can be uploaded (CLAUDE.md, first 90 days).</p>
+  </header>
+
+  <main class="grid wide">
+    {% for v in videos %}
+    <section class="card review-card">
+      <h2>Pending review</h2>
+      <span class="review-meta title">{{ v.title or "(untitled)" }}</span>
+      <div class="review-meta">{{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
+        {% if v.contains_synthetic_media %}<span class="pill muted">AI-generated content</span>{% endif %}
+      </div>
+
+      {% if v.video_path %}
+      <video controls preload="metadata" src="/media/{{ v.video_path }}"></video>
+      {% endif %}
+      {% if v.thumbnail_path %}
+      <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail"></div>
+      {% endif %}
+
+      <div class="metadata">
+        <h3>Title variants</h3>
+        <ul>{% for t in (v.metadata_titles or []) %}<li>{{ t.text }} <span class="hint">({{ t.rationale }})</span></li>{% endfor %}</ul>
+        <h3>Description</h3>
+        <p style="white-space:pre-wrap;">{{ v.metadata_description }}</p>
+        <h3>Tags</h3>
+        <p>{% for tag in (v.metadata_tags or []) %}<span class="pill muted">{{ tag }}</span>{% endfor %}</p>
+        <h3>Chapters</h3>
+        <ul>
+          {% for ch in (v.metadata_chapters or []) %}
+          <li>{{ "%d:%02d"|format(ch.start_s // 60, ch.start_s % 60) }} — {{ ch.label }}</li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="actions">
+        <form method="post" action="/review/{{ v.id }}/approve">
+          <button type="submit" class="btn approve">Approve</button>
+        </form>
+        <form method="post" action="/review/{{ v.id }}/reject">
+          <textarea name="reason" class="reason" placeholder="Reason for rejection..." required></textarea>
+          <button type="submit" class="btn reject">Reject</button>
+        </form>
+      </div>
+    </section>
+    {% else %}
+    <p class="empty">Nothing waiting for review.</p>
+    {% endfor %}
+  </main>
+</body>
+</html>

@@ -25,7 +25,9 @@ last automated pipeline stage before the not-yet-built human review gate.
   isn't computed per-video, just recorded for the future `uploader` to
   read when setting YouTube Studio's AI-disclosure flag (CLAUDE.md
   section 2).
-- Advances state to `METADATA_READY`.
+- Advances state straight to `PENDING_REVIEW` (not a separate
+  `METADATA_READY` resting state — nothing automated happens between
+  "metadata is ready" and "a human needs to look at it").
 
 ## Consequences
 
@@ -34,5 +36,6 @@ last automated pipeline stage before the not-yet-built human review gate.
   (boolean).
 - `metadata_gen` needs `ffmpeg` (for `ffprobe` only) — same pattern as
   `assembler`'s duration checks.
-- The human review gate (dashboard approve/reject) and `uploader` are the
-  remaining pieces of CLAUDE.md's Phase 2 pipeline; not built yet.
+- The human review gate (dashboard approve/reject, ADR 0009) and
+  `uploader` are the remaining pieces of CLAUDE.md's Phase 2 pipeline;
+  `uploader` not built yet.

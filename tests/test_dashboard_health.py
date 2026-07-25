@@ -60,3 +60,28 @@ def test_videos_page_renders():
     if response.status_code != 200:
         pytest.skip(f"postgres not reachable/matching in this environment: {response.status_code}")
     assert "Pipeline Videos" in response.text
+
+
+def test_review_page_renders():
+    response = client.get("/review")
+    if response.status_code != 200:
+        pytest.skip(f"postgres not reachable/matching in this environment: {response.status_code}")
+    assert "Review Queue" in response.text
+
+
+def test_reject_requires_a_reason():
+    response = client.post(
+        "/review/00000000-0000-0000-0000-000000000000/reject", data={}, follow_redirects=False
+    )
+    # missing required `reason` form field -> FastAPI validation error, not a 303
+    assert response.status_code == 422
+
+
+def test_approve_missing_video_redirects_without_error():
+    response = client.post(
+        "/review/00000000-0000-0000-0000-000000000000/approve", follow_redirects=False
+    )
+    if response.status_code == 500:
+        pytest.skip("postgres not reachable/matching in this environment")
+    assert response.status_code == 303
+    assert response.headers["location"] == "/review"

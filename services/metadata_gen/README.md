@@ -21,8 +21,10 @@ produces is TTS + AI-generated imagery — CLAUDE.md section 2's AI
 Disclosure requirement), for the future `uploader` service to read when
 setting YouTube Studio's "altered or synthetic content" flag.
 
-Advances state to `METADATA_READY` — the last automated stage before the
-not-yet-built human review gate.
+Advances state straight to `PENDING_REVIEW` — the last automated stage;
+nothing else happens between metadata completing and a human needing to
+look at it (see `dashboard`'s `/review` page), so there's no separate
+`METADATA_READY` resting state.
 
 Runs as its own arq worker on the `metadata_gen` queue; `scheduler`
 enqueues `generate_metadata` after `thumbnail_gen`.

@@ -1,14 +1,15 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi import Form, FastAPI, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
 from shared.db import get_session
-from shared.models import NicheScore, PolicyUpdate, TrendSnapshot, Video
+from shared.models import NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 
 LOOKBACK = timedelta(days=7)
 
@@ -157,3 +158,55 @@ async def videos_page(request: Request):
         result = await session.execute(select(Video).order_by(Video.created_at.desc()).limit(20))
         rows = result.scalars().all()
     return templates.TemplateResponse(request, "videos.html", {"videos": rows})
+
+
+@app.get("/review", response_class=HTMLResponse)
+async def review_page(request: Request):
+    """Human review gate (CLAUDE.md: first 90 days, every video needs a
+    one-click approve/reject+reason before it can be uploaded)."""
+    async with get_session() as session:
+        result = await session.execute(
+            select(Video).where(Video.state == VideoState.PENDING_REVIEW).order_by(Video.created_at.asc())
+        )
+        rows = result.scalars().all()
+    return templates.TemplateResponse(request, "review.html", {"videos": rows})
+
+
+@app.post("/review/{video_id}/approve")
+async def approve_video(video_id: str):
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        if video is None or video.state != VideoState.PENDING_REVIEW:
+            return RedirectResponse("/review", status_code=303)
+        video.state = VideoState.APPROVED
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=VideoState.PENDING_REVIEW,
+                to_state=VideoState.APPROVED,
+                reason="human review: approved",
+            )
+        )
+        await session.commit()
+    return RedirectResponse("/review", status_code=303)
+
+
+@app.post("/review/{video_id}/reject")
+async def reject_video(video_id: str, reason: str = Form(...)):
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        if video is None or video.state != VideoState.PENDING_REVIEW:
+            return RedirectResponse("/review", status_code=303)
+        video.state = VideoState.REJECTED
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=VideoState.PENDING_REVIEW,
+                to_state=VideoState.REJECTED,
+                reason=f"human review: rejected - {reason}",
+            )
+        )
+        await session.commit()
+    return RedirectResponse("/review", status_code=303)

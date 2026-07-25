@@ -20,6 +20,7 @@ class VideoState(str, enum.Enum):
     METADATA_READY = "METADATA_READY"
     PENDING_REVIEW = "PENDING_REVIEW"
     APPROVED = "APPROVED"
+    REJECTED = "REJECTED"  # human review gate outcome - terminal until manually reworked
     UPLOADED = "UPLOADED"
     PUBLISHED = "PUBLISHED"
     ANALYZED = "ANALYZED"

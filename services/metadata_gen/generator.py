@@ -130,14 +130,19 @@ async def run_metadata_gen() -> str | None:
         video.metadata_tags = result_json["tags"]
         video.metadata_chapters = chapters
         video.contains_synthetic_media = True
-        video.state = VideoState.METADATA_READY
+        # Straight to PENDING_REVIEW - nothing else automated happens
+        # between "metadata is ready" and "a human needs to look at it"
+        # (CLAUDE.md's human review gate), so there's no reason to make
+        # METADATA_READY a separate resting state that needs its own
+        # trigger to advance.
+        video.state = VideoState.PENDING_REVIEW
 
         session.add(
             StateTransition(
                 id=uuid.uuid4(),
                 video_id=video.id,
                 from_state=VideoState.ASSEMBLED,
-                to_state=VideoState.METADATA_READY,
+                to_state=VideoState.PENDING_REVIEW,
                 reason=(
                     f"metadata_gen: {len(result_json['title_variants'])} title variants, "
                     f"{len(chapters)} chapters"
