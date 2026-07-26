@@ -13,8 +13,8 @@ Manual steps (needs the owner's Google account — cannot be automated):
 4. Channel name: **Mind Patterns**.
 5. Go to [studio.youtube.com](https://studio.youtube.com) → **Settings**
    → **Channel** → **Basic info**:
-   - Handle: `@MindPatterns` (fall back to `@MindPatternsYT` /
-     `@MindPatterns.psych` if taken).
+   - Handle: `@MindPatternsPsych` (`@MindPatterns` was already taken —
+     display name stays "Mind Patterns" regardless of handle).
    - Description, links — can be filled in later.
 6. **Settings → Channel → Feature eligibility**: verify a phone number.
    Required for custom thumbnails (`thumbnail_gen` already produces
