@@ -14,6 +14,7 @@ from shared.quota import YouTubeQuotaTracker
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_BASE = "https://www.googleapis.com/youtube/v3"
+UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3"
 ACCESS_TOKEN_KEY = "yt_access_token"
 
 # Approximate per-call costs, per YouTube Data API v3 quota docs.
@@ -113,3 +114,56 @@ class YouTubeClient:
             COST_VIDEOS_LIST,
         )
         return data.get("items", [])
+
+    async def get_my_channel_id(self) -> str:
+        """Resolves the channel ID owned by the authenticated account -
+        one-time setup calls (branding) need this, the regular pipeline
+        doesn't."""
+        data = await self._get("channels", {"part": "id", "mine": "true"}, COST_CHANNELS_LIST)
+        items = data.get("items", [])
+        if not items:
+            raise RuntimeError("No channel found for the authenticated account - create it first")
+        return items[0]["id"]
+
+    async def upload_channel_banner(self, image_bytes: bytes, content_type: str = "image/png") -> str:
+        """One-time channel branding setup - not quota-tracked like the
+        regular pipeline calls (channelBanners.insert costs 50 units,
+        negligible for a one-off action). Returns the bannerExternalUrl
+        to pass to channels.update's brandingSettings.image."""
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(
+                f"{UPLOAD_BASE}/channelBanners/insert",
+                params={"uploadType": "media"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
+                content=image_bytes,
+            )
+        resp.raise_for_status()
+        return resp.json()["url"]
+
+    async def apply_channel_banner(self, channel_id: str, banner_url: str) -> None:
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.put(
+                f"{API_BASE}/channels",
+                params={"part": "brandingSettings"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={
+                    "id": channel_id,
+                    "brandingSettings": {"image": {"bannerExternalUrl": banner_url}},
+                },
+            )
+        resp.raise_for_status()
+
+    async def set_watermark(self, channel_id: str, image_bytes: bytes, content_type: str = "image/png") -> None:
+        """One-time channel branding setup - the watermark shown on hover
+        over every uploaded video."""
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(
+                f"{UPLOAD_BASE}/watermarks/set",
+                params={"channelId": channel_id, "uploadType": "media"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
+                content=image_bytes,
+            )
+        resp.raise_for_status()
