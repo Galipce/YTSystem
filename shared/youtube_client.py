@@ -7,6 +7,7 @@ re-mint one per call.
 """
 
 import json
+import logging
 
 import httpx
 from redis.asyncio import Redis
@@ -14,9 +15,12 @@ from redis.asyncio import Redis
 from shared.config import settings
 from shared.quota import YouTubeQuotaTracker
 
+logger = logging.getLogger(__name__)
+
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_BASE = "https://www.googleapis.com/youtube/v3"
 UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3"
+ANALYTICS_BASE = "https://youtubeanalytics.googleapis.com/v2"
 ACCESS_TOKEN_KEY = "yt_access_token"
 
 # Approximate per-call costs, per YouTube Data API v3 quota docs.
@@ -237,6 +241,97 @@ class YouTubeClient:
             upload_resp = await client.put(upload_url, headers={"Content-Type": content_type}, content=video_bytes)
         upload_resp.raise_for_status()
         return upload_resp.json()["id"]
+
+    async def _analytics_get(self, params: dict) -> dict:
+        """YouTube Analytics API v2 - a wholly separate API/quota system
+        from the Data API (its own Cloud Console per-project quota, not
+        the 10,000/day budget shared/quota.py tracks), so intentionally
+        not gated through YouTubeQuotaTracker."""
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.get(
+                f"{ANALYTICS_BASE}/reports", params=params, headers={"Authorization": f"Bearer {token}"}
+            )
+        if resp.status_code == 401:
+            await self._redis.delete(ACCESS_TOKEN_KEY)
+            token = await self._get_access_token()
+            async with httpx.AsyncClient(timeout=30) as client:
+                resp = await client.get(
+                    f"{ANALYTICS_BASE}/reports", params=params, headers={"Authorization": f"Bearer {token}"}
+                )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def _report_rows(
+        self,
+        metrics: str,
+        video_id: str,
+        start_date: str,
+        end_date: str,
+        dimensions: str | None = None,
+        sort: str | None = None,
+    ) -> list[dict]:
+        params = {
+            "ids": "channel==MINE",
+            "startDate": start_date,
+            "endDate": end_date,
+            "metrics": metrics,
+            "filters": f"video=={video_id}",
+        }
+        if dimensions:
+            params["dimensions"] = dimensions
+        if sort:
+            params["sort"] = sort
+        data = await self._analytics_get(params)
+        headers = [h["name"] for h in data.get("columnHeaders", [])]
+        return [dict(zip(headers, row)) for row in data.get("rows", [])]
+
+    async def get_video_analytics(self, video_id: str, start_date: str, end_date: str) -> dict:
+        """Real YouTube Analytics API pull for one video over
+        [start_date, end_date] (YYYY-MM-DD) - CLAUDE.md section 6's
+        +48h/+7d feedback loop. Each report is queried independently and
+        tolerated if it errors or comes back empty (e.g. a report that
+        needs more accumulated data than a brand-new video has yet) -
+        partial data is still useful, one failing report shouldn't lose
+        the rest."""
+        result: dict = {"traffic_sources": [], "retention_curve": []}
+
+        try:
+            core_rows = await self._report_rows(
+                "views,likes,comments,averageViewDuration,averageViewPercentage,subscribersGained",
+                video_id,
+                start_date,
+                end_date,
+            )
+            if core_rows:
+                result.update(core_rows[0])
+        except Exception as exc:
+            logger.warning("get_video_analytics: core metrics failed for %s: %s", video_id, exc)
+
+        try:
+            impression_rows = await self._report_rows(
+                "impressions,impressionsClickThroughRate", video_id, start_date, end_date
+            )
+            if impression_rows:
+                result.update(impression_rows[0])
+        except Exception as exc:
+            logger.warning("get_video_analytics: impression metrics failed for %s: %s", video_id, exc)
+
+        try:
+            result["traffic_sources"] = await self._report_rows(
+                "views", video_id, start_date, end_date, dimensions="insightTrafficSourceType", sort="-views"
+            )
+        except Exception as exc:
+            logger.warning("get_video_analytics: traffic sources failed for %s: %s", video_id, exc)
+
+        try:
+            result["retention_curve"] = await self._report_rows(
+                "audienceWatchRatio", video_id, start_date, end_date, dimensions="elapsedVideoTimeRatio"
+            )
+        except Exception as exc:
+            logger.warning("get_video_analytics: retention curve failed for %s: %s", video_id, exc)
+
+        return result
 
     async def set_video_thumbnail(self, video_id: str, image_bytes: bytes, content_type: str = "image/jpeg") -> None:
         token = await self._get_access_token()

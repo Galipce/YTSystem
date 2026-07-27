@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from shared.db import get_session
 from shared.llm_client import LLMClient
-from shared.models import PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
+from shared.models import PerformanceLesson, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "idea_gen" / "v1.md"
@@ -100,6 +100,27 @@ async def _recent_briefs_context() -> str:
     return "\n".join(f"- [{v.sub_niche or 'unset'}] {v.concept_anchor}: {v.title}" for v in rows if v.concept_anchor)
 
 
+async def _recent_lessons_context(limit: int = 5) -> str:
+    """performance_analyzer's structured verdicts (CLAUDE.md section 6's
+    feedback loop) - real +7d-analytics-grounded lessons, not guesses."""
+    async with get_session() as session:
+        result = await session.execute(
+            select(PerformanceLesson, Video)
+            .join(Video, PerformanceLesson.video_id == Video.id)
+            .where(Video.niche == NICHE)
+            .order_by(PerformanceLesson.created_at.desc())
+            .limit(limit)
+        )
+        rows = result.all()
+    if not rows:
+        return "(no performance_analyzer lessons yet — no video has reached +7d analytics)"
+    return "\n".join(
+        f"- [{video.sub_niche or 'unset'}] \"{video.title}\" -> {lesson.classification} "
+        f"(confidence {lesson.confidence:.2f}): {lesson.suggested_action}"
+        for lesson, video in rows
+    )
+
+
 def _system_prompt() -> str:
     prompt = PROMPT_PATH.read_text(encoding="utf-8")
     sources = SOURCES_PATH.read_text(encoding="utf-8")
@@ -114,11 +135,13 @@ async def run_idea_gen() -> str:
     trend_context = await _recent_trend_context()
     policy_context = await _recent_policy_context()
     briefs_context = await _recent_briefs_context()
+    lessons_context = await _recent_lessons_context()
 
     user_prompt = (
         f"## Recent trend signals (category={NICHE}, last 7 days)\n{trend_context}\n\n"
         f"## Recent platform/policy updates (last 7 days)\n{policy_context}\n\n"
         f"## Recent video briefs (avoid repeating these concept anchors and sub-niches)\n{briefs_context}\n\n"
+        f"## Recent performance_analyzer lessons (real +7d results from past videos - apply these, don't repeat known mistakes)\n{lessons_context}\n\n"
         "Produce today's brief per your instructions."
     )
 

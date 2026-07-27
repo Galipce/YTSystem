@@ -188,6 +188,19 @@ services:
       redis:
         condition: service_healthy
 
+  quality_gate:
+    build:
+      context: .
+      dockerfile: services/quality_gate/Dockerfile
+    env_file: .env
+    volumes:
+      - report_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   uploader:
     build:
       context: .
@@ -195,6 +208,28 @@ services:
     env_file: .env
     volumes:
       - report_data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  analytics_collector:
+    build:
+      context: .
+      dockerfile: services/analytics_collector/Dockerfile
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  performance_analyzer:
+    build:
+      context: .
+      dockerfile: services/performance_analyzer/Dockerfile
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy

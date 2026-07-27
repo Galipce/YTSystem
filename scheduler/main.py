@@ -66,12 +66,24 @@ async def trigger_thumbnail_gen(ctx) -> None:
     await enqueue("generate_thumbnail", queue_name="thumbnail_gen")
 
 
+async def trigger_quality_gate(ctx) -> None:
+    await enqueue("check_quality", queue_name="quality_gate")
+
+
 async def trigger_metadata_gen(ctx) -> None:
     await enqueue("generate_metadata", queue_name="metadata_gen")
 
 
 async def trigger_uploader(ctx) -> None:
     await enqueue("upload_video", queue_name="uploader")
+
+
+async def trigger_analytics_collector(ctx) -> None:
+    await enqueue("collect_analytics", queue_name="analytics_collector")
+
+
+async def trigger_performance_analyzer(ctx) -> None:
+    await enqueue("analyze_performance", queue_name="performance_analyzer")
 
 
 class WorkerSettings:
@@ -87,11 +99,21 @@ class WorkerSettings:
         cron(trigger_asset_gen, hour={7}, minute={30}),
         cron(trigger_assembler, hour={8}, minute={0}),
         cron(trigger_thumbnail_gen, hour={8}, minute={30}),
-        cron(trigger_metadata_gen, hour={9}, minute={0}),
+        # VidPulse's real analysis can take up to ~90 minutes - starts
+        # right after assembler/thumbnail_gen so it's had time to finish
+        # before metadata_gen's slot (which now requires vidpulse_score set).
+        cron(trigger_quality_gate, hour={8}, minute={45}),
+        cron(trigger_metadata_gen, hour={10}, minute={30}),
         # Uploader only picks up APPROVED videos - the human review gate
         # is manual/unpaced, so this just checks once daily in the
         # evening (giving the day's review a chance to happen first) and
         # no-ops if nothing has been approved yet.
         cron(trigger_uploader, hour={20}, minute={0}),
+        # analytics_collector/performance_analyzer are windowed on
+        # Video.uploaded_at (+48h/+7d), not a fixed daily slot they must
+        # hit precisely - one daily check each is enough to never miss a
+        # window by more than a day.
+        cron(trigger_analytics_collector, hour={21}, minute={0}),
+        cron(trigger_performance_analyzer, hour={21}, minute={30}),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

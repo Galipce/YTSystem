@@ -9,9 +9,9 @@ CLAUDE.md says redis/worker/scheduler containers already exist and instructs pre
 
 Until answered, M0 work proceeds as a from-zero bootstrap (see `docs/current-state.md`).
 
-## 2. platform_watcher has no AI summarization (M1)
+## 2. ~~platform_watcher has no AI summarization~~ — Resolved 2026-07-27
 
-CLAUDE.md §5.1 asks platform-watcher to "topla[yıp] özetle[sin]" (collect and summarize). M1 only collects and stores raw RSS entries (title/link/date) — no summarization model is wired up because no LLM API key is provisioned for this service yet. Revisit once we decide which model/key to use for that (likely Claude, given the rest of this project runs through Claude Code).
+**Resolved:** every newly-collected `PolicyUpdate` row now gets a real Claude call (`prompts/platform_watcher/v1.md`) producing a Turkish `ai_summary` + `relevance` (`high`/`medium`/`low`, judged against whether it could require a pipeline behavior change). See ADR 0011. Surfaced in both `report_builder`'s weekly bulletin and the dashboard's `/api/policy-updates`.
 
 ## 3. Neal Mohan's annual letters/speeches aren't tracked
 

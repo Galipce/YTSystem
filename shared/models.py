@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -52,6 +52,9 @@ class Video(Base):
     metadata_chapters: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{label, start_s}], real audio-derived timestamps
     contains_synthetic_media: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # AI disclosure flag, CLAUDE.md section 2
     youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output, the real YouTube video ID
+    uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # set by uploader - anchors the +48h/+7d analytics windows
+    vidpulse_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # quality_gate: VidPulse Pulse Score (0-100)
+    vidpulse_report_url: Mapped[str | None] = mapped_column(String(512), nullable=True)  # quality_gate: link to the full VidPulse report
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -103,6 +106,8 @@ class PolicyUpdate(Base):
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    relevance: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "high" | "medium" | "low"
 
 
 class NicheScore(Base):
@@ -121,3 +126,43 @@ class NicheScore(Base):
     multilingual_score: Mapped[float] = mapped_column(Float, nullable=False)
     total_score: Mapped[float] = mapped_column(Float, nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class VideoAnalytics(Base):
+    """Real YouTube Analytics API pull for one uploaded video, one +48h/+7d
+    window (CLAUDE.md section 6). analytics_collector writes these;
+    performance_analyzer reads the "7d" row to classify underperformance."""
+
+    __tablename__ = "video_analytics"
+    __table_args__ = (UniqueConstraint("video_id", "window", name="uq_video_analytics_video_window"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    video_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("videos.id"), nullable=False)
+    window: Mapped[str] = mapped_column(String(8), nullable=False)  # "48h" | "7d"
+    views: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    likes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    comments: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    average_view_duration_s: Mapped[float | None] = mapped_column(Float, nullable=True)
+    average_view_percentage: Mapped[float | None] = mapped_column(Float, nullable=True)
+    subscribers_gained: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    impressions: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    impressions_ctr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    traffic_sources: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{"insightTrafficSourceType": ..., "views": ...}, ...]
+    retention_curve: Mapped[list | None] = mapped_column(JSON, nullable=True)  # [{"elapsedVideoTimeRatio": ..., "audienceWatchRatio": ...}, ...]
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PerformanceLesson(Base):
+    """performance_analyzer's structured verdict on why a video under/over-
+    performed (CLAUDE.md section 6: "yapılandırılmış ders olarak geri
+    yazar") - idea_gen reads recent rows as extra context for new briefs."""
+
+    __tablename__ = "performance_lessons"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    video_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("videos.id"), nullable=False)
+    classification: Mapped[str] = mapped_column(String(32), nullable=False)  # "hook" | "thumbnail" | "topic" | "retention_pacing" | "no_significant_issue" | "insufficient_data"
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)
+    reasoning: Mapped[str] = mapped_column(Text, nullable=False)  # Turkish, for the dashboard/human
+    suggested_action: Mapped[str] = mapped_column(Text, nullable=False)  # Turkish, for the dashboard/human
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

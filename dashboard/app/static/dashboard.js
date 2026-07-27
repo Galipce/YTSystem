@@ -265,6 +265,7 @@ function renderPolicyTable(items) {
     container.innerHTML = '<p class="empty">No new platform/policy updates this week.</p>';
     return;
   }
+  const relevanceLabel = { high: "🔴 Yüksek", medium: "🟡 Orta", low: "⚪ Düşük" };
   const table = document.createElement("table");
   const tbody = document.createElement("tbody");
   for (const p of items) {
@@ -283,7 +284,17 @@ function renderPolicyTable(items) {
     a.rel = "noopener noreferrer";
     a.textContent = p.title;
     titleTd.appendChild(a);
+    if (p.ai_summary) {
+      const summary = document.createElement("div");
+      summary.className = "policy-summary";
+      summary.textContent = p.ai_summary;
+      titleTd.appendChild(summary);
+    }
     tr.appendChild(titleTd);
+
+    const relevanceTd = document.createElement("td");
+    relevanceTd.textContent = p.relevance ? relevanceLabel[p.relevance] || p.relevance : "—";
+    tr.appendChild(relevanceTd);
 
     tbody.appendChild(tr);
   }

@@ -94,8 +94,13 @@ def _render_markdown(scores: list[NicheScore], trends: list[TrendSnapshot], poli
     if not policy:
         lines.append("_No new platform/policy updates this week._")
     else:
+        relevance_badge = {"high": "🔴 high", "medium": "🟡 medium", "low": "⚪ low"}
         for p in policy:
             lines.append(f"- [{p.source}] [{p.title}]({p.url})")
+            if p.ai_summary:
+                badge = relevance_badge.get(p.relevance or "", p.relevance or "n/a")
+                lines.append(f"  - **Relevance:** {badge}")
+                lines.append(f"  - {p.ai_summary}")
 
     lines.append("")
     return "\n".join(lines)

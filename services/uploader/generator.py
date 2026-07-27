@@ -8,6 +8,7 @@ human decides when/if to flip a video to public in YouTube Studio.
 """
 
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from sqlalchemy import select
@@ -79,6 +80,7 @@ async def run_uploader() -> str | None:
         await client.set_video_thumbnail(youtube_video_id, thumbnail_bytes)
 
         video.youtube_video_id = youtube_video_id
+        video.uploaded_at = datetime.now(timezone.utc)
         video.state = VideoState.UPLOADED
         session.add(
             StateTransition(

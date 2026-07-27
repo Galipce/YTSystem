@@ -172,6 +172,12 @@ tr:last-child td { border-bottom: none; }
 td.wrap { white-space: normal; }
 a.link { color: var(--series-1); text-decoration: none; }
 a.link:hover { text-decoration: underline; }
+.policy-summary {
+  margin-top: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: normal;
+}
 
 .pill {
   display: inline-block;

@@ -7,6 +7,7 @@ COPY services/platform_watcher/requirements.txt ./platform_watcher-requirements.
 RUN pip install --no-cache-dir -r requirements-common.txt -r platform_watcher-requirements.txt
 
 COPY shared/ ./shared/
+COPY prompts/ ./prompts/
 COPY services/__init__.py ./services/__init__.py
 COPY services/platform_watcher/ ./services/platform_watcher/
 

@@ -89,6 +89,7 @@ async def run_metadata_gen() -> str | None:
             .where(
                 Video.state == VideoState.ASSEMBLED,
                 Video.thumbnail_path.is_not(None),
+                Video.vidpulse_score.is_not(None),  # quality_gate: no metadata/review/upload without a passing VidPulse score
                 Video.metadata_description.is_(None),
             )
             .order_by(Video.created_at.asc())

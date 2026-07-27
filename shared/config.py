@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
 
+    # quality_gate: VidPulse is a separate sibling deployment on the same
+    # VPS (docker.galipbadem.com:8001, its own repo/compose project) - no
+    # shared auth, just a plain HTTP call between two containers on the
+    # same box.
+    vidpulse_api_base: str = "http://docker.galipbadem.com:8001"
+    vidpulse_score_threshold: float = 65.0
+
     @property
     def database_url(self) -> str:
         return (

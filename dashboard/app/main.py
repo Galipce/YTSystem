@@ -102,6 +102,8 @@ async def policy_updates(limit: int = 15):
             "title": r.title,
             "url": r.url,
             "published_at": r.published_at.isoformat() if r.published_at else None,
+            "ai_summary": r.ai_summary,
+            "relevance": r.relevance,
         }
         for r in rows
     ]
