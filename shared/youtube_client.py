@@ -6,6 +6,8 @@ Access tokens are cached in redis (TTL = token expiry) so we don't
 re-mint one per call.
 """
 
+import json
+
 import httpx
 from redis.asyncio import Redis
 
@@ -142,28 +144,67 @@ class YouTubeClient:
         return resp.json()["url"]
 
     async def apply_channel_banner(self, channel_id: str, banner_url: str) -> None:
+        """channels.update replaces the whole brandingSettings part it's
+        given - sending only {"image": ...} drops the existing
+        brandingSettings.channel fields (title/description/keywords) and
+        Google rejects the request outright ("Required"). Fetch the
+        current brandingSettings first and merge the new banner in."""
         token = await self._get_access_token()
         async with httpx.AsyncClient(timeout=30) as client:
+            get_resp = await client.get(
+                f"{API_BASE}/channels",
+                params={"part": "brandingSettings", "id": channel_id},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            get_resp.raise_for_status()
+            items = get_resp.json().get("items", [])
+            branding_settings = items[0]["brandingSettings"] if items else {}
+            branding_settings.setdefault("image", {})["bannerExternalUrl"] = banner_url
+
             resp = await client.put(
                 f"{API_BASE}/channels",
                 params={"part": "brandingSettings"},
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-                json={
-                    "id": channel_id,
-                    "brandingSettings": {"image": {"bannerExternalUrl": banner_url}},
-                },
+                json={"id": channel_id, "brandingSettings": branding_settings},
             )
         resp.raise_for_status()
 
     async def set_watermark(self, channel_id: str, image_bytes: bytes, content_type: str = "image/png") -> None:
         """One-time channel branding setup - the watermark shown on hover
-        over every uploaded video."""
+        over every uploaded video. Unlike channelBanners.insert (plain
+        media upload), watermarks.set needs an InvideoBranding metadata
+        JSON part *and* the image in one multipart/related request -
+        httpx's `files=` builds multipart/form-data instead, which Google
+        rejects, so this is built by hand."""
         token = await self._get_access_token()
+        boundary = "ytsystem_watermark_boundary"
+        metadata = json.dumps(
+            {
+                "position": {"type": "corner", "cornerPosition": "bottomRight"},
+                # offsetMs/durationMs must be real numbers, not strings
+                # (verified live - a string value gets a vague "Invalid
+                # Value" 400), and durationMs=0 is also rejected (must be
+                # positive). 600000ms (10 min) covers this channel's
+                # typical 3-8 minute videos - effectively "whole video".
+                "timing": {"type": "offsetFromStart", "offsetMs": 0, "durationMs": 600000},
+            }
+        )
+        body = (
+            f"--{boundary}\r\n"
+            f"Content-Type: application/json; charset=UTF-8\r\n\r\n"
+            f"{metadata}\r\n"
+            f"--{boundary}\r\n"
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode() + image_bytes + f"\r\n--{boundary}--".encode()
+
         async with httpx.AsyncClient(timeout=60) as client:
             resp = await client.post(
                 f"{UPLOAD_BASE}/watermarks/set",
-                params={"channelId": channel_id, "uploadType": "media"},
-                headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
-                content=image_bytes,
+                params={"channelId": channel_id, "uploadType": "multipart"},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": f"multipart/related; boundary={boundary}",
+                },
+                content=body,
             )
         resp.raise_for_status()
