@@ -51,6 +51,7 @@ class Video(Base):
     metadata_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: search tags
     metadata_chapters: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{label, start_s}], real audio-derived timestamps
     contains_synthetic_media: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # AI disclosure flag, CLAUDE.md section 2
+    youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output, the real YouTube video ID
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

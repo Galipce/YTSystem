@@ -1,0 +1,93 @@
+"""Uploads one APPROVED video to YouTube: real resumable upload via the
+Data API, custom thumbnail, and the metadata metadata_gen already
+produced (first title variant, description + real chapter timestamps
+formatted into YouTube's auto-chapter text convention, tags, and the
+AI-disclosure flag). Privacy defaults to "unlisted" - per explicit user
+direction, nothing this pipeline uploads goes public automatically; a
+human decides when/if to flip a video to public in YouTube Studio.
+"""
+
+import uuid
+from pathlib import Path
+
+from sqlalchemy import select
+
+from shared.db import get_session
+from shared.models import StateTransition, Video, VideoState
+from shared.youtube_client import YouTubeClient
+
+ROOT = Path(__file__).resolve().parents[2]
+MEDIA_ROOT = ROOT / "data" / "media"
+
+# "Education" - fits a research-grounded psychology-explainer channel
+# better than Entertainment/People & Blogs.
+CATEGORY_ID = "27"
+PRIVACY_STATUS = "unlisted"
+
+
+def _format_chapters(chapters: list[dict]) -> str:
+    """YouTube auto-detects chapters from description text when it finds
+    3+ ascending timestamps starting at 0:00, one per line - there's no
+    separate chapters field on videos.insert."""
+    lines = []
+    for chapter in chapters:
+        total_seconds = int(chapter["start_s"])
+        hours, remainder = divmod(total_seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        timestamp = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+        lines.append(f"{timestamp} {chapter['label']}")
+    return "\n".join(lines)
+
+
+def _build_metadata(video: Video) -> dict:
+    title = video.metadata_titles[0]["text"]
+    description = video.metadata_description
+    if video.metadata_chapters:
+        description = f"{description}\n\n{_format_chapters(video.metadata_chapters)}"
+
+    return {
+        "snippet": {
+            "title": title,
+            "description": description,
+            "tags": video.metadata_tags,
+            "categoryId": CATEGORY_ID,
+        },
+        "status": {
+            "privacyStatus": PRIVACY_STATUS,
+            "selfDeclaredMadeForKids": False,
+            "containsSyntheticMedia": bool(video.contains_synthetic_media),
+        },
+    }
+
+
+async def run_uploader() -> str | None:
+    async with get_session() as session:
+        result = await session.execute(
+            select(Video).where(Video.state == VideoState.APPROVED).order_by(Video.created_at.asc()).limit(1)
+        )
+        video = result.scalar_one_or_none()
+        if video is None:
+            return None
+
+        video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
+        metadata = _build_metadata(video)
+
+        client = YouTubeClient()
+        youtube_video_id = await client.upload_video(video_bytes, metadata)
+
+        thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
+        await client.set_video_thumbnail(youtube_video_id, thumbnail_bytes)
+
+        video.youtube_video_id = youtube_video_id
+        video.state = VideoState.UPLOADED
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=VideoState.APPROVED,
+                to_state=VideoState.UPLOADED,
+                reason=f"uploader: youtube_video_id={youtube_video_id}, privacyStatus={PRIVACY_STATUS}",
+            )
+        )
+        await session.commit()
+        return youtube_video_id

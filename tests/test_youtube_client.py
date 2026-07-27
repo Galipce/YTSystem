@@ -36,10 +36,11 @@ async def test_get_my_channel_id_real_call_or_expected_no_channel_error():
 
 
 class _FakeResponse:
-    def __init__(self, json_body=None, status_code=200, text=""):
+    def __init__(self, json_body=None, status_code=200, text="", headers=None):
         self._json = json_body or {}
         self.status_code = status_code
         self.text = text or json.dumps(self._json)
+        self.headers = headers or {}
 
     def json(self):
         return self._json
@@ -47,6 +48,11 @@ class _FakeResponse:
     def raise_for_status(self):
         if self.status_code >= 400:
             raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class _FakeQuota:
+    async def consume(self, cost):
+        pass
 
 
 class _FakeAsyncClient:
@@ -126,3 +132,72 @@ async def test_set_watermark_uses_numeric_positive_duration(monkeypatch):
     assert isinstance(metadata["timing"]["offsetMs"], int)
     assert isinstance(metadata["timing"]["durationMs"], int)
     assert metadata["timing"]["durationMs"] > 0
+
+
+class _FakeUploadClient:
+    """Simulates the two-step resumable upload: the init POST returns a
+    session Location header (no body), the PUT to that URL returns the
+    final video resource."""
+
+    calls = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, **kwargs):
+        _FakeUploadClient.calls.append(("POST", url, kwargs))
+        return _FakeResponse(headers={"Location": "https://upload.example.com/session/abc123"})
+
+    async def put(self, url, **kwargs):
+        _FakeUploadClient.calls.append(("PUT", url, kwargs))
+        return _FakeResponse({"id": "dQw4w9WgXcQ"})
+
+
+@pytest.mark.asyncio
+async def test_upload_video_uses_resumable_two_step_flow(monkeypatch):
+    _FakeUploadClient.calls = []
+    monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeUploadClient)
+
+    client = YouTubeClient.__new__(YouTubeClient)
+    client._quota = _FakeQuota()
+
+    async def fake_token():
+        return "fake-token"
+
+    client._get_access_token = fake_token
+
+    video_id = await client.upload_video(b"fake-video-bytes", {"snippet": {"title": "Test"}})
+
+    assert video_id == "dQw4w9WgXcQ"
+    init_call = next(call for call in _FakeUploadClient.calls if call[0] == "POST")
+    assert init_call[2]["json"] == {"snippet": {"title": "Test"}}
+    assert init_call[2]["params"]["uploadType"] == "resumable"
+
+    upload_call = next(call for call in _FakeUploadClient.calls if call[0] == "PUT")
+    assert upload_call[1] == "https://upload.example.com/session/abc123"
+    assert upload_call[2]["content"] == b"fake-video-bytes"
+
+
+@pytest.mark.asyncio
+async def test_set_video_thumbnail_posts_the_image(monkeypatch):
+    _FakeAsyncClient.calls = []
+    monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeAsyncClient)
+
+    client = YouTubeClient.__new__(YouTubeClient)
+
+    async def fake_token():
+        return "fake-token"
+
+    client._get_access_token = fake_token
+
+    await client.set_video_thumbnail("dQw4w9WgXcQ", b"fake-jpeg-bytes")
+
+    post_call = next(call for call in _FakeAsyncClient.calls if call[0] == "POST")
+    assert post_call[2]["params"]["videoId"] == "dQw4w9WgXcQ"
+    assert post_call[2]["content"] == b"fake-jpeg-bytes"

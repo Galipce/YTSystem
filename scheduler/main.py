@@ -70,6 +70,10 @@ async def trigger_metadata_gen(ctx) -> None:
     await enqueue("generate_metadata", queue_name="metadata_gen")
 
 
+async def trigger_uploader(ctx) -> None:
+    await enqueue("upload_video", queue_name="uploader")
+
+
 class WorkerSettings:
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
@@ -84,5 +88,10 @@ class WorkerSettings:
         cron(trigger_assembler, hour={8}, minute={0}),
         cron(trigger_thumbnail_gen, hour={8}, minute={30}),
         cron(trigger_metadata_gen, hour={9}, minute={0}),
+        # Uploader only picks up APPROVED videos - the human review gate
+        # is manual/unpaced, so this just checks once daily in the
+        # evening (giving the day's review a chance to happen first) and
+        # no-ops if nothing has been approved yet.
+        cron(trigger_uploader, hour={20}, minute={0}),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)

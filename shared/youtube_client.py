@@ -23,6 +23,7 @@ ACCESS_TOKEN_KEY = "yt_access_token"
 COST_VIDEOS_LIST = 1
 COST_SEARCH_LIST = 100
 COST_CHANNELS_LIST = 1
+COST_VIDEOS_INSERT = 1600  # the single biggest line item against the 10,000/day budget
 
 
 class YouTubeClient:
@@ -206,5 +207,44 @@ class YouTubeClient:
                     "Content-Type": f"multipart/related; boundary={boundary}",
                 },
                 content=body,
+            )
+        resp.raise_for_status()
+
+    async def upload_video(self, video_bytes: bytes, metadata: dict, content_type: str = "video/mp4") -> str:
+        """Resumable upload (Google's protocol for videos.insert): a first
+        POST with the JSON metadata gets back a session `Location` URL,
+        then the actual video bytes are PUT to that URL. Single-shot (the
+        whole file in one PUT) - fine at this pipeline's video sizes
+        (tens of MB); would need chunked PUTs with resume-on-failure for
+        much larger files."""
+        await self._quota.consume(COST_VIDEOS_INSERT)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30) as client:
+            init_resp = await client.post(
+                f"{UPLOAD_BASE}/videos",
+                params={"uploadType": "resumable", "part": "snippet,status"},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json; charset=UTF-8",
+                    "X-Upload-Content-Type": content_type,
+                },
+                json=metadata,
+            )
+        init_resp.raise_for_status()
+        upload_url = init_resp.headers["Location"]
+
+        async with httpx.AsyncClient(timeout=600) as client:
+            upload_resp = await client.put(upload_url, headers={"Content-Type": content_type}, content=video_bytes)
+        upload_resp.raise_for_status()
+        return upload_resp.json()["id"]
+
+    async def set_video_thumbnail(self, video_id: str, image_bytes: bytes, content_type: str = "image/jpeg") -> None:
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=60) as client:
+            resp = await client.post(
+                f"{UPLOAD_BASE}/thumbnails/set",
+                params={"videoId": video_id, "uploadType": "media"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
+                content=image_bytes,
             )
         resp.raise_for_status()

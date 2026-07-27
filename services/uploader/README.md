@@ -1,0 +1,34 @@
+# uploader
+
+Picks the oldest `APPROVED` video (human-approved via the dashboard's
+`/review` gate) and uploads it to YouTube for real:
+
+- Real resumable upload (`shared/youtube_client.py`'s `upload_video`) of
+  the assembled `video.mp4`.
+- Title = the first of `metadata_gen`'s two A/B title variants (YouTube's
+  Test & Compare experiment itself is a Studio-side feature set up
+  manually after upload, not something `videos.insert` can configure).
+- Description = `metadata_description` + the real chapter timestamps
+  formatted into YouTube's auto-chapter convention (ascending timestamps
+  starting at 0:00, one per line — YouTube detects chapters from this
+  text, there's no separate API field for it).
+- Tags = `metadata_tags`. Category = Education (27).
+- `status.containsSyntheticMedia` = `contains_synthetic_media` (the AI
+  disclosure flag `metadata_gen` already set — CLAUDE.md section 2).
+- Custom thumbnail (`thumbnail_gen`'s output) applied via
+  `thumbnails/set`.
+- **Privacy defaults to `unlisted`** — per explicit user direction, this
+  pipeline never makes anything public automatically. Flipping a video
+  to public is a manual decision in YouTube Studio.
+
+Writes `youtube_video_id` and moves state to `UPLOADED`.
+
+`videos.insert` costs 1,600 quota units (of the 10,000/day budget) — by
+far the single biggest line item, tracked through `shared/quota.py` like
+every other YouTube API call.
+
+Runs as its own arq worker on the `uploader` queue; `scheduler` enqueues
+`upload_video` after the human review gate would realistically have had
+time to review something.
+
+Run locally: `docker compose up uploader`
