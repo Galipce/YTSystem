@@ -8,6 +8,7 @@ a status page that polls.
 """
 
 import json
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
@@ -16,6 +17,8 @@ from fastapi.templating import Jinja2Templates
 
 from shared.llm_client import LLMClient
 from shared.vidpulse_client import VidPulseClient
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 PROMPT_PATH = BASE_DIR.parents[1] / "prompts" / "vidpulse_dashboard" / "v1.md"
@@ -84,7 +87,7 @@ async def _translate_to_turkish(analysis: dict) -> dict:
         llm_report_json=json.dumps(analysis.get("llm_report_json") or {}, ensure_ascii=False, indent=2),
     )
     client = LLMClient()
-    return await client.generate_json(prompt=prompt, schema=TRANSLATE_SCHEMA, max_tokens=2048)
+    return await client.generate_json(prompt=prompt, schema=TRANSLATE_SCHEMA, max_tokens=4096)
 
 
 @router.get("/vidpulse", response_class=HTMLResponse)
@@ -139,7 +142,22 @@ async def vidpulse_result(request: Request, analysis_id: str):
             request, "vidpulse_result.html", {"analysis_id": analysis_id, "status": analysis["status"]}
         )
 
-    turkish = await _translate_to_turkish(analysis)
+    try:
+        turkish = await _translate_to_turkish(analysis)
+    except Exception as exc:
+        logger.error("vidpulse: Turkish translation failed for analysis %s: %s", analysis_id, exc)
+        return templates.TemplateResponse(
+            request,
+            "vidpulse_result.html",
+            {
+                "analysis_id": analysis_id,
+                "error": (
+                    "Analiz tamamlandı ama Türkçe özet oluşturulamadı - sayfayı yenilemeyi deneyin. "
+                    f"({exc})"
+                ),
+            },
+        )
+
     return templates.TemplateResponse(
         request,
         "vidpulse_result.html",
