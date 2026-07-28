@@ -1,83 +1,92 @@
-# Current State — M0/M1 Inventory
+# Current State
 
-> Generated per CLAUDE.md §3/§9. Section "Finding" below reflects the repo as found on 2026-07-24 (empty, pre-scaffold). "M0 scaffold" and "M1 scaffold" reflect what was subsequently built, in order, in the same ongoing engagement.
+> Generated/maintained per CLAUDE.md §3/§9. This file is kept current as the system grows — see the bottom sections for the original M0/M1 bootstrap history (still accurate as a record, just no longer the frontier).
 
-## M1 scaffold (current — Phase 1 Intelligence MVP) — PILOT NICHE DECIDED
+## Snapshot (2026-07-27/28)
 
-**Decision: `psychology_behavior_daily` / US** (score 74.9, clears the CLAUDE.md §5.2 ≥70 pilot threshold — in fact clears it in all 6 scored countries, 71.4-75.2). Daily psychology/human-behavior explainer format (cognitive biases, relationships, social dynamics), narrated with AI voiceover + stock/abstract visuals — no on-camera talent, very low production complexity, very high demand signal (avg. top-search view count over the 3M cap), weak competition (avg. subscriber count low relative to view counts). This is the input M2 should build its first pipeline against.
+**Both Phase 1 (Intelligence) and Phase 2 (Production Pipeline) are built end-to-end and deployed live.** A real YouTube channel exists and has taken its first real upload. This section is the authoritative "what exists right now" reference — treat the M0/M1 sections below as history, not current fact where they conflict with this one.
 
-How this was reached (see ADR 0002-0004 for full rationale): M1 originally scored 8 static evergreen topics US-only — nothing cleared 70. Redesigned to trend-reactive daily-format categories scored across 6 top-RPM English countries (US/AU/CA/NZ/IE/GB) — finance_markets_daily hit 69.3/US, just under. User asked to research beyond finance; broadened to 6 categories (finance, AI/tech, science, psychology, trending culture, true crime) scored empirically — psychology_behavior_daily won decisively, not a borderline call.
+### The channel
 
-Four dedicated-queue arq services power this (`docs/adr/0002-phase1-service-topology.md`), each its own container/Dockerfile, triggered by `scheduler`'s cron jobs enqueuing onto each service's queue:
+**"Mind Patterns"**, handle `@mindpatternspsych`, channel ID `UC8XXdy9yjD9D41shuDTrhPQ`. Niche: `psychology_behavior_daily` / US (see "Pilot niche decided" below for how this was chosen). Branding (profile picture, banner, watermark) and channel description/tags are live, generated from `config/sub_niches.yaml`'s 10 long-tail buckets.
+
+**Known real-world account limitations (not code bugs):**
+- OAuth consent screen is still in Google's "Testing" publishing status → refresh tokens expire in ~7 days. Explicitly deferred by the user ("publishing'i en sona bırak") — re-mint via `config/get_youtube_token.py` if `uploader`/`analytics_collector` start failing with `invalid_grant`.
+- The channel is **not phone-verified** yet → `thumbnails.set` returns a real 403 ("doesn't have permissions to upload and set custom video thumbnails") until the user completes YouTube's phone verification (youtube.com/verify). `uploader` tolerates this: the video still uploads and the DB still records it correctly, just without a custom thumbnail (YouTube shows an auto-generated one meanwhile).
+
+### The pipeline (Phase 2), full state machine
+
+`IDEA → SCRIPTED → ORIGINALITY_PASSED → ASSETS_READY → ASSEMBLED → (thumbnail_gen + quality_gate, parallel) → METADATA_READY-equivalent → PENDING_REVIEW → APPROVED/REJECTED → UPLOADED → PUBLISHED → ANALYZED`
+
+| Stage | Service | What it does |
+|---|---|---|
+| Idea | `idea_gen` | One brief/day: sub-niche rotation (`config/sub_niches.yaml`), trusted-concept grounding (`config/psychology_sources.yaml`), reads recent trend/policy signals **and recent `performance_analyzer` lessons** (closes the feedback loop). |
+| Script | `script_gen` | Full narration script from the brief; retention-focused hook + real-life-scenario-but-fictional examples. |
+| Originality gate | `originality_gate` | Embeds the script (sentence-transformers, local), rejects if too similar (cosine) to the channel's last N passed scripts. Blocks in place (stays `SCRIPTED`) rather than silently advancing. |
+| Assets | `asset_gen` | Scene breakdown, Kie.ai images, ElevenLabs TTS. |
+| Assemble | `assembler` | ffmpeg zoompan assembly, on-screen hook text, CTA chroma-key overlay (`assets/cta.mp4`, 10s-18s window, not appended). |
+| Thumbnail | `thumbnail_gen` | Kie.ai image + Pillow-burned 1-3 word bold text. |
+| **Quality gate** | `quality_gate` | **Hard rule**: submits the real assembled video to VidPulse (sibling deployment), waits for a real Pulse Score (up to ~90 min), and only lets the video continue if `pulse_score >= 65.0`. Failing videos go straight to `REJECTED` — same as a human review rejection. |
+| Metadata | `metadata_gen` | A/B title variants, description, tags, real ffprobe-derived chapter timestamps (LLM never invents timestamps). Only picks up videos that already cleared `quality_gate` and have a thumbnail. Sets state to `PENDING_REVIEW`. |
+| **Human review** | dashboard `/review` | One-click approve/reject+reason. First 90 days, every video needs this. |
+| Upload | `uploader` | Real resumable upload via YouTube Data API, `privacyStatus` always `"unlisted"` — nothing goes public automatically. Sets `youtube_video_id` + `uploaded_at`, commits before attempting the (best-effort) custom thumbnail so a thumbnail failure never desyncs the DB from reality. |
+| Analytics | `analytics_collector` | Real YouTube Analytics API pulls at `uploaded_at + 48h` and `+7d`: views, CTR, average view duration/percentage, retention curve, traffic sources, subscriber gain. |
+| Performance | `performance_analyzer` | One Claude call over the real `+7d` numbers classifies why a video under/overperformed (`hook`/`thumbnail`/`topic`/`retention_pacing`/`no_significant_issue`/`insufficient_data`), writes a `PerformanceLesson`, moves state to `ANALYZED`. |
+
+**Not yet built:** `publisher` (the unlisted→public promotion step, geo-aware timing per CLAUDE.md §5.3) — the last unbuilt Phase 2 roadmap piece. Until it exists, a human flips a video to public manually in YouTube Studio.
+
+**Real test performed (2026-07-27):** `6ee8eeac-3ff3-42ba-a555-afcdc5919078` ("Why Losing $20 Hurts More Than Finding $20 Feels Good") was uploaded for real — `youtube_video_id=BtYJfWOGzSY`, unlisted, live on the channel. This predates `quality_gate` (built same day) so it didn't go through that gate; every video assembled from here on will.
+
+### VidPulse integration
+
+[VidPulse](https://github.com/Galipce/VidPulse) is a **separate sibling repo/deployment** on the same VPS (`docker.galipbadem.com:8001`, plain `docker compose -p vidpulse`, not Dokploy-managed) — a real video-analysis tool (ffmpeg + faster-whisper ASR + PySceneDetect + one Claude vision call → a 0-100 Pulse Score + timestamped findings). Two integration points from this repo, both through `shared/vidpulse_client.py`:
+
+1. **Automated gate** (`quality_gate`, above) — enforced, no video bypasses it.
+2. **Manual/ad-hoc analysis** — dashboard `/vidpulse`: paste a YouTube link or upload a file, VidPulse analyzes it for real, and the result is translated into a Turkish summary (one Claude call, `prompts/vidpulse_dashboard/v1.md`) and shown on the page (with a link out to VidPulse's own full English report).
+
+### Phase 1 (Intelligence) — unchanged in shape since M1, one addition
+
+`trend_collector` / `platform_watcher` / `niche_analyzer` / `report_builder` still run as described in the M1 section below. **New:** `platform_watcher` now runs one real Claude call per newly-collected policy/blog entry, producing a Turkish summary + relevance rating (`high`/`medium`/`low`) — closes the "no AI summarization" gap noted in `docs/open-questions.md`.
+
+### Dashboard
+
+FastAPI + Jinja2, all pages now have a `viewport` meta tag and fluid (`minmax(min(Npx,100%),1fr)`) grid layouts — usable on a phone, not just desktop. Pages: `/` (Phase 1 charts/tables), `/videos` (pipeline videos + playable output), `/review` (human review gate), `/vidpulse` (manual VidPulse analysis, Turkish results). VidPulse's own `/` (upload) and report pages got the same responsive treatment in its own repo.
+
+### Full service list (`docker-compose.yml`, this repo)
+
+`postgres`, `redis`, `dashboard`, `worker` (legacy noop), `scheduler` (cron triggers, no work itself), `trend_collector`, `platform_watcher`, `niche_analyzer`, `report_builder`, `idea_gen`, `script_gen`, `originality_gate`, `asset_gen`, `assembler`, `thumbnail_gen`, `quality_gate`, `metadata_gen`, `uploader`, `analytics_collector`, `performance_analyzer` — 20 containers, all healthy as of the last deploy.
+
+### Known operational gotchas (process, not code)
+
+- **Dokploy wipes `.env` on every git-triggered redeploy**, resetting it to an internal 11-line default and dropping all 6 secrets (`YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `KIE_API_KEY`). Always check `wc -l .env` after a deploy (18-19 lines = healthy, 11 = wiped) and restore before rebuilding.
+- The local dev `.env` on the Windows machine used for this project has **local-only values** for `POSTGRES_HOST` (`localhost`) and `REDIS_URL` (`redis://localhost:6379/0`) that are wrong for the VPS's Docker network (must be `postgres`/`redis://redis:6379/0` there) — if `.env` is ever restored on the VPS from that local copy, fix those two lines immediately after (`sed -i 's|^POSTGRES_HOST=.*|POSTGRES_HOST=postgres|; s|^REDIS_URL=.*|REDIS_URL=redis://redis:6379/0|' .env`) before rebuilding/recreating.
+- A full-stack `--force-recreate` can recreate the `postgres` **container** (not the volume — data is safe) if `.env`'s Postgres vars differ from what's currently running; if a genuine password mismatch happens, it can be fixed without data loss via `docker exec <postgres> psql -U ytsystem -d ytsystem -c "ALTER USER ytsystem WITH PASSWORD '<value now in .env>';"` (works passwordless from inside the container).
+- Always pass the correct compose project name explicitly (`-p ytsystem-ytsystem-dzhghz` here, `-p vidpulse` for VidPulse) when running `docker compose` manually — omitting `-p` lets Compose default to the directory's basename (`code` for both repos on this VPS), which can create a **second, colliding stack** with fresh empty volumes instead of touching the real one.
+
+## Pilot niche decided (M1)
+
+**`psychology_behavior_daily` / US** (score 74.9, clears the CLAUDE.md §5.2 ≥70 pilot threshold in all 6 scored countries, 71.4-75.2). Daily psychology/human-behavior explainer format (cognitive biases, relationships, social dynamics), AI voiceover + AI-generated visuals, no on-camera talent. See ADR 0002-0004 for the full scoring history (started at 8 static evergreen topics, none cleared 70; redesigned to trend-reactive daily-format categories across 6 top-RPM English countries; broadened to 6 categories; psychology won decisively).
+
+## M1 scaffold (Phase 1 Intelligence)
 
 | Service | Cron cadence | Writes | Notes |
 |---|---|---|---|
-| `services/trend_collector` | daily 03:00 | `trend_snapshots` | Google Trends (`pytrends`) + YouTube `mostPopular`, across all 6 geos. pytrends is rate-limited from this VPS's IP (429s) — YouTube half works, Trends half doesn't currently. |
-| `services/platform_watcher` | every 12h | `policy_updates` | YouTube Official Blog RSS + Creator Insider channel RSS. No AI summarization yet (see open-questions). |
-| `services/niche_analyzer` | daily 04:00 | `niche_scores` | CLAUDE.md §5.2 weighted scoring model, 6 categories × 6 countries = 36 combos/run; competition + demand-fallback from one YouTube `search.list` call per combo. |
-| `services/report_builder` | weekly Mon 05:00 | `data/bulletins/<ISO-week>.md` | Renders the CLAUDE.md §5.4 weekly bulletin from the above. |
+| `services/trend_collector` | daily 03:00 | `trend_snapshots` | Google Trends (`pytrends`) + YouTube `mostPopular`. pytrends is rate-limited from this VPS's IP (429s) — YouTube half works, Trends half falls back to a search-volume proxy (see `docs/open-questions.md` #4). |
+| `services/platform_watcher` | 03:15/15:15 | `policy_updates` | YouTube Official Blog RSS + Creator Insider channel RSS + one real Claude call per new entry (Turkish summary + relevance). |
+| `services/niche_analyzer` | daily 04:00 | `niche_scores` | CLAUDE.md §5.2 weighted scoring model, 6 categories × 6 countries. |
+| `services/report_builder` | weekly Mon 05:00 | `data/bulletins/<ISO-week>.md` | Weekly bulletin per CLAUDE.md §5.4, now includes AI-summarized policy updates. |
 
-`shared/youtube_client.py` (new): OAuth (client_id/secret/refresh_token, not a plain API key) wrapper over Data API v3, quota-gated through `shared/quota.py`. `config/rpm-benchmarks.yaml` + `config/niches.yaml` (6 categories × 6 geos) ground the scoring model (sources cited in the yaml). `dashboard`'s `/api/niches` now serves real `niche_scores` rows, visualized as a chart + tables.
+`shared/youtube_client.py`: OAuth-based Data API v3 wrapper (quota-gated via `shared/quota.py`) **plus** a YouTube Analytics API surface (`get_video_analytics`, separate quota system, used by `analytics_collector`). `config/rpm-benchmarks.yaml` + `config/niches.yaml` ground the Phase 1 scoring model.
 
-**End-to-end verified live on the VPS** (all 9 containers healthy, migrations 0002+0003 applied): real rows in all three new tables, real bulletins generated, `/api/niches` serves them publicly, dashboard renders them as a bar chart + breakdown tables.
+## M0 scaffold (bootstrap)
 
-**Known issue found during verification, now fixed in code:** `trend_snapshots.keyword` was originally `VARCHAR(255)` and overflowed on real Google Trends "rising" query text (some are full sentences) — widened to `Text` in migration `0003_widen_trend_keyword.py`.
+Base infra: `postgres` (state+metrics), `redis` (arq queue+cache), `dashboard` (FastAPI), `worker` (legacy noop), `scheduler` (arq cron-only, enqueues onto each service's own queue — see `docs/adr/0002-phase1-service-topology.md`). Env vars loaded via `shared/config.py` (pydantic-settings) from `.env`. Postgres schema starts at `alembic/versions/0001_initial.py` (`videos` + `state_transitions`); latest migration is `0013` (see `alembic/versions/`) — always run `alembic upgrade head` after a deploy that adds one.
 
-**Operational gotcha (unresolved, process not code):** Dokploy regenerates this VPS's `.env` from its own internally-stored config on every auto-deploy, silently discarding any vars added by directly editing the file over SSH. The three `YOUTUBE_CLIENT_ID`/`YOUTUBE_CLIENT_SECRET`/`YOUTUBE_REFRESH_TOKEN` vars were added by direct file edit to unblock verification, but **will not survive the next deploy** unless also added through the Dokploy web UI's environment settings for this app. Do that before relying on the scheduled cron jobs long-term.
+Shared layer (`shared/`): `config.py`, `db.py`, `models.py` (ORM — `Video`, `StateTransition`, `TrendSnapshot`, `PolicyUpdate`, `NicheScore`, `VideoAnalytics`, `PerformanceLesson`), `queue.py`, `quota.py`, `llm_client.py` (Claude adapter), `youtube_client.py`, `vidpulse_client.py`.
 
-## M0 scaffold
+**Finding at session start (2026-07-24):** the repo was completely empty except `CLAUDE.md` — no compose file, no git repo, none of the infrastructure CLAUDE.md §3 described as already existing. M0 proceeded as a from-zero bootstrap rather than a migration. (See `docs/open-questions.md` #1 for the original discrepancy note.)
 
-Services (docker-compose.yml):
+## See also
 
-| Service | Image/build | Purpose | Healthcheck |
-|---|---|---|---|
-| `postgres` | postgres:16-alpine | state + metrics store | `pg_isready` |
-| `redis` | redis:7-alpine | queue (arq) + cache | `redis-cli ping` |
-| `dashboard` | `dashboard/Dockerfile` (FastAPI) | `/health`, `/api/niches`, `/api/pipeline`, placeholder UI | HTTP GET `/health` |
-| `worker` | `worker/Dockerfile` (arq) | consumes video-job queue; ships one `noop` function | redis ping |
-| `scheduler` | `scheduler/Dockerfile` (arq cron-only) | periodic triggers; ships one 5-min `heartbeat` cron | redis ping |
-
-Env vars (`.env.example`): `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `POSTGRES_HOST`, `POSTGRES_PORT`, `REDIS_URL`, `YOUTUBE_API_KEY`, `YOUTUBE_DAILY_QUOTA_UNITS`, `DASHBOARD_PORT`. Loaded via `shared/config.py` (pydantic-settings).
-
-Postgres schema (`alembic/versions/0001_initial.py`): `videos` (state machine per CLAUDE.md §4) + `state_transitions` (audit log of every state change).
-
-Shared layer (`shared/`): `config.py` (settings), `db.py` (async engine/session), `models.py` (ORM), `queue.py` (arq pool + enqueue helper), `quota.py` (YouTube API quota guard, cache-first per §8).
-
-Not yet built (M2+ scope): `competitor_scout`, `ai_model_scout` (Phase 1 stragglers — M1 only required trend_collector/platform_watcher/niche_analyzer/report_builder), and all Phase 2 pipeline services (idea_gen, script_gen, originality_gate, asset_gen, assembler, thumbnail_gen, metadata_gen, uploader, analytics_collector, performance_analyzer). See "M1 scaffold" above for what M1 added.
-
-Verification done this session (see `docs/adr/0001-bootstrap-stack.md` for the stack decisions behind this): `docker compose config` — validated via YAML parse (docker CLI unavailable locally); `pytest tests/` — 5 passed, 2 skipped locally (postgres/redis-dependent tests skip cleanly when those services aren't running).
-
-**End-to-end deployment verified on the production VPS** (Contabo, `docker.galipbadem.com`, managed via Dokploy): all 5 containers (`postgres`, `redis`, `dashboard`, `worker`, `scheduler`) built and reached `healthy` status. `GET /health` on the public dashboard URL returns `{"status":"ok"}`. `alembic upgrade head` was run inside the `dashboard` container and created `videos` + `state_transitions` + `alembic_version` tables in the deployed Postgres — confirmed via `\dt`. Note: this VPS also hosts unrelated projects (`momoandbobo`, `petrichor`) under the same Dokploy instance — scope any future ops commands to the `ytsystem-*` containers only.
-
-## Finding: infrastructure described in CLAUDE.md §3 did not exist at session start
-
-CLAUDE.md §3 states: *"docker-compose ile: redis (queue + cache), worker (video jobs), scheduler (cron/periodic tasks) + diğer containerlar"* and instructs to inventory `docker-compose.yml` on first session.
-
-Actual repository contents at `c:\Users\galip.badem\Documents\GitHub\YTSystem`:
-
-```
-/
-└── CLAUDE.md
-```
-
-That is the entire tree. There is:
-- No `docker-compose.yml` (or any compose file under any name/extension).
-- No `services/`, `dashboard/`, `shared/`, `config/`, `prompts/`, `data/`, `tests/` directories.
-- No `.env` / `.env.example`.
-- No git repository initialized (`.git` absent).
-- No redis, worker, or scheduler container definitions anywhere on disk.
-
-**Conclusion:** the "mevcut" (existing) infrastructure referenced in CLAUDE.md §3 is either aspirational/stale documentation, or the actual project files live somewhere else and this directory was set up fresh with only the constitution file. No containers, services, or env vars can be inventoried because none exist yet. This is not a state-migration scenario — M0 starts from an empty slate.
-
-## What this means for M0
-
-Per CLAUDE.md §9, M0 scope is:
-1. ~~Compose envanteri~~ → N/A, nothing to inventory (this doc records that finding instead).
-2. Postgres + shared queue layer — not yet built.
-3. Dashboard skeleton — not yet built.
-
-Recommend treating M0 as "bootstrap from zero" rather than "migrate existing setup": scaffold `docker-compose.yml` with redis + postgres + a dashboard skeleton, following the target repo structure in CLAUDE.md §7, rather than trying to reconcile with a non-existent prior setup.
-
-## Open question logged
-
-See [`docs/open-questions.md`](./open-questions.md) — discrepancy between CLAUDE.md §3 and actual repo state.
+- `docs/open-questions.md` — anything still genuinely unresolved.
+- `docs/adr/` — one ADR per architectural decision, numbered in order (currently through `0014`).
