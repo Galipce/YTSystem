@@ -9,6 +9,8 @@ def test_translate_schema_requires_all_turkish_fields():
         "alternatif_hook_onerileri",
         "seo_onerileri",
         "sonraki_video_icin_tavsiye",
+        "tempo_analizi",
+        "puanlama_notlari",
     }
 
 

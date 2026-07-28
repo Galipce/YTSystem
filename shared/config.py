@@ -28,7 +28,20 @@ class Settings(BaseSettings):
     # shared auth, just a plain HTTP call between two containers on the
     # same box.
     vidpulse_api_base: str = "http://docker.galipbadem.com:8001"
-    vidpulse_score_threshold: float = 65.0
+    # Aligned with CLAUDE.md section 5.2's own >=70 pilot-quality
+    # convention (already used for niche_analyzer's pass/fail bar) rather
+    # than an arbitrary number - revisited 2026-07-28 against 4 real
+    # Pulse Scores (72.2-86.8), all of which still clear 70.
+    vidpulse_score_threshold: float = 70.0
+    # Hook is CLAUDE.md's single most emphasized retention lever (the
+    # "ilk 15 sn" hook goal) but is only 30% of the composite score - a
+    # video could have a weak hook masked by strong other sub-scores and
+    # still clear the aggregate threshold. Real observed hook_score range
+    # across 4 samples (including 3 non-YTSystem reference videos) was
+    # 62-72; this floor sits below that range with margin, catching a
+    # genuinely weak hook without being stricter than what real content
+    # actually scores.
+    vidpulse_hook_score_floor: float = 55.0
 
     @property
     def database_url(self) -> str:

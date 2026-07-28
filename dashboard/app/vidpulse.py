@@ -44,6 +44,18 @@ TRANSLATE_SCHEMA = {
         "alternatif_hook_onerileri": {"type": "array", "items": {"type": "string"}},
         "seo_onerileri": {"type": "string"},
         "sonraki_video_icin_tavsiye": {"type": "string"},
+        "tempo_analizi": {"type": "string"},
+        "puanlama_notlari": {
+            "type": "object",
+            "properties": {
+                "retention": {"type": "string"},
+                "rhythm": {"type": "string"},
+                "clarity": {"type": "string"},
+                "audio": {"type": "string"},
+            },
+            "required": ["retention", "rhythm", "clarity", "audio"],
+            "additionalProperties": False,
+        },
     },
     "required": [
         "genel_degerlendirme",
@@ -52,6 +64,8 @@ TRANSLATE_SCHEMA = {
         "alternatif_hook_onerileri",
         "seo_onerileri",
         "sonraki_video_icin_tavsiye",
+        "tempo_analizi",
+        "puanlama_notlari",
     ],
     "additionalProperties": False,
 }

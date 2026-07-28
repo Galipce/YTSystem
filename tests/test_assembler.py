@@ -11,12 +11,16 @@ from services.assembler.renderer import (
     HOOK_OVERLAY_SECONDS,
     LONG_HEIGHT,
     LONG_WIDTH,
+    LOUDNORM_TARGET_I,
+    LOUDNORM_TARGET_LRA,
+    LOUDNORM_TARGET_TP,
     MAX_ZOOM,
     SHORTS_HEIGHT,
     SHORTS_WIDTH,
     ZOOM_RATE,
     _concat,
     _escape_drawtext,
+    _normalize_loudness,
     _wrap_hook_text,
 )
 
@@ -28,6 +32,38 @@ def test_dimensions_and_rates_are_sane():
     assert 0 < ZOOM_RATE < 1
     assert MAX_ZOOM > 1
     assert HOOK_OVERLAY_SECONDS > 0
+
+
+def test_loudnorm_targets_a_competitive_youtube_loudness():
+    # VidPulse's first real analysis measured this channel's audio at
+    # -22.91 LUFS - notably quieter than a competitive target. -14 LUFS
+    # is the standard "loud but not clipping" streaming target.
+    assert LOUDNORM_TARGET_I == -14.0
+    assert LOUDNORM_TARGET_TP < 0  # true peak headroom, never 0 or positive
+    assert LOUDNORM_TARGET_LRA > 0
+
+
+@pytest.mark.asyncio
+async def test_normalize_loudness_calls_ffmpeg_with_loudnorm_filter(tmp_path, monkeypatch):
+    calls = []
+
+    async def fake_run(cmd):
+        calls.append(cmd)
+
+    monkeypatch.setattr("services.assembler.renderer._run", fake_run)
+
+    in_path = tmp_path / "video_raw.mp4"
+    out_path = tmp_path / "video.mp4"
+    await _normalize_loudness(in_path, out_path)
+
+    assert len(calls) == 1
+    cmd = calls[0]
+    assert cmd[0] == "ffmpeg"
+    assert str(in_path) in cmd
+    assert str(out_path) in cmd
+    af_index = cmd.index("-af")
+    assert "loudnorm" in cmd[af_index + 1]
+    assert "-c:v" in cmd and cmd[cmd.index("-c:v") + 1] == "copy"
 
 
 def test_cta_path_points_at_the_shared_asset():

@@ -41,6 +41,17 @@ CTA_CHROMA_COLOR = "0x25FF0E"
 CTA_OVERLAY_START = 10.0
 CTA_OVERLAY_END = 18.0
 
+# VidPulse's first real analysis measured this channel's audio at -22.91
+# LUFS integrated - notably quieter than a competitive YouTube loudness
+# target (~-14 LUFS), which risks sounding quiet next to other videos in
+# a session and/or an unpredictable platform-side gain boost. Single-pass
+# loudnorm (not the more-accurate two-pass measure-then-apply) trades a
+# little precision for one ffmpeg run instead of two - acceptable for
+# narration-only audio with no dynamic mixing to preserve.
+LOUDNORM_TARGET_I = -14.0
+LOUDNORM_TARGET_TP = -1.0
+LOUDNORM_TARGET_LRA = 11.0
+
 
 async def _run(cmd: list[str]) -> None:
     proc = await asyncio.create_subprocess_exec(
@@ -156,6 +167,18 @@ async def _overlay_cta(base_path: Path, out_path: Path) -> None:
     )
 
 
+async def _normalize_loudness(in_path: Path, out_path: Path) -> None:
+    await _run(
+        [
+            "ffmpeg", "-y",
+            "-i", str(in_path),
+            "-af", f"loudnorm=I={LOUDNORM_TARGET_I}:TP={LOUDNORM_TARGET_TP}:LRA={LOUDNORM_TARGET_LRA}",
+            "-c:v", "copy",
+            str(out_path),
+        ]
+    )
+
+
 async def run_assembler() -> str | None:
     async with get_session() as session:
         result = await session.execute(
@@ -181,23 +204,28 @@ async def run_assembler() -> str | None:
             )
             clip_paths.append(clip_path)
 
-        final_path = video_dir / "video.mp4"
+        final_path_raw = video_dir / "video_raw.mp4"
         if CTA_PATH.exists():
             concat_path = video_dir / "video_concat.mp4"
             await _concat(clip_paths, concat_path)
-            await _overlay_cta(concat_path, final_path)
+            await _overlay_cta(concat_path, final_path_raw)
         else:
-            await _concat(clip_paths, final_path)
+            await _concat(clip_paths, final_path_raw)
 
-        shorts_path = video_dir / "shorts.mp4"
+        final_path = video_dir / "video.mp4"
+        await _normalize_loudness(final_path_raw, final_path)
+
+        shorts_path_raw = video_dir / "shorts_raw.mp4"
         await _render_clip(
             video_dir / manifest["shorts"]["image"],
             video_dir / manifest["shorts"]["audio"],
-            shorts_path,
+            shorts_path_raw,
             SHORTS_WIDTH,
             SHORTS_HEIGHT,
             hook_text=video.title,
         )
+        shorts_path = video_dir / "shorts.mp4"
+        await _normalize_loudness(shorts_path_raw, shorts_path)
 
         video.video_path = f"{video.id}/video.mp4"
         video.shorts_video_path = f"{video.id}/shorts.mp4"
@@ -208,7 +236,10 @@ async def run_assembler() -> str | None:
                 video_id=video.id,
                 from_state=VideoState.ASSETS_READY,
                 to_state=VideoState.ASSEMBLED,
-                reason=f"assembler: {len(clip_paths)} scenes rendered + concatenated, shorts clip rendered",
+                reason=(
+                    f"assembler: {len(clip_paths)} scenes rendered + concatenated, shorts clip rendered, "
+                    f"loudness normalized to {LOUDNORM_TARGET_I} LUFS"
+                ),
             )
         )
         await session.commit()
