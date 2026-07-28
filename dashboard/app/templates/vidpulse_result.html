@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YTSystem — VidPulse Sonucu</title>
+  <link rel="stylesheet" href="/static/style.css">
+  {% if status not in ("done", "failed") %}<meta http-equiv="refresh" content="30">{% endif %}
+  <style>
+    .score-row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 0.8rem 0 1.2rem; }
+    .score-pill { padding: 0.4rem 0.8rem; border-radius: 999px; background: var(--page); border: 1px solid var(--border); font-size: 0.82rem; }
+    .score-pill.big { font-size: 1.4rem; font-weight: 700; padding: 0.6rem 1.2rem; background: var(--status-good); color: white; border: none; }
+    .risk-item { padding: 0.7rem 0; border-bottom: 1px solid var(--gridline); }
+    .risk-item:last-child { border-bottom: none; }
+    .risk-item .zaman { font-weight: 600; color: var(--series-1); }
+    .vp-section h2 { font-size: 0.95rem; margin-bottom: 0.4rem; }
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
+    nav.top a:hover { text-decoration: underline; }
+    .vp-error { color: var(--bad, #d63b2a); }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/vidpulse">Yeni analiz</a></nav>
+    <h1>VidPulse Sonucu</h1>
+  </header>
+
+  <main class="grid wide">
+    {% if error %}
+    <section class="card">
+      <h2>Hata</h2>
+      <p class="vp-error">{{ error }}</p>
+    </section>
+
+    {% elif status == "failed" %}
+    <section class="card">
+      <h2>Analiz başarısız oldu</h2>
+      <p class="vp-error">{{ error or "VidPulse bu videoyu analiz edemedi." }}</p>
+    </section>
+
+    {% elif status != "done" %}
+    <section class="card">
+      <h2>Analiz devam ediyor…</h2>
+      <p class="hint">Durum: {{ status }}. VidPulse'un gerçek analizi (ASR + sahne tespiti + Claude değerlendirmesi) 30-90 dakika sürebilir. Bu sayfa 30 saniyede bir otomatik yenilenir — sekmeyi açık bırakabilirsiniz.</p>
+    </section>
+
+    {% else %}
+    <section class="card" style="grid-column: 1 / -1;">
+      <h2>Genel Sonuç</h2>
+      <div class="score-row">
+        <span class="score-pill big">Pulse Score: {{ "%.1f"|format(analysis.pulse_score) if analysis.pulse_score is not none else "—" }}</span>
+        <span class="score-pill">Hook: {{ analysis.hook_score }}</span>
+        <span class="score-pill">Retention: {{ analysis.retention_score }}</span>
+        <span class="score-pill">Rhythm: {{ analysis.rhythm_score }}</span>
+        <span class="score-pill">Clarity: {{ analysis.clarity_score }}</span>
+        <span class="score-pill">Audio: {{ analysis.audio_score }}</span>
+        <span class="score-pill">SEO: {{ analysis.seo_score }}</span>
+      </div>
+      <p>{{ turkish.genel_degerlendirme }}</p>
+      <p class="hint"><a href="{{ report_url }}" target="_blank" rel="noopener noreferrer">VidPulse'un tam raporunu (İngilizce, video oynatıcılı) aç &rarr;</a></p>
+    </section>
+
+    <section class="card vp-section">
+      <h2>Hook Değerlendirmesi</h2>
+      <p>{{ turkish.hook_yorumu }}</p>
+    </section>
+
+    <section class="card vp-section" style="grid-column: 1 / -1;">
+      <h2>Riskli Bölümler</h2>
+      {% if turkish.riskli_bolumler %}
+      {% for r in turkish.riskli_bolumler %}
+      <div class="risk-item">
+        <span class="zaman">{{ r.zaman }}</span> — {{ r.sorun }}
+        <br><span class="hint">Öneri: {{ r.cozum }}</span>
+      </div>
+      {% endfor %}
+      {% else %}
+      <p class="empty">Belirgin bir risk bulunamadı.</p>
+      {% endif %}
+    </section>
+
+    <section class="card vp-section">
+      <h2>Alternatif Hook Önerileri</h2>
+      <ul>{% for h in turkish.alternatif_hook_onerileri %}<li>{{ h }}</li>{% endfor %}</ul>
+    </section>
+
+    <section class="card vp-section">
+      <h2>SEO Önerileri</h2>
+      <p>{{ turkish.seo_onerileri }}</p>
+    </section>
+
+    <section class="card vp-section" style="grid-column: 1 / -1;">
+      <h2>Sonraki Video İçin Tavsiye</h2>
+      <p>{{ turkish.sonraki_video_icin_tavsiye }}</p>
+    </section>
+    {% endif %}
+  </main>
+</body>
+</html>

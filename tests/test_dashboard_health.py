@@ -85,3 +85,15 @@ def test_approve_missing_video_redirects_without_error():
         pytest.skip("postgres not reachable/matching in this environment")
     assert response.status_code == 303
     assert response.headers["location"] == "/review"
+
+
+def test_vidpulse_form_page_renders():
+    response = client.get("/vidpulse")
+    assert response.status_code == 200
+    assert "VidPulse" in response.text
+
+
+def test_vidpulse_analyze_requires_url_or_file():
+    response = client.post("/vidpulse/analyze", data={}, follow_redirects=False)
+    assert response.status_code == 200
+    assert "linki girin" in response.text

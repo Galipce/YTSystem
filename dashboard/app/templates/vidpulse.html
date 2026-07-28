@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YTSystem — VidPulse Analiz</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    .vp-form { max-width: 560px; }
+    .vp-form label { display: block; font-weight: 600; margin-top: 1rem; margin-bottom: 0.35rem; font-size: 0.85rem; }
+    .vp-form input[type="text"], .vp-form input[type="file"] {
+      width: 100%; padding: 0.55rem 0.7rem; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--page); color: var(--text-primary); font-family: inherit; box-sizing: border-box;
+    }
+    .vp-divider { text-align: center; color: var(--text-muted); margin: 1.1rem 0; font-size: 0.8rem; }
+    .vp-error { color: var(--bad, #d63b2a); margin-top: 0.8rem; font-size: 0.85rem; }
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
+    nav.top a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a></nav>
+    <h1>VidPulse Analiz</h1>
+    <p class="subtitle">Bir YouTube linki yapıştırın veya video dosyası yükleyin — VidPulse gerçek analiz yapar, sonucu Türkçe olarak gösteririz.</p>
+  </header>
+
+  <main class="grid wide">
+    <section class="card vp-form">
+      <form method="post" action="/vidpulse/analyze" enctype="multipart/form-data">
+        <label for="source_url">YouTube linki</label>
+        <input type="text" id="source_url" name="source_url" placeholder="https://www.youtube.com/watch?v=...">
+
+        <div class="vp-divider">— veya —</div>
+
+        <label for="file">Video dosyası yükle</label>
+        <input type="file" id="file" name="file" accept="video/*">
+
+        <div class="actions" style="margin-top:1.2rem;">
+          <button type="submit" class="btn approve">Analiz Et</button>
+        </div>
+
+        {% if error %}<p class="vp-error">{{ error }}</p>{% endif %}
+      </form>
+      <p class="hint" style="margin-top:1rem;">Not: VidPulse'un gerçek analizi (ASR + sahne tespiti + Claude değerlendirmesi) videoya göre 30-90 dakika sürebilir. Analiz başladıktan sonra sonuç sayfası otomatik olarak yenilenir.</p>
+    </section>
+  </main>
+</body>
+</html>

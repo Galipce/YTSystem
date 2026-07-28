@@ -31,6 +31,15 @@ class VidPulseClient:
         resp.raise_for_status()
         return resp.json()["id"]
 
+    async def submit_video_url(self, source_url: str) -> str:
+        """VidPulse downloads the URL itself (yt-dlp) synchronously inside
+        this one request - real but usually quick for the short videos
+        this pipeline cares about, hence the generous timeout."""
+        async with httpx.AsyncClient(timeout=180) as client:
+            resp = await client.post(f"{self._base_url}/v1/videos", data={"source_url": source_url})
+        resp.raise_for_status()
+        return resp.json()["id"]
+
     async def start_analysis(self, video_id: str) -> str:
         async with httpx.AsyncClient(timeout=30) as client:
             resp = await client.post(f"{self._base_url}/v1/videos/{video_id}/analyze")
