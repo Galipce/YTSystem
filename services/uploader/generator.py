@@ -7,6 +7,7 @@ direction, nothing this pipeline uploads goes public automatically; a
 human decides when/if to flip a video to public in YouTube Studio.
 """
 
+import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,6 +17,8 @@ from sqlalchemy import select
 from shared.db import get_session
 from shared.models import StateTransition, Video, VideoState
 from shared.youtube_client import YouTubeClient
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
@@ -71,14 +74,18 @@ async def run_uploader() -> str | None:
             return None
 
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
+        thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
         metadata = _build_metadata(video)
 
         client = YouTubeClient()
         youtube_video_id = await client.upload_video(video_bytes, metadata)
 
-        thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
-        await client.set_video_thumbnail(youtube_video_id, thumbnail_bytes)
-
+        # Commit the real, now-irreversible upload before attempting
+        # anything else - a later failure (e.g. the thumbnail call) must
+        # never leave the DB claiming this video is unuploaded when it's
+        # actually live on YouTube (found for real: a fresh channel gets a
+        # 403 on thumbnails.set until it completes YouTube's phone
+        # verification - not something this code can fix or retry around).
         video.youtube_video_id = youtube_video_id
         video.uploaded_at = datetime.now(timezone.utc)
         video.state = VideoState.UPLOADED
@@ -92,4 +99,14 @@ async def run_uploader() -> str | None:
             )
         )
         await session.commit()
+
+        try:
+            await client.set_video_thumbnail(youtube_video_id, thumbnail_bytes)
+        except Exception as exc:
+            logger.warning(
+                "uploader: set_video_thumbnail failed for %s (video stays UPLOADED, YouTube will use an "
+                "auto-generated thumbnail until this is retried/fixed manually): %s",
+                youtube_video_id,
+                exc,
+            )
         return youtube_video_id
