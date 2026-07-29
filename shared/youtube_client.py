@@ -34,13 +34,16 @@ class YouTubeClient:
     def __init__(self, redis: Redis | None = None):
         self._redis = redis or Redis.from_url(settings.redis_url)
         self._quota = YouTubeQuotaTracker(self._redis)
+        # Every httpx.AsyncClient() in this file is constructed with
+        # proxy=self._proxy - None (direct connection) unless configured.
+        self._proxy = settings.youtube_proxy_url or None
 
     async def _get_access_token(self) -> str:
         cached = await self._redis.get(ACCESS_TOKEN_KEY)
         if cached:
             return cached.decode() if isinstance(cached, bytes) else cached
 
-        async with httpx.AsyncClient(timeout=10) as client:
+        async with httpx.AsyncClient(timeout=10, proxy=self._proxy) as client:
             resp = await client.post(
                 TOKEN_URL,
                 data={
@@ -61,7 +64,7 @@ class YouTubeClient:
     async def _get(self, path: str, params: dict, cost: int) -> dict:
         await self._quota.consume(cost)
         token = await self._get_access_token()
-        async with httpx.AsyncClient(timeout=15) as client:
+        async with httpx.AsyncClient(timeout=15, proxy=self._proxy) as client:
             resp = await client.get(
                 f"{API_BASE}/{path}",
                 params=params,
@@ -70,7 +73,7 @@ class YouTubeClient:
         if resp.status_code == 401:
             await self._redis.delete(ACCESS_TOKEN_KEY)
             token = await self._get_access_token()
-            async with httpx.AsyncClient(timeout=15) as client:
+            async with httpx.AsyncClient(timeout=15, proxy=self._proxy) as client:
                 resp = await client.get(
                     f"{API_BASE}/{path}",
                     params=params,
@@ -138,7 +141,7 @@ class YouTubeClient:
         negligible for a one-off action). Returns the bannerExternalUrl
         to pass to channels.update's brandingSettings.image."""
         token = await self._get_access_token()
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=60, proxy=self._proxy) as client:
             resp = await client.post(
                 f"{UPLOAD_BASE}/channelBanners/insert",
                 params={"uploadType": "media"},
@@ -155,7 +158,7 @@ class YouTubeClient:
         Google rejects the request outright ("Required"). Fetch the
         current brandingSettings first and merge the new banner in."""
         token = await self._get_access_token()
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
             get_resp = await client.get(
                 f"{API_BASE}/channels",
                 params={"part": "brandingSettings", "id": channel_id},
@@ -202,7 +205,7 @@ class YouTubeClient:
             f"Content-Type: {content_type}\r\n\r\n"
         ).encode() + image_bytes + f"\r\n--{boundary}--".encode()
 
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=60, proxy=self._proxy) as client:
             resp = await client.post(
                 f"{UPLOAD_BASE}/watermarks/set",
                 params={"channelId": channel_id, "uploadType": "multipart"},
@@ -223,7 +226,7 @@ class YouTubeClient:
         much larger files."""
         await self._quota.consume(COST_VIDEOS_INSERT)
         token = await self._get_access_token()
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
             init_resp = await client.post(
                 f"{UPLOAD_BASE}/videos",
                 params={"uploadType": "resumable", "part": "snippet,status"},
@@ -237,7 +240,7 @@ class YouTubeClient:
         init_resp.raise_for_status()
         upload_url = init_resp.headers["Location"]
 
-        async with httpx.AsyncClient(timeout=600) as client:
+        async with httpx.AsyncClient(timeout=600, proxy=self._proxy) as client:
             upload_resp = await client.put(upload_url, headers={"Content-Type": content_type}, content=video_bytes)
         upload_resp.raise_for_status()
         return upload_resp.json()["id"]
@@ -248,14 +251,14 @@ class YouTubeClient:
         the 10,000/day budget shared/quota.py tracks), so intentionally
         not gated through YouTubeQuotaTracker."""
         token = await self._get_access_token()
-        async with httpx.AsyncClient(timeout=30) as client:
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
             resp = await client.get(
                 f"{ANALYTICS_BASE}/reports", params=params, headers={"Authorization": f"Bearer {token}"}
             )
         if resp.status_code == 401:
             await self._redis.delete(ACCESS_TOKEN_KEY)
             token = await self._get_access_token()
-            async with httpx.AsyncClient(timeout=30) as client:
+            async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
                 resp = await client.get(
                     f"{ANALYTICS_BASE}/reports", params=params, headers={"Authorization": f"Bearer {token}"}
                 )
@@ -335,7 +338,7 @@ class YouTubeClient:
 
     async def set_video_thumbnail(self, video_id: str, image_bytes: bytes, content_type: str = "image/jpeg") -> None:
         token = await self._get_access_token()
-        async with httpx.AsyncClient(timeout=60) as client:
+        async with httpx.AsyncClient(timeout=60, proxy=self._proxy) as client:
             resp = await client.post(
                 f"{UPLOAD_BASE}/thumbnails/set",
                 params={"videoId": video_id, "uploadType": "media"},

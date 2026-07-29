@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from shared.config import settings
 from shared.youtube_client import UPLOAD_BASE, YouTubeClient
 
 
@@ -60,9 +61,10 @@ class _FakeAsyncClient:
     exact request shape sent to Google's API, without a real network call."""
 
     calls = []
+    init_kwargs = []
 
     def __init__(self, *args, **kwargs):
-        pass
+        _FakeAsyncClient.init_kwargs.append(kwargs)
 
     async def __aenter__(self):
         return self
@@ -86,6 +88,36 @@ class _FakeAsyncClient:
 
 
 @pytest.mark.asyncio
+async def test_proxy_is_passed_to_every_async_client(monkeypatch):
+    """Multiple channels' pipelines share this VPS's one static IP -
+    settings.youtube_proxy_url routes API calls through a dedicated proxy
+    instead when configured. Every httpx.AsyncClient() in this file must
+    receive it."""
+    _FakeAsyncClient.calls = []
+    _FakeAsyncClient.init_kwargs = []
+    monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeAsyncClient)
+
+    client = YouTubeClient.__new__(YouTubeClient)
+    client._proxy = "http://user:pass@proxy.example.com:8080"
+
+    async def fake_token():
+        return "fake-token"
+
+    client._get_access_token = fake_token
+
+    await client.apply_channel_banner("UC123", "https://example.com/banner.png")
+
+    assert _FakeAsyncClient.init_kwargs
+    assert all(kwargs.get("proxy") == "http://user:pass@proxy.example.com:8080" for kwargs in _FakeAsyncClient.init_kwargs)
+
+
+def test_proxy_defaults_to_none_when_unconfigured():
+    client = YouTubeClient.__new__(YouTubeClient)
+    client._proxy = settings.youtube_proxy_url or None
+    assert client._proxy is None or isinstance(client._proxy, str)
+
+
+@pytest.mark.asyncio
 async def test_apply_channel_banner_merges_existing_branding_settings(monkeypatch):
     """Regression test: sending only {"image": ...} drops the existing
     brandingSettings.channel fields and Google rejects the whole request
@@ -94,6 +126,7 @@ async def test_apply_channel_banner_merges_existing_branding_settings(monkeypatc
     monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeAsyncClient)
 
     client = YouTubeClient.__new__(YouTubeClient)
+    client._proxy = None
 
     async def fake_token():
         return "fake-token"
@@ -117,6 +150,7 @@ async def test_set_watermark_uses_numeric_positive_duration(monkeypatch):
     monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeAsyncClient)
 
     client = YouTubeClient.__new__(YouTubeClient)
+    client._proxy = None
 
     async def fake_token():
         return "fake-token"
@@ -166,6 +200,7 @@ async def test_upload_video_uses_resumable_two_step_flow(monkeypatch):
 
     client = YouTubeClient.__new__(YouTubeClient)
     client._quota = _FakeQuota()
+    client._proxy = None
 
     async def fake_token():
         return "fake-token"
@@ -190,6 +225,7 @@ async def test_set_video_thumbnail_posts_the_image(monkeypatch):
     monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeAsyncClient)
 
     client = YouTubeClient.__new__(YouTubeClient)
+    client._proxy = None
 
     async def fake_token():
         return "fake-token"

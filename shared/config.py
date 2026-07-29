@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     youtube_client_secret: str = ""
     youtube_refresh_token: str = ""
     youtube_daily_quota_units: int = 10_000
+    # Routes every YouTube Data/Analytics API call through a dedicated
+    # proxy (e.g. a residential/mobile IP) - this VPS also runs other
+    # channels' pipelines, and multiple automated channels uploading from
+    # one shared static IP is a real correlation signal platforms watch
+    # for. Empty string = direct connection (no proxy), same as before.
+    # Format: "http://user:pass@host:port" (or "socks5://..." if the
+    # `httpx[socks]` extra is installed).
+    youtube_proxy_url: str = ""
 
     # M2 production pipeline (config/models.yaml records which task uses which)
     anthropic_api_key: str = ""
