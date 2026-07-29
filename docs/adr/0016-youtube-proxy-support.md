@@ -5,13 +5,13 @@
 
 ## Context
 
-This VPS runs 3 separate automated YouTube channels' pipelines (this
-repo's "Mind Patterns" channel plus two others), all sharing one static
-IP for every YouTube Data/Analytics API call. Multiple automated
-channels uploading from one shared IP is a real correlation signal
-platform abuse-detection systems watch for - not confirmed to have
-caused any issue yet, but worth mitigating proactively given CLAUDE.md's
-own emphasis on staying policy-compliant.
+This VPS hosts several unrelated projects (see
+[[ytsystem-vps-deployment]]) sharing one static outbound IP, this
+channel's ("Mind Patterns") YouTube API traffic included. User request
+(2026-07-29): give this channel's YouTube API traffic a dedicated egress
+path, independent of this shared VPS's IP, for resilience/isolation -
+so this channel's API access doesn't depend on whatever else happens to
+that IP from unrelated projects on the same box.
 
 ## Decision
 
@@ -35,5 +35,6 @@ own emphasis on staying policy-compliant.
   reads) now goes through the same proxy - there's no per-call-type
   override; if that's ever needed, `self._proxy` would need to become
   per-endpoint instead of one client-wide value.
-- The other 2 channels' pipelines (separate repos) need the equivalent
-  change made independently - not part of this repo.
+- Other projects on this VPS wanting the same resilience benefit need
+  the equivalent change made independently in their own repos - not part
+  of this repo.
