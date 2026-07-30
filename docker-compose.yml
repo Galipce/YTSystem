@@ -28,9 +28,7 @@ services:
     build:
       context: .
       dockerfile: dashboard/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     ports:
       - "${DASHBOARD_PORT:-8000}:8000"
     volumes:
@@ -45,9 +43,7 @@ services:
     build:
       context: .
       dockerfile: worker/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       redis:
         condition: service_healthy
@@ -56,9 +52,7 @@ services:
     build:
       context: .
       dockerfile: scheduler/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       redis:
         condition: service_healthy
@@ -67,9 +61,7 @@ services:
     build:
       context: .
       dockerfile: services/trend_collector/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -80,9 +72,7 @@ services:
     build:
       context: .
       dockerfile: services/platform_watcher/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,9 +83,7 @@ services:
     build:
       context: .
       dockerfile: services/niche_analyzer/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -106,9 +94,7 @@ services:
     build:
       context: .
       dockerfile: services/report_builder/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     volumes:
       - report_data:/app/data
     depends_on:
@@ -121,9 +107,7 @@ services:
     build:
       context: .
       dockerfile: services/idea_gen/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -134,9 +118,7 @@ services:
     build:
       context: .
       dockerfile: services/script_gen/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -147,9 +129,7 @@ services:
     build:
       context: .
       dockerfile: services/originality_gate/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -160,9 +140,7 @@ services:
     build:
       context: .
       dockerfile: services/asset_gen/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     volumes:
       - report_data:/app/data
     depends_on:
@@ -175,9 +153,7 @@ services:
     build:
       context: .
       dockerfile: services/assembler/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     volumes:
       - report_data:/app/data
     depends_on:
@@ -190,9 +166,7 @@ services:
     build:
       context: .
       dockerfile: services/thumbnail_gen/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     volumes:
       - report_data:/app/data
     depends_on:
@@ -205,9 +179,7 @@ services:
     build:
       context: .
       dockerfile: services/metadata_gen/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     volumes:
       - report_data:/app/data
     depends_on:
@@ -220,9 +192,7 @@ services:
     build:
       context: .
       dockerfile: services/quality_gate/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     volumes:
       - report_data:/app/data
     depends_on:
@@ -235,9 +205,7 @@ services:
     build:
       context: .
       dockerfile: services/uploader/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     volumes:
       - report_data:/app/data
     depends_on:
@@ -250,9 +218,7 @@ services:
     build:
       context: .
       dockerfile: services/analytics_collector/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
@@ -263,9 +229,7 @@ services:
     build:
       context: .
       dockerfile: services/performance_analyzer/Dockerfile
-    env_file:
-      - .env
-      - .proxy.env
+    env_file: .env
     depends_on:
       postgres:
         condition: service_healthy
