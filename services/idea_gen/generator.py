@@ -13,7 +13,15 @@ from sqlalchemy import select
 
 from shared.db import get_session
 from shared.llm_client import LLMClient
-from shared.models import PerformanceLesson, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
+from shared.models import (
+    CompetitorInsight,
+    PerformanceLesson,
+    PolicyUpdate,
+    StateTransition,
+    TrendSnapshot,
+    Video,
+    VideoState,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "idea_gen" / "v1.md"
@@ -121,6 +129,29 @@ async def _recent_lessons_context(limit: int = 5) -> str:
     )
 
 
+async def _recent_competitor_patterns_context(limit: int = 5) -> str:
+    """competitor_scout's real, structural-only findings (hook type,
+    beat/pacing shape, Pulse Score) from >=1M-view videos in this niche -
+    never the transcript/wording, see CompetitorInsight's own docstring.
+    Signal for hook/pacing *shape*, never content to imitate."""
+    async with get_session() as session:
+        result = await session.execute(
+            select(CompetitorInsight)
+            .where(CompetitorInsight.status == "analyzed")
+            .order_by(CompetitorInsight.analyzed_at.desc())
+            .limit(limit)
+        )
+        rows = result.scalars().all()
+    if not rows:
+        return "(no competitor_scout insights yet)"
+    return "\n".join(
+        f"- [{r.sub_niche}] {r.view_count:,} views, hook type: {r.hook_type or 'unknown'}, "
+        f"pulse score: {(r.pulse_score if r.pulse_score is not None else 0):.1f}, "
+        f"structure: {r.structural_pattern_summary or 'n/a'}"
+        for r in rows
+    )
+
+
 def _system_prompt() -> str:
     prompt = PROMPT_PATH.read_text(encoding="utf-8")
     sources = SOURCES_PATH.read_text(encoding="utf-8")
@@ -136,12 +167,14 @@ async def run_idea_gen() -> str:
     policy_context = await _recent_policy_context()
     briefs_context = await _recent_briefs_context()
     lessons_context = await _recent_lessons_context()
+    competitor_context = await _recent_competitor_patterns_context()
 
     user_prompt = (
         f"## Recent trend signals (category={NICHE}, last 7 days)\n{trend_context}\n\n"
         f"## Recent platform/policy updates (last 7 days)\n{policy_context}\n\n"
         f"## Recent video briefs (avoid repeating these concept anchors and sub-niches)\n{briefs_context}\n\n"
         f"## Recent performance_analyzer lessons (real +7d results from past videos - apply these, don't repeat known mistakes)\n{lessons_context}\n\n"
+        f"## Recent competitor_scout structural patterns (real >=1M-view videos in this niche - hook type/pacing shape only, never content to copy)\n{competitor_context}\n\n"
         "Produce today's brief per your instructions."
     )
 

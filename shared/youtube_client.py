@@ -90,17 +90,27 @@ class YouTubeClient:
         )
         return data.get("items", [])
 
-    async def search_videos(self, query: str, region_code: str = "US", max_results: int = 25) -> list[dict]:
+    async def search_videos(
+        self,
+        query: str,
+        region_code: str = "US",
+        max_results: int = 25,
+        order: str = "relevance",
+        published_after: str | None = None,
+    ) -> list[dict]:
+        params = {
+            "part": "snippet",
+            "q": query,
+            "type": "video",
+            "regionCode": region_code,
+            "maxResults": max_results,
+            "order": order,
+        }
+        if published_after:
+            params["publishedAfter"] = published_after
         data = await self._get(
             "search",
-            {
-                "part": "snippet",
-                "q": query,
-                "type": "video",
-                "regionCode": region_code,
-                "maxResults": max_results,
-                "order": "relevance",
-            },
+            params,
             COST_SEARCH_LIST,
         )
         return data.get("items", [])

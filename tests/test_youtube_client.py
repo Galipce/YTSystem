@@ -111,6 +111,50 @@ async def test_proxy_is_passed_to_every_async_client(monkeypatch):
     assert all(kwargs.get("proxy") == "http://user:pass@proxy.example.com:8080" for kwargs in _FakeAsyncClient.init_kwargs)
 
 
+@pytest.mark.asyncio
+async def test_search_videos_passes_order_and_published_after(monkeypatch):
+    _FakeAsyncClient.calls = []
+    monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeAsyncClient)
+
+    client = YouTubeClient.__new__(YouTubeClient)
+    client._proxy = None
+    client._quota = _FakeQuota()
+
+    async def fake_token():
+        return "fake-token"
+
+    client._get_access_token = fake_token
+
+    await client.search_videos("depression psychology", order="viewCount", published_after="2026-05-01T00:00:00Z")
+
+    get_call = next(call for call in _FakeAsyncClient.calls if call[0] == "GET")
+    params = get_call[2]["params"]
+    assert params["order"] == "viewCount"
+    assert params["publishedAfter"] == "2026-05-01T00:00:00Z"
+
+
+@pytest.mark.asyncio
+async def test_search_videos_omits_published_after_when_not_given(monkeypatch):
+    _FakeAsyncClient.calls = []
+    monkeypatch.setattr("shared.youtube_client.httpx.AsyncClient", _FakeAsyncClient)
+
+    client = YouTubeClient.__new__(YouTubeClient)
+    client._proxy = None
+    client._quota = _FakeQuota()
+
+    async def fake_token():
+        return "fake-token"
+
+    client._get_access_token = fake_token
+
+    await client.search_videos("depression psychology")
+
+    get_call = next(call for call in _FakeAsyncClient.calls if call[0] == "GET")
+    params = get_call[2]["params"]
+    assert params["order"] == "relevance"
+    assert "publishedAfter" not in params
+
+
 def test_proxy_defaults_to_none_when_unconfigured():
     client = YouTubeClient.__new__(YouTubeClient)
     client._proxy = settings.youtube_proxy_url or None

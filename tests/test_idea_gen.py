@@ -25,3 +25,9 @@ def test_sub_niche_names_nonempty():
 
 def test_niche_constant():
     assert NICHE == "psychology_behavior_daily"
+
+
+def test_system_prompt_frames_competitor_insights_as_shape_only():
+    prompt = _system_prompt()
+    assert "competitor_scout" in prompt
+    assert "never content" in prompt.lower() or "never given the other video's" in prompt

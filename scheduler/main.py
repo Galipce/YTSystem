@@ -26,6 +26,10 @@ async def heartbeat(ctx) -> None:
         await r.aclose()
 
 
+async def trigger_competitor_scout(ctx) -> None:
+    await enqueue("scout_competitors", queue_name="competitor_scout")
+
+
 async def trigger_trend_collection(ctx) -> None:
     await enqueue("collect_trends", queue_name="trend_collector")
 
@@ -89,6 +93,9 @@ async def trigger_performance_analyzer(ctx) -> None:
 class WorkerSettings:
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
+        # Runs early (well before idea_gen's 6:00 slot) since its analysis
+        # phase can take up to ~90 minutes on VidPulse's CPU-only pipeline.
+        cron(trigger_competitor_scout, hour={2}, minute={0}),
         cron(trigger_trend_collection, hour={3}, minute={0}),
         cron(trigger_platform_watch, hour={3, 15}, minute={15}),
         cron(trigger_niche_analysis, hour={4}, minute={0}),
