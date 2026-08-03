@@ -88,6 +88,22 @@ async def _download(url: str) -> bytes:
     return resp.content
 
 
+def _detect_image_media_type(data: bytes) -> str:
+    """Pixabay serves both PNG and JPEG under URLs/fields that don't
+    reliably indicate which - found for real: a hardcoded "image/jpeg"
+    guess got rejected by the Anthropic API for an actual PNG candidate.
+    Sniff magic bytes instead of guessing."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"GIF87a") or data.startswith(b"GIF89a"):
+        return "image/gif"
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/jpeg"  # Pixabay's most common format; reasonable default
+
+
 async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -> tuple[bool, str]:
     # max_tokens=256 was found (for real, in production) to truncate the
     # response mid-JSON-string on some candidates (JSONDecodeError:
@@ -95,7 +111,7 @@ async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -
     # sentence plus adaptive-thinking overhead.
     result = await llm.generate_json_vision(
         prompt=f"## Narration\n\n{narration}",
-        images=[(frame_bytes, "image/jpeg")],
+        images=[(frame_bytes, _detect_image_media_type(frame_bytes))],
         schema=RELEVANCE_SCHEMA,
         system=_relevance_system_prompt(),
         max_tokens=768,
