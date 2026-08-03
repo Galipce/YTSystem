@@ -12,3 +12,7 @@ class WorkerSettings:
     queue_name = "assembler"
     functions = [assemble_video]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    # ffmpeg rendering 15-25 scene cuts + Shorts cut on this VPS's CPU can
+    # exceed arq's default 300s job timeout, same failure mode found in
+    # asset_gen - same fix as quality_gate.
+    job_timeout = 5700

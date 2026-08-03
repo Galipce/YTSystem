@@ -12,3 +12,6 @@ class WorkerSettings:
     queue_name = "uploader"
     functions = [upload_video]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    # A resumable upload of a full video file can outrun arq's default
+    # 300s job timeout on a slow link - same fix as quality_gate.
+    job_timeout = 5700
