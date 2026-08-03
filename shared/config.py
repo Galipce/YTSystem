@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
+    pixabay_api_key: str = ""
 
     # quality_gate: VidPulse is a separate sibling deployment on the same
     # VPS (docker.galipbadem.com:8001, its own repo/compose project) - no
@@ -50,6 +51,12 @@ class Settings(BaseSettings):
     # genuinely weak hook without being stricter than what real content
     # actually scores.
     vidpulse_hook_score_floor: float = 55.0
+    # quality_gate: reject if more than half the assembled video's runtime
+    # is unedited AI-generated visuals (assembler-computed Video.ai_visual_ratio).
+    # ~50% is the threshold cited across multiple 2026 creator-guide sources
+    # on YouTube's inauthentic-content enforcement (docs/adr/0019) - not an
+    # official YouTube-published number, treat as a heuristic, not gospel.
+    ai_visual_ratio_max: float = 0.5
 
     @property
     def database_url(self) -> str:

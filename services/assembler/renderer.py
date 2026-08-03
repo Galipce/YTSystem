@@ -1,12 +1,19 @@
 """Renders the actual mp4s from an ASSETS_READY video's assets_manifest:
-one Ken-Burns-style pan/zoom clip per scene (ffmpeg zoompan), concatenated
-into the long-form video, plus a separate vertical clip for the Shorts
-cut. No motion-video generation needed (config/models.yaml's
-video_generation is intentionally empty) — just image + audio + ffmpeg.
+one clip per scene concatenated into the long-form video, plus a separate
+vertical clip for the Shorts cut. Each scene's clip is either a
+Ken-Burns-style pan/zoom over a still image (AI-generated or a Pixabay
+stock photo) or a scaled/trimmed real Pixabay stock video clip, per that
+scene's `source` (see services/asset_gen/generator.py, docs/adr/0019).
 
 The opening scene gets the video's title burned in as an on-screen hook
 for the first few seconds (retention: viewers decide whether to keep
 watching before the narration even lands, per CLAUDE.md's 15s-hook goal).
+
+Also computes `Video.ai_visual_ratio` (share of runtime that's unedited
+AI-generated visuals, not real stock) and saves a handful of representative
+frames to `coherence_frames/` for quality_gate's edit-coherence check -
+this is the natural place for both since assembler already knows every
+scene's exact rendered duration.
 """
 
 import asyncio
@@ -22,6 +29,11 @@ from shared.models import StateTransition, Video, VideoState
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
 CTA_PATH = ROOT / "assets" / "cta.mp4"
+
+# quality_gate's edit-coherence check samples this many evenly-spaced
+# scenes' frames rather than every scene - keeps the vision-LLM call's
+# image count (and cost) bounded regardless of a 15-25 scene script.
+COHERENCE_FRAME_COUNT = 8
 
 FPS = 30
 ZOOM_RATE = 0.0008
@@ -137,6 +149,59 @@ async def _render_clip(
     )
 
 
+async def _render_video_clip(
+    video_path: Path,
+    audio_path: Path,
+    out_path: Path,
+    width: int,
+    height: int,
+    hook_text: str | None = None,
+) -> None:
+    """Same contract as _render_clip, but for a real (Pixabay) stock video
+    scene instead of a still image - scale+crop to fill the frame, no
+    zoompan needed since it's already motion. `-stream_loop -1` on the
+    input covers stock clips shorter than the scene's narration; `-t`
+    trims ones that are longer, so either case lands on the exact audio
+    duration."""
+    duration = await _ffprobe_duration(audio_path)
+    filter_complex = (
+        f"[0:v]scale=w={width}:h={height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},setsar=1"
+    )
+
+    if hook_text:
+        escaped = _escape_drawtext(_wrap_hook_text(hook_text))
+        fontsize = max(28, width // 22)
+        filter_complex += (
+            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
+            f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
+            f"box=1:boxcolor=black@0.55:boxborderw=18:"
+            f"x=(w-text_w)/2:y=h*0.72:"
+            f"enable='lt(t,{HOOK_OVERLAY_SECONDS})'"
+        )
+
+    filter_complex += ",format=yuv420p[v]"
+
+    await _run(
+        [
+            "ffmpeg", "-y",
+            "-stream_loop", "-1", "-i", str(video_path),
+            "-i", str(audio_path),
+            "-filter_complex", filter_complex,
+            "-map", "[v]", "-map", "1:a",
+            "-c:v", "libx264", "-c:a", "aac",
+            "-t", f"{duration:.3f}",
+            str(out_path),
+        ]
+    )
+
+
+async def _extract_frame(clip_path: Path, out_path: Path) -> None:
+    await _run(
+        ["ffmpeg", "-y", "-i", str(clip_path), "-vframes", "1", "-q:v", "3", str(out_path)]
+    )
+
+
 async def _concat(clip_paths: list[Path], out_path: Path) -> None:
     filelist = out_path.parent / f"{out_path.stem}_filelist.txt"
     filelist.write_text("".join(f"file '{p}'\n" for p in clip_paths), encoding="utf-8")
@@ -190,19 +255,33 @@ async def run_assembler() -> str | None:
 
         video_dir = MEDIA_ROOT / str(video.id)
         manifest = video.assets_manifest
+        scenes = manifest["scenes"]
 
         clip_paths = []
-        for i, scene in enumerate(manifest["scenes"]):
+        scene_durations = []  # (source, duration_s) per scene, for ai_visual_ratio
+        for i, scene in enumerate(scenes):
             clip_path = video_dir / f"clip_{i}.mp4"
-            await _render_clip(
-                video_dir / scene["image"],
-                video_dir / scene["audio"],
-                clip_path,
-                LONG_WIDTH,
-                LONG_HEIGHT,
-                hook_text=video.title if i == 0 else None,
-            )
+            audio_path = video_dir / scene["audio"]
+            visual_path = video_dir / scene["visual"]
+            hook_text = video.title if i == 0 else None
+
+            if scene["source"] == "pixabay_video":
+                await _render_video_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
+            else:
+                await _render_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
+
             clip_paths.append(clip_path)
+            scene_durations.append((scene["source"], await _ffprobe_duration(audio_path)))
+
+        total_duration = sum(d for _, d in scene_durations)
+        ai_duration = sum(d for source, d in scene_durations if source == "ai_generated")
+        video.ai_visual_ratio = (ai_duration / total_duration) if total_duration else 0.0
+
+        coherence_dir = video_dir / "coherence_frames"
+        coherence_dir.mkdir(exist_ok=True)
+        sample_step = max(1, len(clip_paths) // COHERENCE_FRAME_COUNT)
+        for i in range(0, len(clip_paths), sample_step):
+            await _extract_frame(clip_paths[i], coherence_dir / f"frame_{i}.jpg")
 
         final_path_raw = video_dir / "video_raw.mp4"
         if CTA_PATH.exists():
@@ -238,7 +317,8 @@ async def run_assembler() -> str | None:
                 to_state=VideoState.ASSEMBLED,
                 reason=(
                     f"assembler: {len(clip_paths)} scenes rendered + concatenated, shorts clip rendered, "
-                    f"loudness normalized to {LOUDNORM_TARGET_I} LUFS"
+                    f"loudness normalized to {LOUDNORM_TARGET_I} LUFS, "
+                    f"ai_visual_ratio={video.ai_visual_ratio:.2f}"
                 ),
             )
         )

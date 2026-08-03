@@ -4,6 +4,12 @@ Pulse Score. Mirrors originality_gate's blocking pattern - `vidpulse_score`
 being set (pass or fail) marks a video as "already gated" so it's never
 re-picked up; a video that fails stays blocked (moved to REJECTED, exactly
 like a human-rejected video) rather than silently retried forever.
+
+Extended (docs/adr/0019) with two more gate dimensions alongside the
+VidPulse Pulse Score, both aimed at the same "inauthentic content" risk:
+an `ai_visual_ratio` ceiling (assembler-computed share of runtime that's
+unedited AI-generated visuals rather than real stock), and an
+edit-coherence vision-LLM check over assembler's sampled frames.
 """
 
 import logging
@@ -14,6 +20,7 @@ from sqlalchemy import select
 
 from shared.config import settings
 from shared.db import get_session
+from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.vidpulse_client import VidPulseClient
 
@@ -21,17 +28,61 @@ logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
+COHERENCE_PROMPT_PATH = ROOT / "prompts" / "quality_gate" / "edit_coherence_v1.md"
+
+COHERENCE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "passes": {"type": "boolean"},
+        "reason": {"type": "string"},
+    },
+    "required": ["passes", "reason"],
+    "additionalProperties": False,
+}
 
 
-def _evaluate(pulse_score: float, hook_score: float) -> tuple[bool, str | None]:
-    """Two independent bars: the aggregate score, and a hook-specific
-    floor so a weak hook can't hide behind strong other sub-scores - see
-    docs/adr/0015-production-improvements-and-threshold-revision.md."""
+def _coherence_system_prompt() -> str:
+    return COHERENCE_PROMPT_PATH.read_text(encoding="utf-8")
+
+
+def _evaluate(pulse_score: float, hook_score: float, ai_visual_ratio: float | None) -> tuple[bool, str | None]:
+    """Independent bars, any one failing blocks the video - see
+    docs/adr/0015 (pulse_score/hook_score) and docs/adr/0019
+    (ai_visual_ratio)."""
     if pulse_score < settings.vidpulse_score_threshold:
         return False, f"pulse_score {pulse_score:.1f} < threshold {settings.vidpulse_score_threshold:.1f}"
     if hook_score < settings.vidpulse_hook_score_floor:
         return False, f"hook_score {hook_score:.1f} < floor {settings.vidpulse_hook_score_floor:.1f}"
+    if ai_visual_ratio is not None and ai_visual_ratio > settings.ai_visual_ratio_max:
+        return False, f"ai_visual_ratio {ai_visual_ratio:.2f} > max {settings.ai_visual_ratio_max:.2f}"
     return True, None
+
+
+async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict) -> tuple[bool, str]:
+    coherence_dir = video_dir / "coherence_frames"
+    frame_paths = sorted(coherence_dir.glob("frame_*.jpg"), key=lambda p: int(p.stem.split("_")[1]))
+    if not frame_paths:
+        logger.warning("quality_gate: no coherence frames found for %s, skipping edit-coherence check", video_id)
+        return True, "no coherence frames available (assembler predates this check) - skipped"
+
+    scenes = assets_manifest["scenes"]
+    images = []
+    narration_lines = []
+    for frame_path in frame_paths:
+        scene_index = int(frame_path.stem.split("_")[1])
+        narration = scenes[scene_index]["narration"] if scene_index < len(scenes) else "(shorts/closing segment)"
+        images.append((frame_path.read_bytes(), "image/jpeg"))
+        narration_lines.append(f"Frame {len(images)}: \"{narration}\"")
+
+    llm = LLMClient()
+    result = await llm.generate_json_vision(
+        prompt="## Frames and their narration\n\n" + "\n".join(narration_lines),
+        images=images,
+        schema=COHERENCE_SCHEMA,
+        system=_coherence_system_prompt(),
+        max_tokens=512,
+    )
+    return result["passes"], result["reason"]
 
 
 async def run_quality_gate() -> dict | None:
@@ -47,6 +98,11 @@ async def run_quality_gate() -> dict | None:
             return None
 
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
+        ai_visual_ratio = video.ai_visual_ratio
+        assets_manifest = video.assets_manifest
+
+    video_dir = MEDIA_ROOT / str(video.id)
+    coherence_passed, coherence_reason = await _check_edit_coherence(video.id, video_dir, assets_manifest)
 
     client = VidPulseClient()
     try:
@@ -61,12 +117,15 @@ async def run_quality_gate() -> dict | None:
 
     pulse_score = analysis["pulse_score"] or 0.0
     hook_score = analysis.get("hook_score") or 0.0
-    passed, fail_reason = _evaluate(pulse_score, hook_score)
+    passed, fail_reason = _evaluate(pulse_score, hook_score, ai_visual_ratio)
+    if passed and not coherence_passed:
+        passed, fail_reason = False, f"edit_coherence failed: {coherence_reason}"
 
     async with get_session() as session:
         fresh_video = await session.get(Video, video.id)
         fresh_video.vidpulse_score = pulse_score
         fresh_video.vidpulse_report_url = analysis["report_url"]
+        fresh_video.edit_coherence_passed = coherence_passed
         if not passed:
             fresh_video.state = VideoState.REJECTED
 
@@ -78,6 +137,8 @@ async def run_quality_gate() -> dict | None:
                 to_state=VideoState.ASSEMBLED if passed else VideoState.REJECTED,
                 reason=(
                     f"quality_gate: VidPulse pulse_score={pulse_score:.1f} hook_score={hook_score:.1f} "
+                    f"ai_visual_ratio={ai_visual_ratio if ai_visual_ratio is not None else 'n/a'} "
+                    f"edit_coherence={'PASS' if coherence_passed else f'FAIL ({coherence_reason})'} "
                     f"-> {'PASS' if passed else f'BLOCKED ({fail_reason}, will not be published)'} "
                     f"report={analysis['report_url']}"
                 ),
@@ -89,6 +150,8 @@ async def run_quality_gate() -> dict | None:
         "video_id": str(video.id),
         "pulse_score": pulse_score,
         "hook_score": hook_score,
+        "ai_visual_ratio": ai_visual_ratio,
+        "edit_coherence_passed": coherence_passed,
         "passed": passed,
         "report_url": analysis["report_url"],
     }

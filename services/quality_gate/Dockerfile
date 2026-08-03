@@ -7,6 +7,7 @@ COPY services/quality_gate/requirements.txt ./quality_gate-requirements.txt
 RUN pip install --no-cache-dir -r requirements-common.txt -r quality_gate-requirements.txt
 
 COPY shared/ ./shared/
+COPY prompts/quality_gate/ ./prompts/quality_gate/
 COPY services/__init__.py ./services/__init__.py
 COPY services/quality_gate/ ./services/quality_gate/
 

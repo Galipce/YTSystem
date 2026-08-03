@@ -3,6 +3,7 @@ CLAUDE.md section 6 — model choice lives in config/models.yaml, callers
 never construct requests by hand.
 """
 
+import base64
 import json
 
 from anthropic import AsyncAnthropic
@@ -10,6 +11,7 @@ from anthropic import AsyncAnthropic
 from shared.config import settings
 
 DEFAULT_MODEL = "claude-opus-4-8"
+DEFAULT_VISION_MODEL = "claude-opus-4-8"
 
 
 class LLMClient:
@@ -50,6 +52,44 @@ class LLMClient:
             thinking={"type": "adaptive"},
             output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
             messages=[{"role": "user", "content": prompt}],
+        )
+        text = "".join(block.text for block in response.content if block.type == "text")
+        return json.loads(text)
+
+    async def generate_json_vision(
+        self,
+        prompt: str,
+        images: list[tuple[bytes, str]],
+        schema: dict,
+        system: str | None = None,
+        model: str = DEFAULT_VISION_MODEL,
+        max_tokens: int = 1024,
+        effort: str = "high",
+    ) -> dict:
+        """Same contract as generate_json, plus one or more images. `images`
+        is a list of (raw_bytes, media_type) pairs, e.g. (png_bytes,
+        "image/png") - used by asset_gen's stock-relevance check and
+        quality_gate's edit-coherence check (see docs/adr/0019)."""
+        content = [
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": media_type,
+                    "data": base64.standard_b64encode(image_bytes).decode("ascii"),
+                },
+            }
+            for image_bytes, media_type in images
+        ]
+        content.append({"type": "text", "text": prompt})
+
+        response = await self._client.messages.create(
+            model=model,
+            max_tokens=max_tokens,
+            system=system or "",
+            thinking={"type": "adaptive"},
+            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
+            messages=[{"role": "user", "content": content}],
         )
         text = "".join(block.text for block in response.content if block.type == "text")
         return json.loads(text)

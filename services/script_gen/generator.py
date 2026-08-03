@@ -19,13 +19,17 @@ SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
 SCRIPT_SCHEMA = {
     "type": "object",
     "properties": {
+        "unique_angle": {
+            "type": "string",
+            "description": "The specific comparison/contrast/practical-takeaway this script commits to (see prompt Structure step 2) - written before script to force a genuine angle rather than generic fact-narration",
+        },
         "script": {"type": "string", "description": "The full long-form narration script"},
         "shorts_segment": {
             "type": "string",
             "description": "Verbatim excerpt from script chosen as the self-contained Shorts cut",
         },
     },
-    "required": ["script", "shorts_segment"],
+    "required": ["unique_angle", "script", "shorts_segment"],
     "additionalProperties": False,
 }
 
@@ -58,6 +62,7 @@ async def run_script_gen() -> str | None:
             prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(), max_tokens=6144
         )
 
+        video.unique_angle = result_json["unique_angle"]
         video.script = result_json["script"]
         video.shorts_segment = result_json["shorts_segment"]
         video.state = VideoState.SCRIPTED
@@ -67,7 +72,7 @@ async def run_script_gen() -> str | None:
                 video_id=video.id,
                 from_state=VideoState.IDEA,
                 to_state=VideoState.SCRIPTED,
-                reason="script_gen",
+                reason=f"script_gen: angle={result_json['unique_angle']!r}",
             )
         )
         await session.commit()

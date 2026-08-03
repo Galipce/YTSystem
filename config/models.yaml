@@ -49,3 +49,31 @@ image_generation:
 video_generation: []  # not needed for psychology_behavior_daily's
                        # still-image + pan/zoom visual style; revisit if
                        # a future niche needs motion video clips.
+
+stock_footage:
+  provider: pixabay
+  adapter: shared/pixabay_client.py
+  notes: >
+    Added 2026-08-04 (docs/adr/0019) - real royalty-free stock
+    photo/video, tried before AI generation for every asset_gen scene, to
+    keep the assembled video's AI-generated-visual share down (see
+    ai_visual_ratio_max in shared/config.py). Free API key, 100
+    requests/60s rate limit, results cached (bytes downloaded
+    immediately, never hotlinked - Pixabay's terms). Content License:
+    free for commercial use, no attribution legally required - one
+    third-party source claimed the API terms separately expect
+    attribution; conflicting, flagged in docs/open-questions.md rather
+    than resolved either way.
+
+content_relevance_check:
+  provider: anthropic
+  model: claude-opus-4-8
+  adapter: shared/llm_client.py (generate_json_vision)
+  notes: >
+    Added 2026-08-04 (docs/adr/0019). Two call sites: asset_gen's
+    per-scene stock-candidate relevance check (does this Pixabay
+    photo/video genuinely match the narration), and quality_gate's
+    edit-coherence check (does the finished cut, sampled at ~8 frames,
+    hang together). Same vision method, two separate prompt files
+    (prompts/asset_gen/relevance_check_v1.md,
+    prompts/quality_gate/edit_coherence_v1.md).

@@ -1,10 +1,20 @@
 """Turns one ORIGINALITY_PASSED video's script into a scene breakdown, then
-generates one image (Kie.ai) + one narration audio clip (ElevenLabs) per
-scene, plus a dedicated image+audio pair for the Shorts cut. Writes an
+sources one visual + one narration audio clip (ElevenLabs) per scene, plus
+a dedicated image+audio pair for the Shorts cut. Writes an
 `assets_manifest` (relative paths under data/media/<video_id>/) and moves
 the video to ASSETS_READY. `assembler` renders the actual mp4 from this.
+
+Per-scene visual sourcing (docs/adr/0019): real royalty-free stock (Pixabay
+video, then image) is tried first, validated by a vision-LLM relevance
+check against the scene's narration; only scenes with no passing stock
+candidate fall back to Kie.ai AI generation. This keeps the assembled
+video's AI-generated-visual share down (see Video.ai_visual_ratio,
+computed by assembler, gated by quality_gate) - a pure AI-image slideshow
+is exactly the pattern YouTube's 2026 inauthentic-content enforcement
+targets.
 """
 
+import logging
 import uuid
 from pathlib import Path
 
@@ -15,14 +25,20 @@ from shared.db import get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
+from shared.pixabay_client import PixabayClient
 from shared.tts_client import TTSClient
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "asset_gen" / "v1.md"
+RELEVANCE_PROMPT_PATH = ROOT / "prompts" / "asset_gen" / "relevance_check_v1.md"
 MEDIA_ROOT = ROOT / "data" / "media"
 
 # config/models.yaml: voice_generation.voice_id ("River" - Relaxed, Neutral, Informative)
 VOICE_ID = "SAz9YHcvj6GT2YYXdXww"
+
+STOCK_CANDIDATES_PER_QUERY = 3
 
 SCENE_SCHEMA = {
     "type": "object",
@@ -34,8 +50,9 @@ SCENE_SCHEMA = {
                 "properties": {
                     "narration": {"type": "string"},
                     "image_prompt": {"type": "string"},
+                    "stock_search_query": {"type": "string"},
                 },
-                "required": ["narration", "image_prompt"],
+                "required": ["narration", "image_prompt", "stock_search_query"],
                 "additionalProperties": False,
             },
         },
@@ -45,9 +62,23 @@ SCENE_SCHEMA = {
     "additionalProperties": False,
 }
 
+RELEVANCE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "passes": {"type": "boolean"},
+        "reason": {"type": "string"},
+    },
+    "required": ["passes", "reason"],
+    "additionalProperties": False,
+}
+
 
 def _system_prompt() -> str:
     return PROMPT_PATH.read_text(encoding="utf-8")
+
+
+def _relevance_system_prompt() -> str:
+    return RELEVANCE_PROMPT_PATH.read_text(encoding="utf-8")
 
 
 async def _download(url: str) -> bytes:
@@ -55,6 +86,65 @@ async def _download(url: str) -> bytes:
         resp = await client.get(url)
     resp.raise_for_status()
     return resp.content
+
+
+async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -> tuple[bool, str]:
+    result = await llm.generate_json_vision(
+        prompt=f"## Narration\n\n{narration}",
+        images=[(frame_bytes, "image/jpeg")],
+        schema=RELEVANCE_SCHEMA,
+        system=_relevance_system_prompt(),
+        max_tokens=256,
+    )
+    return result["passes"], result["reason"]
+
+
+async def _pick_stock_asset(
+    pixabay: PixabayClient, llm: LLMClient, query: str, narration: str
+) -> tuple[str, bytes, dict] | None:
+    """Tries Pixabay video candidates, then image candidates, running the
+    relevance check on each; returns (source, asset_bytes, hit) for the
+    first passing candidate, or None if nothing passes (caller falls back
+    to Kie.ai AI generation)."""
+    if not query.strip():
+        return None
+
+    try:
+        video_hits = await pixabay.search_videos(query, per_page=STOCK_CANDIDATES_PER_QUERY)
+    except Exception as exc:
+        logger.warning("asset_gen: pixabay video search failed for %r: %s", query, exc)
+        video_hits = []
+
+    for hit in video_hits:
+        video_variant = hit.get("videos", {}).get("medium") or {}
+        video_url = video_variant.get("url")
+        thumbnail_url = video_variant.get("thumbnail")
+        if not video_url or not thumbnail_url:
+            continue
+        thumbnail_bytes = await _download(thumbnail_url)
+        passes, reason = await _check_relevance(llm, thumbnail_bytes, narration)
+        if passes:
+            video_bytes = await _download(video_url)
+            return "pixabay_video", video_bytes, hit
+        logger.info("asset_gen: pixabay video candidate %s rejected: %s", hit.get("id"), reason)
+
+    try:
+        image_hits = await pixabay.search_images(query, per_page=STOCK_CANDIDATES_PER_QUERY)
+    except Exception as exc:
+        logger.warning("asset_gen: pixabay image search failed for %r: %s", query, exc)
+        image_hits = []
+
+    for hit in image_hits:
+        image_url = hit.get("largeImageURL")
+        if not image_url:
+            continue
+        image_bytes = await _download(image_url)
+        passes, reason = await _check_relevance(llm, image_bytes, narration)
+        if passes:
+            return "pixabay_image", image_bytes, hit
+        logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)
+
+    return None
 
 
 async def run_asset_gen() -> str | None:
@@ -89,20 +179,34 @@ async def run_asset_gen() -> str | None:
 
         kie = KieClient()
         tts = TTSClient()
+        pixabay = PixabayClient()
 
         scene_manifest = []
         for i, scene in enumerate(breakdown["scenes"]):
-            image_urls = await kie.generate_image(scene["image_prompt"], aspect_ratio="16:9", resolution="1K")
-            image_bytes = await _download(image_urls[0])
-            image_name = f"scene_{i}.png"
-            (video_dir / image_name).write_bytes(image_bytes)
+            stock_pick = await _pick_stock_asset(pixabay, llm, scene["stock_search_query"], scene["narration"])
+            if stock_pick is not None:
+                source, visual_bytes, hit = stock_pick
+                visual_name = f"scene_{i}.mp4" if source == "pixabay_video" else f"scene_{i}.jpg"
+                (video_dir / visual_name).write_bytes(visual_bytes)
+                scene_source = {"source": source, "pixabay_id": hit.get("id"), "page_url": hit.get("pageURL")}
+            else:
+                image_urls = await kie.generate_image(scene["image_prompt"], aspect_ratio="16:9", resolution="1K")
+                visual_bytes = await _download(image_urls[0])
+                visual_name = f"scene_{i}.png"
+                (video_dir / visual_name).write_bytes(visual_bytes)
+                scene_source = {"source": "ai_generated"}
 
             audio_bytes = await tts.synthesize(scene["narration"], voice_id=VOICE_ID)
             audio_name = f"scene_{i}.mp3"
             (video_dir / audio_name).write_bytes(audio_bytes)
 
-            scene_manifest.append({"narration": scene["narration"], "image": image_name, "audio": audio_name})
+            scene_manifest.append(
+                {"narration": scene["narration"], "visual": visual_name, "audio": audio_name, **scene_source}
+            )
 
+        # Shorts cut stays AI-generated only - stock rarely matches a
+        # specific narrative beat well enough at a 9:16 crop to be worth
+        # the extra relevance-check round trips for one asset.
         shorts_image_urls = await kie.generate_image(
             breakdown["shorts_image_prompt"], aspect_ratio="9:16", resolution="1K"
         )
@@ -117,13 +221,17 @@ async def run_asset_gen() -> str | None:
             "shorts": {"image": "shorts.png", "audio": "shorts.mp3"},
         }
         video.state = VideoState.ASSETS_READY
+        stock_count = sum(1 for s in scene_manifest if s["source"] != "ai_generated")
         session.add(
             StateTransition(
                 id=uuid.uuid4(),
                 video_id=video.id,
                 from_state=VideoState.ORIGINALITY_PASSED,
                 to_state=VideoState.ASSETS_READY,
-                reason=f"asset_gen: {len(scene_manifest)} scenes + shorts image/audio generated",
+                reason=(
+                    f"asset_gen: {len(scene_manifest)} scenes ({stock_count} stock, "
+                    f"{len(scene_manifest) - stock_count} AI-generated) + shorts image/audio"
+                ),
             )
         )
         await session.commit()
