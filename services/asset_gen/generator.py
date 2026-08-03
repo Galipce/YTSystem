@@ -89,14 +89,31 @@ async def _download(url: str) -> bytes:
 
 
 async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -> tuple[bool, str]:
+    # max_tokens=256 was found (for real, in production) to truncate the
+    # response mid-JSON-string on some candidates (JSONDecodeError:
+    # "Unterminated string") - 768 gives real headroom for the `reason`
+    # sentence plus adaptive-thinking overhead.
     result = await llm.generate_json_vision(
         prompt=f"## Narration\n\n{narration}",
         images=[(frame_bytes, "image/jpeg")],
         schema=RELEVANCE_SCHEMA,
         system=_relevance_system_prompt(),
-        max_tokens=256,
+        max_tokens=768,
     )
     return result["passes"], result["reason"]
+
+
+async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -> tuple[bool, str]:
+    """A single relevance check is one of up to ~6 per scene (3 video +
+    3 image candidates) across a 15-25 scene video - a transient API
+    error or malformed response on any one of them must not take down
+    the whole run. Fails closed (treated as a rejected candidate, falls
+    through to the next one / the AI-generation fallback)."""
+    try:
+        return await _check_relevance(llm, frame_bytes, narration)
+    except Exception as exc:
+        logger.warning("asset_gen: relevance check errored, treating candidate as rejected: %s", exc)
+        return False, f"relevance check errored: {exc}"
 
 
 async def _pick_stock_asset(
@@ -122,7 +139,7 @@ async def _pick_stock_asset(
         if not video_url or not thumbnail_url:
             continue
         thumbnail_bytes = await _download(thumbnail_url)
-        passes, reason = await _check_relevance(llm, thumbnail_bytes, narration)
+        passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration)
         if passes:
             video_bytes = await _download(video_url)
             return "pixabay_video", video_bytes, hit
@@ -139,7 +156,7 @@ async def _pick_stock_asset(
         if not image_url:
             continue
         image_bytes = await _download(image_url)
-        passes, reason = await _check_relevance(llm, image_bytes, narration)
+        passes, reason = await _safe_check_relevance(llm, image_bytes, narration)
         if passes:
             return "pixabay_image", image_bytes, hit
         logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)

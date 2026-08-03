@@ -75,12 +75,15 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
         narration_lines.append(f"Frame {len(images)}: \"{narration}\"")
 
     llm = LLMClient()
+    # max_tokens=512 was found (for real, in asset_gen's identical-shaped
+    # relevance check) to sometimes truncate mid-JSON-string; 1024 gives
+    # headroom for a multi-frame judgment call's longer reasoning.
     result = await llm.generate_json_vision(
         prompt="## Frames and their narration\n\n" + "\n".join(narration_lines),
         images=images,
         schema=COHERENCE_SCHEMA,
         system=_coherence_system_prompt(),
-        max_tokens=512,
+        max_tokens=1024,
     )
     return result["passes"], result["reason"]
 
