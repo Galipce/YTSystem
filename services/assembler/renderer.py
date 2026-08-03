@@ -252,75 +252,86 @@ async def run_assembler() -> str | None:
         video = result.scalar_one_or_none()
         if video is None:
             return None
-
-        video_dir = MEDIA_ROOT / str(video.id)
+        video_id = video.id
+        title = video.title
         manifest = video.assets_manifest
-        scenes = manifest["scenes"]
 
-        clip_paths = []
-        scene_durations = []  # (source, duration_s) per scene, for ai_visual_ratio
-        for i, scene in enumerate(scenes):
-            clip_path = video_dir / f"clip_{i}.mp4"
-            audio_path = video_dir / scene["audio"]
-            visual_path = video_dir / scene["visual"]
-            hook_text = video.title if i == 0 else None
+    # No DB session open below - rendering 15-25 scene clips plus concat/
+    # CTA/loudnorm/shorts passes is many minutes of ffmpeg subprocesses
+    # with no DB activity in between; holding a transaction open across
+    # all of it risks the same dropped-connection failure found in
+    # asset_gen (docs/adr/0019 follow-up fix). Fetch-then-release, do the
+    # slow work, then a fresh session just to write results.
+    video_dir = MEDIA_ROOT / str(video_id)
+    scenes = manifest["scenes"]
 
-            if scene["source"] == "pixabay_video":
-                await _render_video_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
-            else:
-                await _render_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
+    clip_paths = []
+    scene_durations = []  # (source, duration_s) per scene, for ai_visual_ratio
+    for i, scene in enumerate(scenes):
+        clip_path = video_dir / f"clip_{i}.mp4"
+        audio_path = video_dir / scene["audio"]
+        visual_path = video_dir / scene["visual"]
+        hook_text = title if i == 0 else None
 
-            clip_paths.append(clip_path)
-            scene_durations.append((scene["source"], await _ffprobe_duration(audio_path)))
-
-        total_duration = sum(d for _, d in scene_durations)
-        ai_duration = sum(d for source, d in scene_durations if source == "ai_generated")
-        video.ai_visual_ratio = (ai_duration / total_duration) if total_duration else 0.0
-
-        coherence_dir = video_dir / "coherence_frames"
-        coherence_dir.mkdir(exist_ok=True)
-        sample_step = max(1, len(clip_paths) // COHERENCE_FRAME_COUNT)
-        for i in range(0, len(clip_paths), sample_step):
-            await _extract_frame(clip_paths[i], coherence_dir / f"frame_{i}.jpg")
-
-        final_path_raw = video_dir / "video_raw.mp4"
-        if CTA_PATH.exists():
-            concat_path = video_dir / "video_concat.mp4"
-            await _concat(clip_paths, concat_path)
-            await _overlay_cta(concat_path, final_path_raw)
+        if scene["source"] == "pixabay_video":
+            await _render_video_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
         else:
-            await _concat(clip_paths, final_path_raw)
+            await _render_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
 
-        final_path = video_dir / "video.mp4"
-        await _normalize_loudness(final_path_raw, final_path)
+        clip_paths.append(clip_path)
+        scene_durations.append((scene["source"], await _ffprobe_duration(audio_path)))
 
-        shorts_path_raw = video_dir / "shorts_raw.mp4"
-        await _render_clip(
-            video_dir / manifest["shorts"]["image"],
-            video_dir / manifest["shorts"]["audio"],
-            shorts_path_raw,
-            SHORTS_WIDTH,
-            SHORTS_HEIGHT,
-            hook_text=video.title,
-        )
-        shorts_path = video_dir / "shorts.mp4"
-        await _normalize_loudness(shorts_path_raw, shorts_path)
+    total_duration = sum(d for _, d in scene_durations)
+    ai_duration = sum(d for source, d in scene_durations if source == "ai_generated")
+    ai_visual_ratio = (ai_duration / total_duration) if total_duration else 0.0
 
-        video.video_path = f"{video.id}/video.mp4"
-        video.shorts_video_path = f"{video.id}/shorts.mp4"
-        video.state = VideoState.ASSEMBLED
+    coherence_dir = video_dir / "coherence_frames"
+    coherence_dir.mkdir(exist_ok=True)
+    sample_step = max(1, len(clip_paths) // COHERENCE_FRAME_COUNT)
+    for i in range(0, len(clip_paths), sample_step):
+        await _extract_frame(clip_paths[i], coherence_dir / f"frame_{i}.jpg")
+
+    final_path_raw = video_dir / "video_raw.mp4"
+    if CTA_PATH.exists():
+        concat_path = video_dir / "video_concat.mp4"
+        await _concat(clip_paths, concat_path)
+        await _overlay_cta(concat_path, final_path_raw)
+    else:
+        await _concat(clip_paths, final_path_raw)
+
+    final_path = video_dir / "video.mp4"
+    await _normalize_loudness(final_path_raw, final_path)
+
+    shorts_path_raw = video_dir / "shorts_raw.mp4"
+    await _render_clip(
+        video_dir / manifest["shorts"]["image"],
+        video_dir / manifest["shorts"]["audio"],
+        shorts_path_raw,
+        SHORTS_WIDTH,
+        SHORTS_HEIGHT,
+        hook_text=title,
+    )
+    shorts_path = video_dir / "shorts.mp4"
+    await _normalize_loudness(shorts_path_raw, shorts_path)
+
+    async with get_session() as session:
+        fresh_video = await session.get(Video, video_id)
+        fresh_video.video_path = f"{video_id}/video.mp4"
+        fresh_video.shorts_video_path = f"{video_id}/shorts.mp4"
+        fresh_video.ai_visual_ratio = ai_visual_ratio
+        fresh_video.state = VideoState.ASSEMBLED
         session.add(
             StateTransition(
                 id=uuid.uuid4(),
-                video_id=video.id,
+                video_id=video_id,
                 from_state=VideoState.ASSETS_READY,
                 to_state=VideoState.ASSEMBLED,
                 reason=(
                     f"assembler: {len(clip_paths)} scenes rendered + concatenated, shorts clip rendered, "
                     f"loudness normalized to {LOUDNORM_TARGET_I} LUFS, "
-                    f"ai_visual_ratio={video.ai_visual_ratio:.2f}"
+                    f"ai_visual_ratio={ai_visual_ratio:.2f}"
                 ),
             )
         )
         await session.commit()
-        return str(video.id)
+    return str(video_id)

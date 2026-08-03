@@ -158,74 +158,90 @@ async def run_asset_gen() -> str | None:
         video = result.scalar_one_or_none()
         if video is None:
             return None
+        video_id = video.id
+        script = video.script
+        shorts_segment = video.shorts_segment
 
-        llm = LLMClient()
-        breakdown = await llm.generate_json(
-            prompt=f"## Script\n\n{video.script}\n\n## Shorts segment\n\n{video.shorts_segment}",
-            schema=SCENE_SCHEMA,
-            system=_system_prompt(),
-            # The script's full text is echoed back verbatim inside `scenes`,
-            # plus an image_prompt per scene - with 15-25 scenes (one every
-            # 1-2 sentences, not 4-8 broad ones) the JSON structural overhead
-            # and image_prompt text add up fast; needs generous headroom
-            # above the script's own token count or the JSON gets truncated
-            # mid-string (hit this at 4096, then again margin-of-error at
-            # 8192 with the old coarser scene count).
-            max_tokens=16384,
+    # Everything below runs with no DB session/transaction open. A prior
+    # version held one open for this entire function - across the LLM
+    # breakdown call and a 15-25 scene loop of Pixabay searches, vision
+    # relevance checks, Kie.ai fallbacks, and TTS calls, this routinely
+    # takes minutes, and the underlying connection was found (for real,
+    # in production) to get dropped mid-job: "InterfaceError: cannot call
+    # Transaction.rollback(): the underlying connection is closed" at
+    # ~144s. Fetch-then-release, do the slow work, then open a fresh
+    # session just to write results - same pattern quality_gate already
+    # uses for its own long-running external call.
+    llm = LLMClient()
+    breakdown = await llm.generate_json(
+        prompt=f"## Script\n\n{script}\n\n## Shorts segment\n\n{shorts_segment}",
+        schema=SCENE_SCHEMA,
+        system=_system_prompt(),
+        # The script's full text is echoed back verbatim inside `scenes`,
+        # plus an image_prompt per scene - with 15-25 scenes (one every
+        # 1-2 sentences, not 4-8 broad ones) the JSON structural overhead
+        # and image_prompt text add up fast; needs generous headroom
+        # above the script's own token count or the JSON gets truncated
+        # mid-string (hit this at 4096, then again margin-of-error at
+        # 8192 with the old coarser scene count).
+        max_tokens=16384,
+    )
+
+    video_dir = MEDIA_ROOT / str(video_id)
+    video_dir.mkdir(parents=True, exist_ok=True)
+
+    kie = KieClient()
+    tts = TTSClient()
+    pixabay = PixabayClient()
+
+    scene_manifest = []
+    for i, scene in enumerate(breakdown["scenes"]):
+        stock_pick = await _pick_stock_asset(pixabay, llm, scene["stock_search_query"], scene["narration"])
+        if stock_pick is not None:
+            source, visual_bytes, hit = stock_pick
+            visual_name = f"scene_{i}.mp4" if source == "pixabay_video" else f"scene_{i}.jpg"
+            (video_dir / visual_name).write_bytes(visual_bytes)
+            scene_source = {"source": source, "pixabay_id": hit.get("id"), "page_url": hit.get("pageURL")}
+        else:
+            image_urls = await kie.generate_image(scene["image_prompt"], aspect_ratio="16:9", resolution="1K")
+            visual_bytes = await _download(image_urls[0])
+            visual_name = f"scene_{i}.png"
+            (video_dir / visual_name).write_bytes(visual_bytes)
+            scene_source = {"source": "ai_generated"}
+
+        audio_bytes = await tts.synthesize(scene["narration"], voice_id=VOICE_ID)
+        audio_name = f"scene_{i}.mp3"
+        (video_dir / audio_name).write_bytes(audio_bytes)
+
+        scene_manifest.append(
+            {"narration": scene["narration"], "visual": visual_name, "audio": audio_name, **scene_source}
         )
 
-        video_dir = MEDIA_ROOT / str(video.id)
-        video_dir.mkdir(parents=True, exist_ok=True)
+    # Shorts cut stays AI-generated only - stock rarely matches a
+    # specific narrative beat well enough at a 9:16 crop to be worth
+    # the extra relevance-check round trips for one asset.
+    shorts_image_urls = await kie.generate_image(
+        breakdown["shorts_image_prompt"], aspect_ratio="9:16", resolution="1K"
+    )
+    shorts_image_bytes = await _download(shorts_image_urls[0])
+    (video_dir / "shorts.png").write_bytes(shorts_image_bytes)
 
-        kie = KieClient()
-        tts = TTSClient()
-        pixabay = PixabayClient()
+    shorts_audio_bytes = await tts.synthesize(shorts_segment, voice_id=VOICE_ID)
+    (video_dir / "shorts.mp3").write_bytes(shorts_audio_bytes)
 
-        scene_manifest = []
-        for i, scene in enumerate(breakdown["scenes"]):
-            stock_pick = await _pick_stock_asset(pixabay, llm, scene["stock_search_query"], scene["narration"])
-            if stock_pick is not None:
-                source, visual_bytes, hit = stock_pick
-                visual_name = f"scene_{i}.mp4" if source == "pixabay_video" else f"scene_{i}.jpg"
-                (video_dir / visual_name).write_bytes(visual_bytes)
-                scene_source = {"source": source, "pixabay_id": hit.get("id"), "page_url": hit.get("pageURL")}
-            else:
-                image_urls = await kie.generate_image(scene["image_prompt"], aspect_ratio="16:9", resolution="1K")
-                visual_bytes = await _download(image_urls[0])
-                visual_name = f"scene_{i}.png"
-                (video_dir / visual_name).write_bytes(visual_bytes)
-                scene_source = {"source": "ai_generated"}
+    stock_count = sum(1 for s in scene_manifest if s["source"] != "ai_generated")
 
-            audio_bytes = await tts.synthesize(scene["narration"], voice_id=VOICE_ID)
-            audio_name = f"scene_{i}.mp3"
-            (video_dir / audio_name).write_bytes(audio_bytes)
-
-            scene_manifest.append(
-                {"narration": scene["narration"], "visual": visual_name, "audio": audio_name, **scene_source}
-            )
-
-        # Shorts cut stays AI-generated only - stock rarely matches a
-        # specific narrative beat well enough at a 9:16 crop to be worth
-        # the extra relevance-check round trips for one asset.
-        shorts_image_urls = await kie.generate_image(
-            breakdown["shorts_image_prompt"], aspect_ratio="9:16", resolution="1K"
-        )
-        shorts_image_bytes = await _download(shorts_image_urls[0])
-        (video_dir / "shorts.png").write_bytes(shorts_image_bytes)
-
-        shorts_audio_bytes = await tts.synthesize(video.shorts_segment, voice_id=VOICE_ID)
-        (video_dir / "shorts.mp3").write_bytes(shorts_audio_bytes)
-
-        video.assets_manifest = {
+    async with get_session() as session:
+        fresh_video = await session.get(Video, video_id)
+        fresh_video.assets_manifest = {
             "scenes": scene_manifest,
             "shorts": {"image": "shorts.png", "audio": "shorts.mp3"},
         }
-        video.state = VideoState.ASSETS_READY
-        stock_count = sum(1 for s in scene_manifest if s["source"] != "ai_generated")
+        fresh_video.state = VideoState.ASSETS_READY
         session.add(
             StateTransition(
                 id=uuid.uuid4(),
-                video_id=video.id,
+                video_id=video_id,
                 from_state=VideoState.ORIGINALITY_PASSED,
                 to_state=VideoState.ASSETS_READY,
                 reason=(
@@ -235,4 +251,4 @@ async def run_asset_gen() -> str | None:
             )
         )
         await session.commit()
-        return str(video.id)
+    return str(video_id)
