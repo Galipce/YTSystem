@@ -109,4 +109,16 @@ async def run_uploader() -> str | None:
                 youtube_video_id,
                 exc,
             )
+
+        if video.localizations:
+            try:
+                await client.update_video_localizations(youtube_video_id, video.localizations)
+            except Exception as exc:
+                logger.warning(
+                    "uploader: update_video_localizations failed for %s (video stays UPLOADED with "
+                    "English-only metadata, not fatal): %s",
+                    youtube_video_id,
+                    exc,
+                )
+
         return youtube_video_id

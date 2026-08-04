@@ -1,11 +1,16 @@
 """Generates YouTube publishing metadata for one video after thumbnail_gen:
 A/B title variants, description, tags, and chapter markers. Chapter
 timestamps are computed from the real per-scene audio durations (ffprobe),
-never invented by the LLM. Advances state to METADATA_READY — the last
-automated stage before the not-yet-built human review gate.
+never invented by the LLM. Also generates YouTube's native per-language
+`localizations` (title+description, text-only - not dubbed audio, see
+docs/adr/0020) for LOCALIZATION_LANGUAGES; a translation failure doesn't
+block the video from reaching PENDING_REVIEW, it just ships without
+localizations that run. Advances state to PENDING_REVIEW - the last
+automated stage before the human review gate.
 """
 
 import asyncio
+import logging
 import uuid
 from pathlib import Path
 
@@ -15,10 +20,36 @@ from shared.db import get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 
+logger = logging.getLogger(__name__)
+
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "metadata_gen" / "v1.md"
+LOCALIZATION_PROMPT_PATH = ROOT / "prompts" / "metadata_gen" / "localization_v1.md"
 SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
 MEDIA_ROOT = ROOT / "data" / "media"
+
+# 18 languages spanning YouTube's largest non-English markets / top RPM
+# geos (config/rpm-benchmarks.yaml's country spread) and CLAUDE.md
+# section 6's multi-language ambition. YouTube-recognized codes.
+LOCALIZATION_LANGUAGES = [
+    "es", "pt", "hi", "id", "ja", "ko", "de", "fr", "it", "ru",
+    "tr", "ar", "vi", "th", "pl", "nl", "zh-Hans", "tl",
+]
+
+LOCALIZATION_SCHEMA = {
+    "type": "object",
+    "properties": {
+        code: {
+            "type": "object",
+            "properties": {"title": {"type": "string"}, "description": {"type": "string"}},
+            "required": ["title", "description"],
+            "additionalProperties": False,
+        }
+        for code in LOCALIZATION_LANGUAGES
+    },
+    "required": LOCALIZATION_LANGUAGES,
+    "additionalProperties": False,
+}
 
 METADATA_SCHEMA = {
     "type": "object",
@@ -53,6 +84,21 @@ def _system_prompt() -> str:
     prompt = PROMPT_PATH.read_text(encoding="utf-8")
     sources = SOURCES_PATH.read_text(encoding="utf-8")
     return f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
+
+
+async def _generate_localizations(llm: LLMClient, title: str, description: str) -> dict | None:
+    """Best-effort - a translation-call failure must not block the video
+    from reaching PENDING_REVIEW over a nice-to-have layer."""
+    try:
+        return await llm.generate_json(
+            prompt=f"## Title\n\n{title}\n\n## Description\n\n{description}",
+            schema=LOCALIZATION_SCHEMA,
+            system=LOCALIZATION_PROMPT_PATH.read_text(encoding="utf-8"),
+            max_tokens=8192,
+        )
+    except Exception as exc:
+        logger.warning("metadata_gen: localization translation failed, shipping without it: %s", exc)
+        return None
 
 
 async def _ffprobe_duration(path: Path) -> float:
@@ -115,6 +161,13 @@ async def run_metadata_gen() -> str | None:
             prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(), max_tokens=4096
         )
 
+        # Localize the actual title uploader will use (title_variants[0] -
+        # see services/uploader/generator.py) + the description, into
+        # LOCALIZATION_LANGUAGES. Best-effort, see _generate_localizations.
+        localizations = await _generate_localizations(
+            llm, result_json["title_variants"][0]["text"], result_json["description"]
+        )
+
         scene_starts = await _scene_start_times(video_dir, scenes)
         chapters = [
             {"label": ch["label"], "start_s": round(scene_starts[ch["scene_index"]], 1)}
@@ -130,6 +183,7 @@ async def run_metadata_gen() -> str | None:
         video.metadata_description = result_json["description"]
         video.metadata_tags = result_json["tags"]
         video.metadata_chapters = chapters
+        video.localizations = localizations
         video.contains_synthetic_media = True
         # Straight to PENDING_REVIEW - nothing else automated happens
         # between "metadata is ready" and "a human needs to look at it"
@@ -146,7 +200,8 @@ async def run_metadata_gen() -> str | None:
                 to_state=VideoState.PENDING_REVIEW,
                 reason=(
                     f"metadata_gen: {len(result_json['title_variants'])} title variants, "
-                    f"{len(chapters)} chapters"
+                    f"{len(chapters)} chapters, "
+                    f"localizations={'none' if localizations is None else f'{len(localizations)} languages'}"
                 ),
             )
         )

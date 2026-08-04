@@ -28,6 +28,7 @@ COST_VIDEOS_LIST = 1
 COST_SEARCH_LIST = 100
 COST_CHANNELS_LIST = 1
 COST_VIDEOS_INSERT = 1600  # the single biggest line item against the 10,000/day budget
+COST_VIDEOS_UPDATE = 50
 
 
 class YouTubeClient:
@@ -254,6 +255,24 @@ class YouTubeClient:
             upload_resp = await client.put(upload_url, headers={"Content-Type": content_type}, content=video_bytes)
         upload_resp.raise_for_status()
         return upload_resp.json()["id"]
+
+    async def update_video_localizations(self, video_id: str, localizations: dict[str, dict[str, str]]) -> None:
+        """videos.update(part=localizations) - YouTube's native per-language
+        title+description (text only, distinct from multi-audio-track
+        dubbing - see docs/adr/0020). `localizations` is
+        {languageCode: {"title": ..., "description": ...}}; the video's
+        default (English) snippet is untouched and stays the fallback for
+        any language not in this map."""
+        await self._quota.consume(COST_VIDEOS_UPDATE)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            resp = await client.put(
+                f"{API_BASE}/videos",
+                params={"part": "localizations"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={"id": video_id, "localizations": localizations},
+            )
+        resp.raise_for_status()
 
     async def _analytics_get(self, params: dict) -> dict:
         """YouTube Analytics API v2 - a wholly separate API/quota system
