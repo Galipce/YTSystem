@@ -310,6 +310,20 @@ class YouTubeClient:
             )
         resp.raise_for_status()
 
+    async def delete_video(self, video_id: str) -> None:
+        """videos.delete - YouTube has no content-replacement API, so a
+        video whose actual media file needs correcting (not just
+        metadata) has to be deleted and re-uploaded as a new video ID."""
+        await self._quota.consume(COST_VIDEOS_UPDATE)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            resp = await client.delete(
+                f"{API_BASE}/videos",
+                params={"id": video_id},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        resp.raise_for_status()
+
     async def _analytics_get(self, params: dict) -> dict:
         """YouTube Analytics API v2 - a wholly separate API/quota system
         from the Data API (its own Cloud Console per-project quota, not
