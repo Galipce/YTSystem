@@ -189,11 +189,18 @@ async def _render_video_clip(
     zoompan needed since it's already motion. `-stream_loop -1` on the
     input covers stock clips shorter than the scene's narration; `-t`
     trims ones that are longer, so either case lands on the exact audio
-    duration."""
+    duration. The `fps={FPS}` filter forces every clip to the same
+    output framerate regardless of the stock clip's native one - found
+    for real: a 60fps Pixabay source next to the 30fps AI-generated
+    clips made the final _concat's stream-copy (-c copy, no re-encode)
+    output report 428s (7:08) of container duration for only 274s
+    (4:34) of actual audio/narration, a ~2.5 minute silent tail on a
+    real published video. Mixed framerates across segments being
+    stream-copy-concatenated is a known ffmpeg footgun."""
     duration = await _ffprobe_duration(audio_path)
     filter_complex = (
         f"[0:v]scale=w={width}:h={height}:force_original_aspect_ratio=increase,"
-        f"crop={width}:{height},setsar=1"
+        f"crop={width}:{height},setsar=1,fps={FPS}"
     )
 
     if hook_text:
