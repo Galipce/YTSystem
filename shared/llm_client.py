@@ -11,7 +11,15 @@ from anthropic import AsyncAnthropic
 from shared.config import settings
 
 DEFAULT_MODEL = "claude-opus-4-8"
-DEFAULT_VISION_MODEL = "claude-opus-4-8"
+# asset_gen's relevance check and quality_gate's edit-coherence check are
+# the only two callers of generate_json_vision - both a short "does this
+# image match this text, yes/no + one sentence" judgment, called up to
+# ~150 times per video (per-scene x per-candidate). That volume on
+# Opus-tier pricing is real money for a task Haiku is well suited to;
+# switched here after finding the Anthropic account had actually run out
+# of credit mid-session. Bump back to an Opus-tier model if relevance
+# quality regresses in practice.
+DEFAULT_VISION_MODEL = "claude-haiku-4-5-20251001"
 
 
 class LLMClient:
