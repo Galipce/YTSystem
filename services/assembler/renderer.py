@@ -91,21 +91,27 @@ async def _ffprobe_duration(path: Path) -> float:
 
 
 def _escape_drawtext(text: str) -> str:
-    """Prepares text for a SINGLE-QUOTED ffmpeg text='...' value (callers
-    must keep the outer quotes). Inside ffmpeg's single-quoted
-    filtergraph spans, everything is literal - colons, commas, percent,
-    backslash all pass through unescaped, so none of them need
-    treatment. The one exception is the quote character itself, which
-    needs the documented close/escape/reopen sequence '\\'' (ffmpeg
-    filtergraph escaping docs) - NOT a bare backslash-quote, which has
-    no escaping meaning inside a quoted span and just ends the quote
-    early (found for real: a naive \\' broke on a title containing
-    "You're", then removing the outer quotes entirely - the first fix
-    attempt - broke again on the comma in the same title, since commas
-    are a filter-chain separator when unquoted). Newlines are left alone
-    on purpose — drawtext renders a literal \\n as a line break, which
-    _wrap_hook_text relies on."""
-    return text.replace("'", "'\\''")
+    """Prepares text for a SINGLE-QUOTED ffmpeg text='...' value. Reached
+    by empirical isolation after two failed theoretical fixes (see git
+    history) - ffmpeg's documented escaping rules didn't hold up in
+    practice for this specific filter shape (drawtext with a *later*
+    quoted `enable='lt(t,...)'` option in the same filter, chained after
+    scale/crop/setsar, wrapped in -filter_complex):
+    - An unescaped `:` combined with an embedded newline broke parsing
+      even with zero apostrophes involved (reproduced in isolation) -
+      colons need `\\:` even though they're supposedly literal inside
+      single quotes.
+    - The documented '\\'' close/escape/reopen sequence for a literal
+      quote character inside a quoted span also broke in this specific
+      multi-option-with-later-quote filter shape, even though it works
+      fine in isolation. Sidestepped entirely by substituting a
+      typographic quote (U+2019) - not an escaping trick, so there's
+      nothing left for the parser to trip on, and it reads fine.
+    - Commas are genuinely literal inside quotes here (verified with a
+      real title containing one) - no escaping needed.
+    Newlines are left alone on purpose — drawtext renders a literal \\n
+    as a line break, which _wrap_hook_text relies on."""
+    return text.replace("'", "’").replace(":", "\\:").replace("%", "\\%")
 
 
 def _wrap_hook_text(text: str, width: int = HOOK_WRAP_WIDTH) -> str:
