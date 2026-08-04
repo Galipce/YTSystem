@@ -55,6 +55,12 @@ def _build_metadata(video: Video) -> dict:
             "description": description,
             "tags": video.metadata_tags,
             "categoryId": CATEGORY_ID,
+            # Required for the later update_video_localizations() call to
+            # succeed - found for real: YouTube rejects adding
+            # `localizations` with a 400 ("defaultLanguageNotSet") unless
+            # the video's own default-language snippet is explicitly
+            # declared. All scripts are English (config/psychology_sources.yaml).
+            "defaultLanguage": "en",
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
