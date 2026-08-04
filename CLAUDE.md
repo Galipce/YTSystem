@@ -101,6 +101,7 @@ Karar kuralı: skor ≥ 70 → pilot kanal (10 video deneyi) → gerçek metrikl
 - **Multi-language:** Öncelik 1: aynı videoya **çoklu ses parçası (multi-language audio tracks)** — tek video, tüm izlenme tek yerde birikir. Öncelik 2: kültürel adaptasyon gereken nişlerde ülkeye özel ayrı kanal. Çeviri değil lokalizasyon: örnekler, para birimi, referanslar hedef kültüre uyarlanır.
 - **Analytics feedback loop:** Publish + 48h ve + 7g'de çek: CTR, ortalama izlenme süresi/oranı, retention eğrisi, trafik kaynakları, abone dönüşümü. `performance-analyzer` düşük performans nedenini sınıflandırır (hook mu, thumbnail mı, konu mu) ve `idea-gen`'e yapılandırılmış ders olarak geri yazar.
 - **Human review gate:** İlk 90 gün her video insan onayından geçer (dashboard'da tek tık onay/ret+neden). Metrikler ve politika güveni oturunca kademeli otomatikleştir.
+- **İlk 10 video — publish süreci (karar 2026-08-04):** `uploader` her zaman `privacyStatus: unlisted` yükler, otomatik public yapma yok. OAuth consent screen'in "Testing" modundan çıkarılması ve kanalın telefon doğrulaması bilinçli olarak ertelendi (doğrulama süreci külfetli); kanal sahibi bunun yerine refresh token'ı ~haftalık elle yeniliyor (`config/get_youtube_token.py`). Onaylanıp yüklenen her videoyu kanal sahibi YouTube Studio'dan bizzat inceleyip public'e kendisi alır. İlk 10 video sonrası bu manuel adımın otomatikleştirilip otomatikleştirilmeyeceği yeniden değerlendirilir.
 
 ---
 

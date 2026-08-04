@@ -11,8 +11,9 @@
 **"Mind Patterns"**, handle `@mindpatternspsych`, channel ID `UC8XXdy9yjD9D41shuDTrhPQ`. Niche: `psychology_behavior_daily` / US (see "Pilot niche decided" below for how this was chosen). Branding (profile picture, banner, watermark) and channel description/tags are live, generated from `config/sub_niches.yaml`'s 10 long-tail buckets.
 
 **Known real-world account limitations (not code bugs):**
-- OAuth consent screen is still in Google's "Testing" publishing status → refresh tokens expire in ~7 days. Explicitly deferred by the user ("publishing'i en sona bırak") — re-mint via `config/get_youtube_token.py` if `uploader`/`analytics_collector` start failing with `invalid_grant`.
+- OAuth consent screen is still in Google's "Testing" publishing status → refresh tokens expire in ~7 days. Explicitly deferred by the user ("publishing'i en sona bırak", reconfirmed 2026-08-04 - verification is enough hassle that the user would rather re-mint manually) — re-mint via `config/get_youtube_token.py` if `uploader`/`analytics_collector` start failing with `invalid_grant`.
 - The channel is **not phone-verified** yet → `thumbnails.set` returns a real 403 ("doesn't have permissions to upload and set custom video thumbnails") until the user completes YouTube's phone verification (youtube.com/verify). `uploader` tolerates this: the video still uploads and the DB still records it correctly, just without a custom thumbnail (YouTube shows an auto-generated one meanwhile).
+- **Publish-to-public is a deliberate manual step for the first 10 videos (user decision, 2026-08-04):** `uploader` always uploads `privacyStatus: unlisted` (per its own docstring - unaffected by phone verification, which only blocks the thumbnail call, not the privacy field). Rather than automating the unlisted→public flip, the channel owner reviews each `APPROVED`+uploaded video directly in YouTube Studio and flips it to public themselves. Revisit whether to automate this after the first 10.
 
 ### The pipeline (Phase 2), full state machine
 
