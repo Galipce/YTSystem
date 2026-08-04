@@ -91,15 +91,21 @@ async def _ffprobe_duration(path: Path) -> float:
 
 
 def _escape_drawtext(text: str) -> str:
-    """Escapes ffmpeg filter-graph-reserved characters for an UNQUOTED
-    text= value (callers must not also wrap the result in outer single
-    quotes - found for real: a title containing "You're" broke the whole
-    filtergraph, because backslash has no escaping meaning inside
-    ffmpeg's single-quoted spans, so `\\'` there just ends the quote
-    early instead of producing a literal apostrophe). Newlines are left
-    alone on purpose — drawtext renders a literal \\n as a line break,
-    which _wrap_hook_text relies on."""
-    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace("%", "\\%")
+    """Prepares text for a SINGLE-QUOTED ffmpeg text='...' value (callers
+    must keep the outer quotes). Inside ffmpeg's single-quoted
+    filtergraph spans, everything is literal - colons, commas, percent,
+    backslash all pass through unescaped, so none of them need
+    treatment. The one exception is the quote character itself, which
+    needs the documented close/escape/reopen sequence '\\'' (ffmpeg
+    filtergraph escaping docs) - NOT a bare backslash-quote, which has
+    no escaping meaning inside a quoted span and just ends the quote
+    early (found for real: a naive \\' broke on a title containing
+    "You're", then removing the outer quotes entirely - the first fix
+    attempt - broke again on the comma in the same title, since commas
+    are a filter-chain separator when unquoted). Newlines are left alone
+    on purpose — drawtext renders a literal \\n as a line break, which
+    _wrap_hook_text relies on."""
+    return text.replace("'", "'\\''")
 
 
 def _wrap_hook_text(text: str, width: int = HOOK_WRAP_WIDTH) -> str:
@@ -131,7 +137,7 @@ async def _render_clip(
         escaped = _escape_drawtext(_wrap_hook_text(hook_text))
         fontsize = max(28, width // 22)
         filter_complex += (
-            f",drawtext=fontfile={FONT_PATH}:text={escaped}:"
+            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
             f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
             f"box=1:boxcolor=black@0.55:boxborderw=18:"
             f"x=(w-text_w)/2:y=h*0.72:"
@@ -178,7 +184,7 @@ async def _render_video_clip(
         escaped = _escape_drawtext(_wrap_hook_text(hook_text))
         fontsize = max(28, width // 22)
         filter_complex += (
-            f",drawtext=fontfile={FONT_PATH}:text={escaped}:"
+            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
             f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
             f"box=1:boxcolor=black@0.55:boxborderw=18:"
             f"x=(w-text_w)/2:y=h*0.72:"
