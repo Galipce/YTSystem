@@ -26,6 +26,15 @@ looking person at a desk).
 - The candidate is generic "corporate stock photo" filler with no
   specific connection to the narration's content.
 - The candidate contradicts or misrepresents the narration.
+- **The candidate has an unremoved flat/solid-color studio background**
+  (green screen, blue screen, or any uniform seamless-paper backdrop
+  behind an isolated subject). Found for real: a "shark" search hit
+  a raw green-screen shark asset (clearly meant for someone else to
+  key out) that passed content-relevance and got used as-is, showing a
+  glaring flat green background in the finished video. We don't
+  chroma-key general scene visuals (only the dedicated CTA asset gets
+  that treatment) - reject these outright regardless of how well the
+  subject matches, even if it's a perfect content match.
 
 Visual style mismatch (real photography vs. the channel's usual
 flat-design illustration look) is **not** a failure reason by itself —
