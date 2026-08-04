@@ -274,6 +274,33 @@ class YouTubeClient:
             )
         resp.raise_for_status()
 
+    async def update_video_snippet(
+        self, video_id: str, title: str, description: str, tags: list[str], category_id: str
+    ) -> None:
+        """videos.update(part=snippet) - corrects an already-uploaded
+        video's title/description/tags (e.g. after a metadata_gen prompt
+        fix). YouTube requires the full snippet object on this call, not
+        a partial patch - categoryId must be resent even though it isn't
+        changing."""
+        await self._quota.consume(COST_VIDEOS_UPDATE)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            resp = await client.put(
+                f"{API_BASE}/videos",
+                params={"part": "snippet"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={
+                    "id": video_id,
+                    "snippet": {
+                        "title": title,
+                        "description": description,
+                        "tags": tags,
+                        "categoryId": category_id,
+                    },
+                },
+            )
+        resp.raise_for_status()
+
     async def _analytics_get(self, params: dict) -> dict:
         """YouTube Analytics API v2 - a wholly separate API/quota system
         from the Data API (its own Cloud Console per-project quota, not
