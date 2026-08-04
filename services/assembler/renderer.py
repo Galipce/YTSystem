@@ -52,6 +52,16 @@ HOOK_WRAP_WIDTH = 26
 CTA_CHROMA_COLOR = "0x25FF0E"
 CTA_OVERLAY_START = 10.0
 CTA_OVERLAY_END = 18.0
+# The source asset is a full 1920x1080 canvas where the actual visible
+# like/dislike/subscribe bar only occupies its middle ~59% width/~25%
+# height (the rest is chroma-key green) - scaling straight to the full
+# 1920x1080 output frame (the old behavior) scaled the WHOLE canvas
+# 1:1, which blew the bar up to dominate the center of the screen (found
+# for real from a user screenshot). Scale the canvas down before
+# overlaying instead, and anchor it near the bottom rather than dead
+# center so it reads as a corner CTA, not a full-screen takeover.
+CTA_WIDTH = 640  # -1 height in the scale filter preserves the source's own aspect ratio
+CTA_BOTTOM_MARGIN = 60
 
 # VidPulse's first real analysis measured this channel's audio at -22.91
 # LUFS integrated - notably quieter than a competitive YouTube loudness
@@ -233,8 +243,8 @@ async def _overlay_cta(base_path: Path, out_path: Path) -> None:
     CTA_OVERLAY_START in the combined timeline (its ~8s runtime then ends
     right at CTA_OVERLAY_END), rather than showing as a separate segment."""
     filter_complex = (
-        f"[1:v]chromakey={CTA_CHROMA_COLOR}:0.18:0.05,scale={LONG_WIDTH}:{LONG_HEIGHT}[cta];"
-        f"[0:v][cta]overlay=(W-w)/2:(H-h)/2:enable='between(t,{CTA_OVERLAY_START},{CTA_OVERLAY_END})'[v]"
+        f"[1:v]chromakey={CTA_CHROMA_COLOR}:0.18:0.05,scale={CTA_WIDTH}:-1[cta];"
+        f"[0:v][cta]overlay=(W-w)/2:H-h-{CTA_BOTTOM_MARGIN}:enable='between(t,{CTA_OVERLAY_START},{CTA_OVERLAY_END})'[v]"
     )
     await _run(
         [
