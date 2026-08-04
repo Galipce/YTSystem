@@ -88,6 +88,19 @@ async def _download(url: str) -> bytes:
     return resp.content
 
 
+async def _safe_download(url: str) -> bytes | None:
+    """A single Pixabay candidate download (thumbnail/video/image) is one
+    of dozens across a 15-25 scene video - found for real: an unhandled
+    429 (Pixabay's CDN, not just its /api/ rate limit) crashed the whole
+    run. Same fail-closed contract as _safe_check_relevance: None means
+    "skip this candidate", never propagate."""
+    try:
+        return await _download(url)
+    except Exception as exc:
+        logger.warning("asset_gen: candidate download failed for %s: %s", url, exc)
+        return None
+
+
 def _detect_image_media_type(data: bytes) -> str:
     """Pixabay serves both PNG and JPEG under URLs/fields that don't
     reliably indicate which - found for real: a hardcoded "image/jpeg"
@@ -154,11 +167,15 @@ async def _pick_stock_asset(
         thumbnail_url = video_variant.get("thumbnail")
         if not video_url or not thumbnail_url:
             continue
-        thumbnail_bytes = await _download(thumbnail_url)
+        thumbnail_bytes = await _safe_download(thumbnail_url)
+        if thumbnail_bytes is None:
+            continue
         passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration)
         if passes:
-            video_bytes = await _download(video_url)
-            return "pixabay_video", video_bytes, hit
+            video_bytes = await _safe_download(video_url)
+            if video_bytes is not None:
+                return "pixabay_video", video_bytes, hit
+            continue
         logger.info("asset_gen: pixabay video candidate %s rejected: %s", hit.get("id"), reason)
 
     try:
@@ -171,7 +188,9 @@ async def _pick_stock_asset(
         image_url = hit.get("largeImageURL")
         if not image_url:
             continue
-        image_bytes = await _download(image_url)
+        image_bytes = await _safe_download(image_url)
+        if image_bytes is None:
+            continue
         passes, reason = await _safe_check_relevance(llm, image_bytes, narration)
         if passes:
             return "pixabay_image", image_bytes, hit
