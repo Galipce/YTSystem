@@ -94,7 +94,12 @@ async def _generate_localizations(llm: LLMClient, title: str, description: str) 
             prompt=f"## Title\n\n{title}\n\n## Description\n\n{description}",
             schema=LOCALIZATION_SCHEMA,
             system=LOCALIZATION_PROMPT_PATH.read_text(encoding="utf-8"),
-            max_tokens=8192,
+            # 18 languages x (title + full description) + JSON structural
+            # overhead (18x2 repeated field names) - found for real:
+            # 8192 truncated mid-string ("Unterminated string" JSON parse
+            # error) on the very first production run. Same failure class
+            # as asset_gen's relevance-check truncation earlier tonight.
+            max_tokens=16384,
         )
     except Exception as exc:
         logger.warning("metadata_gen: localization translation failed, shipping without it: %s", exc)
