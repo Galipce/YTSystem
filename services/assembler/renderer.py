@@ -91,7 +91,12 @@ async def _ffprobe_duration(path: Path) -> float:
 
 
 def _escape_drawtext(text: str) -> str:
-    """Escapes ffmpeg filter-graph-reserved characters. Newlines are left
+    """Escapes ffmpeg filter-graph-reserved characters for an UNQUOTED
+    text= value (callers must not also wrap the result in outer single
+    quotes - found for real: a title containing "You're" broke the whole
+    filtergraph, because backslash has no escaping meaning inside
+    ffmpeg's single-quoted spans, so `\\'` there just ends the quote
+    early instead of producing a literal apostrophe). Newlines are left
     alone on purpose — drawtext renders a literal \\n as a line break,
     which _wrap_hook_text relies on."""
     return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'").replace("%", "\\%")
@@ -126,7 +131,7 @@ async def _render_clip(
         escaped = _escape_drawtext(_wrap_hook_text(hook_text))
         fontsize = max(28, width // 22)
         filter_complex += (
-            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
+            f",drawtext=fontfile={FONT_PATH}:text={escaped}:"
             f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
             f"box=1:boxcolor=black@0.55:boxborderw=18:"
             f"x=(w-text_w)/2:y=h*0.72:"
@@ -173,7 +178,7 @@ async def _render_video_clip(
         escaped = _escape_drawtext(_wrap_hook_text(hook_text))
         fontsize = max(28, width // 22)
         filter_complex += (
-            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
+            f",drawtext=fontfile={FONT_PATH}:text={escaped}:"
             f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
             f"box=1:boxcolor=black@0.55:boxborderw=18:"
             f"x=(w-text_w)/2:y=h*0.72:"
