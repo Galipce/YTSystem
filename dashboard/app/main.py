@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_session
 from shared.models import NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
+from shared.queue import enqueue
 
 LOOKBACK = timedelta(days=7)
 
@@ -193,6 +194,10 @@ async def approve_video(video_id: str):
             )
         )
         await session.commit()
+    # Upload immediately instead of waiting for uploader's daily cron
+    # trigger (20:00 UTC) - per user direction, approval should mean
+    # "goes out now," not "goes out at whatever time the schedule says."
+    await enqueue("upload_video", queue_name="uploader")
     return RedirectResponse("/review", status_code=303)
 
 
