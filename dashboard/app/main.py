@@ -12,6 +12,7 @@ from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_session
 from shared.models import NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 from shared.queue import enqueue
+from services.uploader.generator import upload_shorts_by_id, upload_video_by_id
 
 LOOKBACK = timedelta(days=7)
 
@@ -158,11 +159,50 @@ async def index(request: Request):
 
 
 @app.get("/videos", response_class=HTMLResponse)
-async def videos_page(request: Request):
+async def videos_page(request: Request, msg: str | None = None, error: str | None = None):
     async with get_session() as session:
         result = await session.execute(select(Video).order_by(Video.created_at.desc()).limit(20))
         rows = result.scalars().all()
-    return templates.TemplateResponse(request, "videos.html", {"videos": rows})
+    return templates.TemplateResponse(request, "videos.html", {"videos": rows, "msg": msg, "error": error})
+
+
+@app.post("/videos/{video_id}/upload")
+async def upload_video_now(video_id: str):
+    """Manual "Upload to YouTube" button - uploads immediately (in-request,
+    not queued) so the dashboard can show a real success/failure result
+    right away, rather than the daily cron / approval-triggered async job."""
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        if video is None:
+            return RedirectResponse("/videos?error=Video+not+found", status_code=303)
+        if video.youtube_video_id:
+            return RedirectResponse("/videos?error=Already+uploaded", status_code=303)
+        if not video.video_path:
+            return RedirectResponse("/videos?error=Not+assembled+yet", status_code=303)
+
+    try:
+        youtube_id = await upload_video_by_id(uuid.UUID(video_id))
+    except Exception as exc:
+        return RedirectResponse(f"/videos?error=Upload+failed:+{exc}", status_code=303)
+    return RedirectResponse(f"/videos?msg=Uploaded+as+{youtube_id}", status_code=303)
+
+
+@app.post("/videos/{video_id}/upload-shorts")
+async def upload_shorts_now(video_id: str):
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        if video is None:
+            return RedirectResponse("/videos?error=Video+not+found", status_code=303)
+        if video.shorts_youtube_video_id:
+            return RedirectResponse("/videos?error=Shorts+already+uploaded", status_code=303)
+        if not video.shorts_video_path:
+            return RedirectResponse("/videos?error=No+shorts+cut+yet", status_code=303)
+
+    try:
+        youtube_id = await upload_shorts_by_id(uuid.UUID(video_id))
+    except Exception as exc:
+        return RedirectResponse(f"/videos?error=Shorts+upload+failed:+{exc}", status_code=303)
+    return RedirectResponse(f"/videos?msg=Shorts+uploaded+as+{youtube_id}", status_code=303)
 
 
 @app.get("/review", response_class=HTMLResponse)

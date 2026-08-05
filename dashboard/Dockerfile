@@ -10,6 +10,8 @@ COPY shared/ ./shared/
 COPY prompts/ ./prompts/
 COPY alembic.ini ./
 COPY alembic/ ./alembic/
+COPY services/__init__.py ./services/__init__.py
+COPY services/uploader/ ./services/uploader/
 COPY dashboard/ ./dashboard/
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

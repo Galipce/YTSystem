@@ -24,6 +24,14 @@
     nav.top { margin-bottom: 1rem; }
     nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
     nav.top a:hover { text-decoration: underline; }
+    .banner { padding: 0.6rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.85rem; }
+    .banner.success { background: rgba(60, 200, 120, 0.15); color: #3cc878; border: 1px solid rgba(60, 200, 120, 0.35); }
+    .banner.error { background: rgba(220, 80, 80, 0.15); color: #dc5050; border: 1px solid rgba(220, 80, 80, 0.35); }
+    .upload-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
+    .upload-actions button { font-size: 0.78rem; padding: 0.4rem 0.8rem; border-radius: 6px; border: 1px solid var(--series-1); background: transparent; color: var(--series-1); cursor: pointer; }
+    .upload-actions button:hover { background: var(--series-1); color: #000; }
+    .upload-actions button:disabled { opacity: 0.5; cursor: default; background: transparent; color: var(--text-muted); border-color: var(--text-muted); }
+    .upload-actions .uploaded-hint { font-size: 0.78rem; color: var(--text-muted); align-self: center; }
   </style>
 </head>
 <body>
@@ -32,6 +40,9 @@
     <h1>Pipeline Videos</h1>
     <p class="subtitle">Generated psychology_behavior_daily videos — state, originality score, and playable output</p>
   </header>
+
+  {% if msg %}<div class="banner success">✓ {{ msg }}</div>{% endif %}
+  {% if error %}<div class="banner error">✗ {{ error }}</div>{% endif %}
 
   <main class="grid wide">
     {% for v in videos %}
@@ -63,6 +74,29 @@
       </div>
       {% else %}
       <p class="empty">Not assembled yet (state: {{ v.state.value }}).</p>
+      {% endif %}
+
+      {% if v.video_path or v.shorts_video_path %}
+      <div class="upload-actions">
+        {% if v.video_path %}
+          {% if v.youtube_video_id %}
+          <button disabled>&#10003; Long-form uploaded ({{ v.youtube_video_id }})</button>
+          {% else %}
+          <form method="post" action="/videos/{{ v.id }}/upload" style="display:inline;">
+            <button type="submit">Upload long-form to YouTube</button>
+          </form>
+          {% endif %}
+        {% endif %}
+        {% if v.shorts_video_path %}
+          {% if v.shorts_youtube_video_id %}
+          <button disabled>&#10003; Shorts uploaded ({{ v.shorts_youtube_video_id }})</button>
+          {% else %}
+          <form method="post" action="/videos/{{ v.id }}/upload-shorts" style="display:inline;">
+            <button type="submit">Upload Shorts to YouTube</button>
+          </form>
+          {% endif %}
+        {% endif %}
+      </div>
       {% endif %}
 
       {% if v.metadata_description %}

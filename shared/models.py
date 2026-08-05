@@ -56,6 +56,7 @@ class Video(Base):
     localizations: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # metadata_gen: {lang_code: {title, description}}, see docs/adr/0020
     contains_synthetic_media: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # AI disclosure flag, CLAUDE.md section 2
     youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output, the real YouTube video ID
+    shorts_youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output: the Shorts cut's own separate YouTube video ID
     uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # set by uploader - anchors the +48h/+7d analytics windows
     vidpulse_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # quality_gate: VidPulse Pulse Score (0-100)
     vidpulse_report_url: Mapped[str | None] = mapped_column(String(512), nullable=True)  # quality_gate: link to the full VidPulse report

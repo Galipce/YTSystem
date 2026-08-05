@@ -5,6 +5,13 @@ formatted into YouTube's auto-chapter text convention, tags, and the
 AI-disclosure flag). Privacy defaults to "unlisted" - per explicit user
 direction, nothing this pipeline uploads goes public automatically; a
 human decides when/if to flip a video to public in YouTube Studio.
+
+`upload_video_by_id`/`upload_shorts_by_id` are the reusable per-video
+primitives - both the arq job (`run_uploader`, picks the oldest APPROVED
+video) and the dashboard's manual "Upload to YouTube" button
+(dashboard/app/main.py, a specific video_id from a button click) call
+into these rather than duplicating the upload+thumbnail+localizations
+sequence.
 """
 
 import logging
@@ -70,6 +77,124 @@ def _build_metadata(video: Video) -> dict:
     }
 
 
+def _build_shorts_metadata(video: Video) -> dict:
+    """Shorts get their own YouTube video (a distinct upload from the
+    long-form one) - title reused as-is (already <=100 chars per
+    metadata_gen's rule), description is the verbatim shorts_segment
+    plus #Shorts (YouTube's own signal, on top of the 9:16/<=3min
+    detection it already does from the file itself)."""
+    title = video.metadata_titles[0]["text"] if video.metadata_titles else video.title
+    description = f"{video.shorts_segment}\n\n#Shorts"
+    tags = (video.metadata_tags or [])[:10] + ["shorts"]
+
+    return {
+        "snippet": {
+            "title": title,
+            "description": description,
+            "tags": tags,
+            "categoryId": CATEGORY_ID,
+            "defaultLanguage": "en",
+        },
+        "status": {
+            "privacyStatus": PRIVACY_STATUS,
+            "selfDeclaredMadeForKids": False,
+            "containsSyntheticMedia": bool(video.contains_synthetic_media),
+        },
+    }
+
+
+async def upload_video_by_id(video_id) -> str:
+    """Uploads a specific video's long-form cut regardless of its current
+    state (the dashboard button and run_uploader both filter to APPROVED
+    before calling this, but this function itself doesn't gate on state -
+    it just uploads whatever's at video.video_path)."""
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
+        video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
+        thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
+        metadata = _build_metadata(video)
+        localizations = video.localizations
+        from_state = video.state
+
+    client = YouTubeClient()
+    youtube_video_id = await client.upload_video(video_bytes, metadata)
+
+    # Commit the real, now-irreversible upload before attempting
+    # anything else - a later failure (e.g. the thumbnail call) must
+    # never leave the DB claiming this video is unuploaded when it's
+    # actually live on YouTube (found for real: a fresh channel gets a
+    # 403 on thumbnails.set until it completes YouTube's phone
+    # verification - not something this code can fix or retry around).
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
+        video.youtube_video_id = youtube_video_id
+        video.uploaded_at = datetime.now(timezone.utc)
+        video.state = VideoState.UPLOADED
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=from_state,
+                to_state=VideoState.UPLOADED,
+                reason=f"uploader: youtube_video_id={youtube_video_id}, privacyStatus={PRIVACY_STATUS}",
+            )
+        )
+        await session.commit()
+
+    try:
+        await client.set_video_thumbnail(youtube_video_id, thumbnail_bytes)
+    except Exception as exc:
+        logger.warning(
+            "uploader: set_video_thumbnail failed for %s (video stays UPLOADED, YouTube will use an "
+            "auto-generated thumbnail until this is retried/fixed manually): %s",
+            youtube_video_id,
+            exc,
+        )
+
+    if localizations:
+        try:
+            await client.update_video_localizations(youtube_video_id, localizations)
+        except Exception as exc:
+            logger.warning(
+                "uploader: update_video_localizations failed for %s (video stays UPLOADED with "
+                "English-only metadata, not fatal): %s",
+                youtube_video_id,
+                exc,
+            )
+
+    return youtube_video_id
+
+
+async def upload_shorts_by_id(video_id) -> str:
+    """Uploads a specific video's Shorts cut as its own separate YouTube
+    video. Independent of the long-form video's upload state - a video
+    can have its long-form upload and Shorts upload happen in either
+    order, or not at all."""
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
+        shorts_bytes = (MEDIA_ROOT / video.shorts_video_path).read_bytes()
+        metadata = _build_shorts_metadata(video)
+
+    client = YouTubeClient()
+    shorts_youtube_video_id = await client.upload_video(shorts_bytes, metadata)
+
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
+        video.shorts_youtube_video_id = shorts_youtube_video_id
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=video.state,
+                to_state=video.state,
+                reason=f"uploader: shorts_youtube_video_id={shorts_youtube_video_id}",
+            )
+        )
+        await session.commit()
+
+    return shorts_youtube_video_id
+
+
 async def run_uploader() -> str | None:
     async with get_session() as session:
         result = await session.execute(
@@ -78,53 +203,6 @@ async def run_uploader() -> str | None:
         video = result.scalar_one_or_none()
         if video is None:
             return None
+        video_id = video.id
 
-        video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
-        thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
-        metadata = _build_metadata(video)
-
-        client = YouTubeClient()
-        youtube_video_id = await client.upload_video(video_bytes, metadata)
-
-        # Commit the real, now-irreversible upload before attempting
-        # anything else - a later failure (e.g. the thumbnail call) must
-        # never leave the DB claiming this video is unuploaded when it's
-        # actually live on YouTube (found for real: a fresh channel gets a
-        # 403 on thumbnails.set until it completes YouTube's phone
-        # verification - not something this code can fix or retry around).
-        video.youtube_video_id = youtube_video_id
-        video.uploaded_at = datetime.now(timezone.utc)
-        video.state = VideoState.UPLOADED
-        session.add(
-            StateTransition(
-                id=uuid.uuid4(),
-                video_id=video.id,
-                from_state=VideoState.APPROVED,
-                to_state=VideoState.UPLOADED,
-                reason=f"uploader: youtube_video_id={youtube_video_id}, privacyStatus={PRIVACY_STATUS}",
-            )
-        )
-        await session.commit()
-
-        try:
-            await client.set_video_thumbnail(youtube_video_id, thumbnail_bytes)
-        except Exception as exc:
-            logger.warning(
-                "uploader: set_video_thumbnail failed for %s (video stays UPLOADED, YouTube will use an "
-                "auto-generated thumbnail until this is retried/fixed manually): %s",
-                youtube_video_id,
-                exc,
-            )
-
-        if video.localizations:
-            try:
-                await client.update_video_localizations(youtube_video_id, video.localizations)
-            except Exception as exc:
-                logger.warning(
-                    "uploader: update_video_localizations failed for %s (video stays UPLOADED with "
-                    "English-only metadata, not fatal): %s",
-                    youtube_video_id,
-                    exc,
-                )
-
-        return youtube_video_id
+    return await upload_video_by_id(video_id)
