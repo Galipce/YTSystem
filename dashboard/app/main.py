@@ -157,12 +157,45 @@ async def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {})
 
 
+PAGE_SIZE = 25
+
+
 @app.get("/videos", response_class=HTMLResponse)
-async def videos_page(request: Request, msg: str | None = None, error: str | None = None):
+async def videos_page(request: Request, state: str | None = None, page: int = 1):
+    """Compact table, not full cards - this list only grows (4 new videos/
+    day now that production runs every 6h), so it needs to stay scannable
+    at any size rather than getting heavier per video. Per-video detail
+    (players, full metadata, upload buttons) lives at /videos/{id}."""
+    page = max(1, page)
     async with get_session() as session:
-        result = await session.execute(select(Video).order_by(Video.created_at.desc()).limit(20))
+        query = select(Video).order_by(Video.created_at.desc())
+        if state:
+            query = query.where(Video.state == VideoState(state))
+        count_query = select(func.count()).select_from(query.subquery())
+        total = (await session.execute(count_query)).scalar_one()
+        result = await session.execute(query.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE))
         rows = result.scalars().all()
-    return templates.TemplateResponse(request, "videos.html", {"videos": rows, "msg": msg, "error": error})
+    return templates.TemplateResponse(
+        request,
+        "videos.html",
+        {
+            "videos": rows,
+            "state_filter": state,
+            "all_states": [s.value for s in VideoState],
+            "page": page,
+            "has_next": page * PAGE_SIZE < total,
+            "total": total,
+        },
+    )
+
+
+@app.get("/videos/{video_id}", response_class=HTMLResponse)
+async def video_detail_page(request: Request, video_id: str, msg: str | None = None, error: str | None = None):
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+    if video is None:
+        return RedirectResponse("/videos", status_code=303)
+    return templates.TemplateResponse(request, "video_detail.html", {"v": video, "msg": msg, "error": error})
 
 
 @app.post("/videos/{video_id}/upload")
@@ -175,15 +208,15 @@ async def upload_video_now(video_id: str):
         if video is None:
             return RedirectResponse("/videos?error=Video+not+found", status_code=303)
         if video.youtube_video_id:
-            return RedirectResponse("/videos?error=Already+uploaded", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=Already+uploaded", status_code=303)
         if not video.video_path:
-            return RedirectResponse("/videos?error=Not+assembled+yet", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=Not+assembled+yet", status_code=303)
 
     try:
         youtube_id = await upload_video_by_id(uuid.UUID(video_id))
     except Exception as exc:
-        return RedirectResponse(f"/videos?error=Upload+failed:+{exc}", status_code=303)
-    return RedirectResponse(f"/videos?msg=Uploaded+as+{youtube_id}", status_code=303)
+        return RedirectResponse(f"/videos/{video_id}?error=Upload+failed:+{exc}", status_code=303)
+    return RedirectResponse(f"/videos/{video_id}?msg=Uploaded+as+{youtube_id}", status_code=303)
 
 
 @app.post("/videos/{video_id}/upload-shorts")
@@ -193,15 +226,15 @@ async def upload_shorts_now(video_id: str):
         if video is None:
             return RedirectResponse("/videos?error=Video+not+found", status_code=303)
         if video.shorts_youtube_video_id:
-            return RedirectResponse("/videos?error=Shorts+already+uploaded", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=Shorts+already+uploaded", status_code=303)
         if not video.shorts_video_path:
-            return RedirectResponse("/videos?error=No+shorts+cut+yet", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=No+shorts+cut+yet", status_code=303)
 
     try:
         youtube_id = await upload_shorts_by_id(uuid.UUID(video_id))
     except Exception as exc:
-        return RedirectResponse(f"/videos?error=Shorts+upload+failed:+{exc}", status_code=303)
-    return RedirectResponse(f"/videos?msg=Shorts+uploaded+as+{youtube_id}", status_code=303)
+        return RedirectResponse(f"/videos/{video_id}?error=Shorts+upload+failed:+{exc}", status_code=303)
+    return RedirectResponse(f"/videos/{video_id}?msg=Shorts+uploaded+as+{youtube_id}", status_code=303)
 
 
 @app.get("/review", response_class=HTMLResponse)
