@@ -72,12 +72,19 @@ class LLMClient:
         system: str | None = None,
         model: str = DEFAULT_VISION_MODEL,
         max_tokens: int = 1024,
-        effort: str = "high",
     ) -> dict:
         """Same contract as generate_json, plus one or more images. `images`
         is a list of (raw_bytes, media_type) pairs, e.g. (png_bytes,
         "image/png") - used by asset_gen's stock-relevance check and
-        quality_gate's edit-coherence check (see docs/adr/0019)."""
+        quality_gate's edit-coherence check (see docs/adr/0019).
+
+        No `thinking`/`effort` here (unlike generate/generate_json) - this
+        always runs on DEFAULT_VISION_MODEL (Haiku, for cost), which errors
+        with "adaptive thinking is not supported on this model" if sent.
+        Found in production: every relevance-check candidate was failing
+        closed on that 400, silently forcing 100% AI-generated fallback and,
+        worse, burning the retry budget badly enough that asset_gen jobs
+        blew past job_timeout and never reached ASSETS_READY."""
         content = [
             {
                 "type": "image",
@@ -95,8 +102,7 @@ class LLMClient:
             model=model,
             max_tokens=max_tokens,
             system=system or "",
-            thinking={"type": "adaptive"},
-            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
+            output_config={"format": {"type": "json_schema", "schema": schema}},
             messages=[{"role": "user", "content": content}],
         )
         text = "".join(block.text for block in response.content if block.type == "text")
