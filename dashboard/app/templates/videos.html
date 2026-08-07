@@ -6,55 +6,102 @@
   <title>YTSystem — Videos</title>
   <link rel="stylesheet" href="/static/style.css">
   <style>
-    .video-card { grid-column: span 1; }
-    .video-card video { width: 100%; border-radius: 8px; background: #000; }
+    .video-card video { width: 100%; border-radius: 8px; background: #000; display: block; }
     .video-card.shorts video { max-width: 260px; display: block; margin: 0 auto; }
     .video-meta { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text-secondary); }
-    .video-meta .title { color: var(--text-primary); font-weight: 600; display: block; margin-bottom: 0.2rem; }
+    .video-meta .title { color: var(--text-primary); font-weight: 700; font-size: 1.02rem; display: block; margin-bottom: 0.3rem; line-height: 1.3; }
+    .card-top { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.7rem; }
     .clips { display: flex; gap: 1rem; margin-top: 0.75rem; flex-wrap: wrap; }
     .clips > div { flex: 1; min-width: 220px; }
     .clips h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0 0 0.4rem; }
     .thumbnail { margin-top: 0.6rem; }
     .thumbnail img { width: 100%; max-width: 320px; border-radius: 8px; display: block; }
-    .metadata { margin-top: 0.75rem; font-size: 0.82rem; }
-    .metadata h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0.6rem 0 0.3rem; }
+    details.metadata { margin-top: 0.85rem; font-size: 0.82rem; border-top: 1px solid var(--gridline); padding-top: 0.6rem; }
+    details.metadata > summary { cursor: pointer; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 600; user-select: none; }
+    details.metadata > summary:hover { color: var(--text-secondary); }
+    .metadata h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0.7rem 0 0.3rem; }
     .metadata ul { margin: 0; padding-left: 1.1rem; }
-    .metadata .tags .pill { margin: 0.15rem; }
+    .metadata .tags .pill { margin: 0.15rem 0.15rem 0.15rem 0; }
     .metadata .chapters li { font-variant-numeric: tabular-nums; }
     nav.top { margin-bottom: 1rem; }
     nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
     nav.top a:hover { text-decoration: underline; }
-    .banner { padding: 0.6rem 1rem; border-radius: 8px; margin-bottom: 1rem; font-size: 0.85rem; }
-    .banner.success { background: rgba(60, 200, 120, 0.15); color: #3cc878; border: 1px solid rgba(60, 200, 120, 0.35); }
-    .banner.error { background: rgba(220, 80, 80, 0.15); color: #dc5050; border: 1px solid rgba(220, 80, 80, 0.35); }
-    .upload-actions { display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap; }
-    .upload-actions button { font-size: 0.78rem; padding: 0.4rem 0.8rem; border-radius: 6px; border: 1px solid var(--series-1); background: transparent; color: var(--series-1); cursor: pointer; }
-    .upload-actions button:hover { background: var(--series-1); color: #000; }
-    .upload-actions button:disabled { opacity: 0.5; cursor: default; background: transparent; color: var(--text-muted); border-color: var(--text-muted); }
-    .upload-actions .uploaded-hint { font-size: 0.78rem; color: var(--text-muted); align-self: center; }
+
+    .banner { padding: 0.65rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.85rem; font-weight: 600; }
+    .banner.success { background: var(--status-good-wash, var(--gridline)); color: var(--status-good-text); border: 1px solid var(--status-good); }
+    .banner.error { background: var(--status-bad-wash); color: var(--status-bad); border: 1px solid var(--status-bad); }
+
+    .stage-row { display: flex; align-items: center; gap: 0.3rem; margin: 0.7rem 0 0.9rem; flex-wrap: wrap; }
+    .stage-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--gridline); flex: 0 0 auto; }
+    .stage-dot.done { background: var(--status-good); }
+    .stage-dot.current { background: var(--series-1); box-shadow: 0 0 0 3px var(--series-1-wash); }
+    .stage-dot.blocked { background: var(--status-bad); }
+    .stage-label { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; margin-left: 0.35rem; }
+
+    .upload-actions { display: flex; gap: 0.6rem; margin-top: 0.9rem; flex-wrap: wrap; }
+    .upload-actions form { margin: 0; }
+    .btn { padding: 0.5rem 1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.82rem; }
+    .btn.upload { background: var(--series-1); color: white; }
+    .btn.upload:hover { filter: brightness(1.08); }
+    .btn.done { background: transparent; border: 1px solid var(--status-good); color: var(--status-good-text); cursor: default; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none; }
+    .btn.done:hover { background: var(--status-good-wash, var(--gridline)); }
+
+    .scores { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem; }
+    .score-pill { font-size: 0.7rem; font-weight: 600; padding: 0.15rem 0.55rem; border-radius: 999px; background: var(--gridline); color: var(--text-secondary); }
+    .score-pill.good { background: var(--status-good-wash, var(--gridline)); color: var(--status-good-text); }
+    .score-pill.warn { background: var(--status-warn-wash); color: var(--status-warn); }
   </style>
 </head>
 <body>
   <header>
     <nav class="top"><a href="/">&larr; Dashboard</a><a href="/review">Review queue</a></nav>
     <h1>Pipeline Videos</h1>
-    <p class="subtitle">Generated psychology_behavior_daily videos — state, originality score, and playable output</p>
+    <p class="subtitle">Generated psychology_behavior_daily videos — pipeline progress, quality scores, and one-click YouTube upload</p>
   </header>
 
   {% if msg %}<div class="banner success">✓ {{ msg }}</div>{% endif %}
   {% if error %}<div class="banner error">✗ {{ error }}</div>{% endif %}
 
+  {% set stages = ["IDEA", "SCRIPTED", "ORIGINALITY_PASSED", "ASSETS_READY", "ASSEMBLED", "PENDING_REVIEW", "APPROVED", "UPLOADED"] %}
+  {% set state_pill = {
+    "IDEA": "muted", "SCRIPTED": "muted", "ORIGINALITY_PASSED": "muted",
+    "ASSETS_READY": "muted", "ASSEMBLED": "muted",
+    "PENDING_REVIEW": "warn", "APPROVED": "warn",
+    "UPLOADED": "good", "PUBLISHED": "good", "ANALYZED": "good",
+    "REJECTED": "bad"
+  } %}
+
   <main class="grid wide">
     {% for v in videos %}
+    {% set state_name = v.state.value %}
+    {% set stage_idx = stages.index(state_name) if state_name in stages else -1 %}
     <section class="card video-card">
-      <h2>{{ v.state.value }}
-        {% if v.originality_score is not none %}<span class="hint">originality {{ "%.1f"|format(v.originality_score) }}</span>{% endif %}
-      </h2>
+      <div class="card-top">
+        <span class="pill {{ state_pill.get(state_name, 'muted') }}">{{ state_name.replace("_", " ") }}</span>
+        <span class="video-meta" style="margin-top:0;">{{ v.created_at.strftime("%b %d, %H:%M") }} UTC</span>
+      </div>
+
+      {% if state_name != "REJECTED" and stage_idx >= 0 %}
+      <div class="stage-row">
+        {% for s in stages %}
+        <span class="stage-dot {{ 'done' if loop.index0 < stage_idx else ('current' if loop.index0 == stage_idx else '') }}" title="{{ s }}"></span>
+        {% endfor %}
+        <span class="stage-label">{{ state_name.replace("_", " ") }}</span>
+      </div>
+      {% endif %}
+
       <span class="video-meta title">{{ v.title or "(untitled)" }}</span>
-      <div class="video-meta">{{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</div>
+      <div class="video-meta">{{ v.sub_niche or v.niche }}</div>
+
+      <div class="scores">
+        {% if v.originality_score is not none %}<span class="score-pill {{ 'good' if v.originality_score >= 45 else 'warn' }}">originality {{ "%.0f"|format(v.originality_score) }}</span>{% endif %}
+        {% if v.vidpulse_score is not none %}<span class="score-pill {{ 'good' if v.vidpulse_score >= 70 else 'warn' }}">pulse {{ "%.0f"|format(v.vidpulse_score) }}</span>{% endif %}
+        {% if v.ai_visual_ratio is not none %}<span class="score-pill {{ 'good' if v.ai_visual_ratio <= 0.5 else 'warn' }}">AI visuals {{ "%.0f"|format(v.ai_visual_ratio * 100) }}%</span>{% endif %}
+        {% if v.edit_coherence_passed is not none %}<span class="score-pill {{ 'good' if v.edit_coherence_passed else 'warn' }}">edit coherence {{ '✓' if v.edit_coherence_passed else '✗' }}</span>{% endif %}
+      </div>
 
       {% if v.thumbnail_path %}
-      <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail"></div>
+      <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail" loading="lazy"></div>
       {% endif %}
 
       {% if v.video_path or v.shorts_video_path %}
@@ -72,27 +119,27 @@
         </div>
         {% endif %}
       </div>
-      {% else %}
-      <p class="empty">Not assembled yet (state: {{ v.state.value }}).</p>
+      {% elif state_name != "REJECTED" %}
+      <p class="empty">Not assembled yet.</p>
       {% endif %}
 
       {% if v.video_path or v.shorts_video_path %}
       <div class="upload-actions">
         {% if v.video_path %}
           {% if v.youtube_video_id %}
-          <button disabled>&#10003; Long-form uploaded ({{ v.youtube_video_id }})</button>
+          <a class="btn done" href="https://www.youtube.com/watch?v={{ v.youtube_video_id }}" target="_blank" rel="noopener">&#10003; Long-form on YouTube</a>
           {% else %}
-          <form method="post" action="/videos/{{ v.id }}/upload" style="display:inline;">
-            <button type="submit">Upload long-form to YouTube</button>
+          <form method="post" action="/videos/{{ v.id }}/upload">
+            <button type="submit" class="btn upload">Upload long-form to YouTube</button>
           </form>
           {% endif %}
         {% endif %}
         {% if v.shorts_video_path %}
           {% if v.shorts_youtube_video_id %}
-          <button disabled>&#10003; Shorts uploaded ({{ v.shorts_youtube_video_id }})</button>
+          <a class="btn done" href="https://www.youtube.com/watch?v={{ v.shorts_youtube_video_id }}" target="_blank" rel="noopener">&#10003; Shorts on YouTube</a>
           {% else %}
-          <form method="post" action="/videos/{{ v.id }}/upload-shorts" style="display:inline;">
-            <button type="submit">Upload Shorts to YouTube</button>
+          <form method="post" action="/videos/{{ v.id }}/upload-shorts">
+            <button type="submit" class="btn upload">Upload Shorts to YouTube</button>
           </form>
           {% endif %}
         {% endif %}
@@ -100,7 +147,8 @@
       {% endif %}
 
       {% if v.metadata_description %}
-      <div class="metadata">
+      <details class="metadata">
+        <summary>Metadata &amp; SEO</summary>
         <h3>Title variants</h3>
         <ul>{% for t in v.metadata_titles %}<li>{{ t.text }} <span class="hint">({{ t.rationale }})</span></li>{% endfor %}</ul>
         <h3>Description</h3>
@@ -113,7 +161,11 @@
           <li>{{ "%d:%02d"|format(ch.start_s // 60, ch.start_s % 60) }} — {{ ch.label }}</li>
           {% endfor %}
         </ul>
-      </div>
+        {% if v.localizations %}
+        <h3>Localizations</h3>
+        <p class="tags">{% for lang in v.localizations.keys() %}<span class="pill muted">{{ lang }}</span>{% endfor %}</p>
+        {% endif %}
+      </details>
       {% endif %}
     </section>
     {% else %}

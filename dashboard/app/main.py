@@ -11,7 +11,6 @@ from sqlalchemy import func, select
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_session
 from shared.models import NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
-from shared.queue import enqueue
 from services.uploader.generator import upload_shorts_by_id, upload_video_by_id
 
 LOOKBACK = timedelta(days=7)
@@ -234,10 +233,9 @@ async def approve_video(video_id: str):
             )
         )
         await session.commit()
-    # Upload immediately instead of waiting for uploader's daily cron
-    # trigger (20:00 UTC) - per user direction, approval should mean
-    # "goes out now," not "goes out at whatever time the schedule says."
-    await enqueue("upload_video", queue_name="uploader")
+    # Upload is manual-only (the /videos page's "Upload to YouTube"
+    # button) - per user direction, approval just clears the review gate,
+    # it doesn't trigger a YouTube upload on its own anymore.
     return RedirectResponse("/review", status_code=303)
 
 

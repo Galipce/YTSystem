@@ -100,22 +100,28 @@ class WorkerSettings:
         cron(trigger_platform_watch, hour={3, 15}, minute={15}),
         cron(trigger_niche_analysis, hour={4}, minute={0}),
         cron(trigger_report_build, weekday={0}, hour={5}, minute={0}),
-        cron(trigger_idea_gen, hour={6}, minute={0}),
-        cron(trigger_script_gen, hour={6}, minute={30}),
-        cron(trigger_originality_gate, hour={7}, minute={0}),
-        cron(trigger_asset_gen, hour={7}, minute={30}),
-        cron(trigger_assembler, hour={8}, minute={0}),
-        cron(trigger_thumbnail_gen, hour={8}, minute={30}),
+        # Production chain now runs every 6 hours (4 videos/day starts)
+        # instead of once daily - each stage keeps the same offset
+        # pattern as before, just repeated at 00/06/12/18 instead of a
+        # single 06:00 slot. Every stage still just "picks the oldest
+        # eligible video," so a slower cycle (e.g. quality_gate's VidPulse
+        # wait running long) never causes overlap - worst case a later
+        # stage simply finds nothing ready yet and no-ops that tick.
+        cron(trigger_idea_gen, hour={0, 6, 12, 18}, minute=0),
+        cron(trigger_script_gen, hour={0, 6, 12, 18}, minute=30),
+        cron(trigger_originality_gate, hour={1, 7, 13, 19}, minute=0),
+        cron(trigger_asset_gen, hour={1, 7, 13, 19}, minute=30),
+        cron(trigger_assembler, hour={2, 8, 14, 20}, minute=0),
+        cron(trigger_thumbnail_gen, hour={2, 8, 14, 20}, minute=30),
         # VidPulse's real analysis can take up to ~90 minutes - starts
         # right after assembler/thumbnail_gen so it's had time to finish
         # before metadata_gen's slot (which now requires vidpulse_score set).
-        cron(trigger_quality_gate, hour={8}, minute={45}),
-        cron(trigger_metadata_gen, hour={10}, minute={30}),
-        # Uploader only picks up APPROVED videos - the human review gate
-        # is manual/unpaced, so this just checks once daily in the
-        # evening (giving the day's review a chance to happen first) and
-        # no-ops if nothing has been approved yet.
-        cron(trigger_uploader, hour={20}, minute={0}),
+        cron(trigger_quality_gate, hour={2, 8, 14, 20}, minute=45),
+        cron(trigger_metadata_gen, hour={4, 10, 16, 22}, minute=30),
+        # Uploading is manual-only now (dashboard /videos page button) -
+        # per explicit user direction, production keeps running on its own
+        # cadence but nothing goes to YouTube without a human clicking
+        # "Upload" for that specific video. No uploader cron here anymore.
         # analytics_collector/performance_analyzer are windowed on
         # Video.uploaded_at (+48h/+7d), not a fixed daily slot they must
         # hit precisely - one daily check each is enough to never miss a

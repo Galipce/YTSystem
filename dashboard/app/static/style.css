@@ -12,6 +12,7 @@
   --series-1-wash: #cde2fb; /* sequential step 100 */
   --status-good: #0ca30c;
   --status-good-text: #006300;
+  --status-good-wash: #e3f6e0;
   --status-warn: #b7791e;
   --status-warn-wash: #fdf1dc;
   --status-bad: #d13b30;
@@ -33,6 +34,7 @@
     --series-1-wash: #184f95;
     --status-good: #0ca30c;
     --status-good-text: #0ca30c;
+    --status-good-wash: #123018;
     --status-warn: #e0a539;
     --status-warn-wash: #3d2d0c;
     --status-bad: #ec5c50;
@@ -53,6 +55,7 @@
   --series-1-wash: #184f95;
   --status-good: #0ca30c;
   --status-good-text: #0ca30c;
+  --status-good-wash: #123018;
   --status-warn: #e0a539;
   --status-warn-wash: #3d2d0c;
   --status-bad: #ec5c50;
@@ -212,6 +215,8 @@ a.link:hover { text-decoration: underline; }
 }
 .pill.good { background: var(--series-1-wash); color: var(--status-good-text); }
 .pill.muted { background: var(--gridline); color: var(--text-muted); }
+.pill.warn { background: var(--status-warn-wash); color: var(--status-warn); }
+.pill.bad { background: var(--status-bad-wash); color: var(--status-bad); }
 
 /* ---------- VidPulse pages: score gauge + sub-score bars ---------- */
 .vp-hero {
