@@ -22,7 +22,7 @@ from functools import lru_cache
 
 from sqlalchemy import select
 
-from shared.db import get_session
+from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
 
 logger = logging.getLogger(__name__)
@@ -64,15 +64,12 @@ def _cosine_similarity(a, b) -> float:
 
 async def run_originality_gate() -> dict | None:
     async with get_session() as session:
-        result = await session.execute(
-            select(Video)
-            .where(Video.state == VideoState.SCRIPTED, Video.originality_score.is_(None))
-            .order_by(Video.created_at.asc())
-            .limit(1)
+        video_id = await claim_oldest_video(
+            session, Video.state == VideoState.SCRIPTED, Video.originality_score.is_(None)
         )
-        video = result.scalar_one_or_none()
-        if video is None:
+        if video_id is None:
             return None
+        video = await session.get(Video, video_id)
 
         history_result = await session.execute(
             select(Video.id, Video.script, Video.title)

@@ -14,9 +14,7 @@ import logging
 import uuid
 from pathlib import Path
 
-from sqlalchemy import select
-
-from shared.db import get_session
+from shared.db import claim_oldest_video, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 
@@ -135,20 +133,16 @@ async def _scene_start_times(video_dir: Path, scenes: list[dict]) -> list[float]
 
 async def run_metadata_gen() -> str | None:
     async with get_session() as session:
-        result = await session.execute(
-            select(Video)
-            .where(
-                Video.state == VideoState.ASSEMBLED,
-                Video.thumbnail_path.is_not(None),
-                Video.vidpulse_score.is_not(None),  # quality_gate: no metadata/review/upload without a passing VidPulse score
-                Video.metadata_description.is_(None),
-            )
-            .order_by(Video.created_at.asc())
-            .limit(1)
+        video_id = await claim_oldest_video(
+            session,
+            Video.state == VideoState.ASSEMBLED,
+            Video.thumbnail_path.is_not(None),
+            Video.vidpulse_score.is_not(None),  # quality_gate: no metadata/review/upload without a passing VidPulse score
+            Video.metadata_description.is_(None),
         )
-        video = result.scalar_one_or_none()
-        if video is None:
+        if video_id is None:
             return None
+        video = await session.get(Video, video_id)
 
         manifest = video.assets_manifest
         scenes = manifest["scenes"]

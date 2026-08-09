@@ -19,9 +19,8 @@ import uuid
 from pathlib import Path
 
 import httpx
-from sqlalchemy import select
 
-from shared.db import get_session
+from shared.db import claim_oldest_video, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
@@ -211,16 +210,10 @@ async def _pick_stock_asset(
 
 async def run_asset_gen() -> str | None:
     async with get_session() as session:
-        result = await session.execute(
-            select(Video)
-            .where(Video.state == VideoState.ORIGINALITY_PASSED)
-            .order_by(Video.created_at.asc())
-            .limit(1)
-        )
-        video = result.scalar_one_or_none()
-        if video is None:
+        video_id = await claim_oldest_video(session, Video.state == VideoState.ORIGINALITY_PASSED)
+        if video_id is None:
             return None
-        video_id = video.id
+        video = await session.get(Video, video_id)
         script = video.script
         shorts_segment = video.shorts_segment
 

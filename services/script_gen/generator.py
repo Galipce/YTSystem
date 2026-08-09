@@ -5,9 +5,7 @@ prompts/script_gen/v1.md. Processes the oldest pending brief first.
 import uuid
 from pathlib import Path
 
-from sqlalchemy import select
-
-from shared.db import get_session
+from shared.db import claim_oldest_video, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 
@@ -42,12 +40,10 @@ def _system_prompt() -> str:
 
 async def run_script_gen() -> str | None:
     async with get_session() as session:
-        result = await session.execute(
-            select(Video).where(Video.state == VideoState.IDEA).order_by(Video.created_at.asc()).limit(1)
-        )
-        video = result.scalar_one_or_none()
-        if video is None:
+        video_id = await claim_oldest_video(session, Video.state == VideoState.IDEA)
+        if video_id is None:
             return None
+        video = await session.get(Video, video_id)
 
         user_prompt = (
             f"## Brief\n\n"

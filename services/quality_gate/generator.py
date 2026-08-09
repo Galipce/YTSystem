@@ -16,10 +16,8 @@ import logging
 import uuid
 from pathlib import Path
 
-from sqlalchemy import select
-
 from shared.config import settings
-from shared.db import get_session
+from shared.db import claim_oldest_video, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.vidpulse_client import VidPulseClient
@@ -90,15 +88,12 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
 
 async def run_quality_gate() -> dict | None:
     async with get_session() as session:
-        result = await session.execute(
-            select(Video)
-            .where(Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None))
-            .order_by(Video.created_at.asc())
-            .limit(1)
+        video_id = await claim_oldest_video(
+            session, Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None)
         )
-        video = result.scalar_one_or_none()
-        if video is None:
+        if video_id is None:
             return None
+        video = await session.get(Video, video_id)
 
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         ai_visual_ratio = video.ai_visual_ratio

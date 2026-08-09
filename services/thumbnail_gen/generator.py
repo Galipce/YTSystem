@@ -10,9 +10,8 @@ from pathlib import Path
 
 import httpx
 from PIL import Image, ImageDraw, ImageFont
-from sqlalchemy import select
 
-from shared.db import get_session
+from shared.db import claim_oldest_video, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
@@ -79,15 +78,12 @@ def burn_text(image_bytes: bytes, text: str) -> bytes:
 
 async def run_thumbnail_gen() -> str | None:
     async with get_session() as session:
-        result = await session.execute(
-            select(Video)
-            .where(Video.state == VideoState.ASSEMBLED, Video.thumbnail_path.is_(None))
-            .order_by(Video.created_at.asc())
-            .limit(1)
+        video_id = await claim_oldest_video(
+            session, Video.state == VideoState.ASSEMBLED, Video.thumbnail_path.is_(None)
         )
-        video = result.scalar_one_or_none()
-        if video is None:
+        if video_id is None:
             return None
+        video = await session.get(Video, video_id)
 
         llm = LLMClient()
         concept = await llm.generate_json(
