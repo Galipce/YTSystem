@@ -146,12 +146,17 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
 
 
 async def _pick_stock_asset(
-    pixabay: PixabayClient, llm: LLMClient, query: str, narration: str
+    pixabay: PixabayClient, llm: LLMClient, query: str, narration: str, require_relevance: bool = True
 ) -> tuple[str, bytes, dict] | None:
     """Tries Pixabay video candidates, then image candidates, running the
     relevance check on each; returns (source, asset_bytes, hit) for the
     first passing candidate, or None if nothing passes (caller falls back
-    to Kie.ai AI generation)."""
+    to Kie.ai AI generation).
+
+    require_relevance=False skips the check and accepts the first
+    downloadable candidate outright - only used as a last resort when
+    Kie.ai's AI fallback has itself failed (see run_asset_gen) and there's
+    nothing better left to try."""
     if not query.strip():
         return None
 
@@ -165,18 +170,21 @@ async def _pick_stock_asset(
         video_variant = hit.get("videos", {}).get("medium") or {}
         video_url = video_variant.get("url")
         thumbnail_url = video_variant.get("thumbnail")
-        if not video_url or not thumbnail_url:
+        if not video_url:
             continue
-        thumbnail_bytes = await _safe_download(thumbnail_url)
-        if thumbnail_bytes is None:
-            continue
-        passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration)
-        if passes:
-            video_bytes = await _safe_download(video_url)
-            if video_bytes is not None:
-                return "pixabay_video", video_bytes, hit
-            continue
-        logger.info("asset_gen: pixabay video candidate %s rejected: %s", hit.get("id"), reason)
+        if require_relevance:
+            if not thumbnail_url:
+                continue
+            thumbnail_bytes = await _safe_download(thumbnail_url)
+            if thumbnail_bytes is None:
+                continue
+            passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration)
+            if not passes:
+                logger.info("asset_gen: pixabay video candidate %s rejected: %s", hit.get("id"), reason)
+                continue
+        video_bytes = await _safe_download(video_url)
+        if video_bytes is not None:
+            return "pixabay_video", video_bytes, hit
 
     try:
         image_hits = await pixabay.search_images(query, per_page=STOCK_CANDIDATES_PER_QUERY)
@@ -191,10 +199,12 @@ async def _pick_stock_asset(
         image_bytes = await _safe_download(image_url)
         if image_bytes is None:
             continue
-        passes, reason = await _safe_check_relevance(llm, image_bytes, narration)
-        if passes:
-            return "pixabay_image", image_bytes, hit
-        logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)
+        if require_relevance:
+            passes, reason = await _safe_check_relevance(llm, image_bytes, narration)
+            if not passes:
+                logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)
+                continue
+        return "pixabay_image", image_bytes, hit
 
     return None
 
@@ -255,11 +265,40 @@ async def run_asset_gen() -> str | None:
             (video_dir / visual_name).write_bytes(visual_bytes)
             scene_source = {"source": source, "pixabay_id": hit.get("id"), "page_url": hit.get("pageURL")}
         else:
-            image_urls = await kie.generate_image(scene["image_prompt"], aspect_ratio="16:9", resolution="1K")
-            visual_bytes = await _download(image_urls[0])
-            visual_name = f"scene_{i}.png"
-            (video_dir / visual_name).write_bytes(visual_bytes)
-            scene_source = {"source": "ai_generated"}
+            try:
+                image_urls = await kie.generate_image(scene["image_prompt"], aspect_ratio="16:9", resolution="1K")
+                visual_bytes = await _download(image_urls[0])
+                visual_name = f"scene_{i}.png"
+                (video_dir / visual_name).write_bytes(visual_bytes)
+                scene_source = {"source": "ai_generated"}
+            except Exception as exc:
+                # A single flagged prompt (found for real: Kie.ai's
+                # underlying model rejecting one scene under Google's
+                # content-safety policy) must not take down 20+ scenes of
+                # already-completed work - this exact failure left a video
+                # stuck in ORIGINALITY_PASSED indefinitely, retried from
+                # scratch (and re-failing the same way) every cron cycle.
+                # Last resort: accept the best available stock candidate
+                # even though it hasn't passed the relevance check, rather
+                # than dropping the scene (and its narration) or failing
+                # the whole job.
+                logger.warning(
+                    "asset_gen: AI generation failed for scene %d, falling back to unverified stock: %s", i, exc
+                )
+                last_resort = await _pick_stock_asset(
+                    pixabay, llm, scene["stock_search_query"], scene["narration"], require_relevance=False
+                )
+                if last_resort is None:
+                    raise
+                source, visual_bytes, hit = last_resort
+                visual_name = f"scene_{i}.mp4" if source == "pixabay_video" else f"scene_{i}.jpg"
+                (video_dir / visual_name).write_bytes(visual_bytes)
+                scene_source = {
+                    "source": source,
+                    "pixabay_id": hit.get("id"),
+                    "page_url": hit.get("pageURL"),
+                    "relevance_verified": False,
+                }
 
         audio_bytes = await tts.synthesize(scene["narration"], voice_id=VOICE_ID)
         audio_name = f"scene_{i}.mp3"
