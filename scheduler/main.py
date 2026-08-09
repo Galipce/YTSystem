@@ -6,14 +6,20 @@ so scheduling stays centralized while each service's container does its
 own thing in isolation.
 """
 
-from datetime import datetime, timezone
+import logging
+from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as redis
 from arq import cron
 from arq.connections import RedisSettings
+from sqlalchemy import select
 
 from shared.config import settings
+from shared.db import get_session
+from shared.models import Video, VideoState
 from shared.queue import enqueue
+
+logger = logging.getLogger(__name__)
 
 HEARTBEAT_KEY = "scheduler:heartbeat"
 
@@ -82,6 +88,91 @@ async def trigger_uploader(ctx) -> None:
     await enqueue("upload_video", queue_name="uploader")
 
 
+# (video_state, extra_where, queue_name, function_name, stale_after_minutes)
+# Mirrors each service's own "pick oldest eligible video" query (see the
+# generator.py cited per row) - kept here only as a staleness check, never
+# as the source of truth for eligibility.
+STALE_CHECKS = [
+    (VideoState.IDEA, None, "script_gen", "generate_script", 20),  # services/script_gen/generator.py
+    (
+        VideoState.SCRIPTED,
+        lambda: Video.originality_score.is_(None),
+        "originality_gate",
+        "check_originality",
+        20,
+    ),  # services/originality_gate/checker.py
+    (VideoState.ORIGINALITY_PASSED, None, "asset_gen", "generate_assets", 100),  # services/asset_gen/generator.py
+    (VideoState.ASSETS_READY, None, "assembler", "assemble_video", 100),  # services/assembler/renderer.py
+    (
+        VideoState.ASSEMBLED,
+        lambda: Video.thumbnail_path.is_(None),
+        "thumbnail_gen",
+        "generate_thumbnail",
+        20,
+    ),  # services/thumbnail_gen/generator.py
+    (
+        VideoState.ASSEMBLED,
+        lambda: Video.vidpulse_score.is_(None),
+        "quality_gate",
+        "check_quality",
+        100,
+    ),  # services/quality_gate/generator.py - VidPulse analysis can run up to ~90min
+    (
+        VideoState.ASSEMBLED,
+        lambda: (Video.thumbnail_path.is_not(None))
+        & (Video.vidpulse_score.is_not(None))
+        & (Video.metadata_description.is_(None)),
+        "metadata_gen",
+        "generate_metadata",
+        20,
+    ),  # services/metadata_gen/generator.py
+]
+
+
+async def self_heal_pipeline(ctx) -> None:
+    """Cron scheduling here is best-effort: found in production (this VPS
+    is shared with other projects) that individual arq cron ticks
+    sometimes just silently don't fire - no error, no crash, the exact
+    scheduled second passes with nothing enqueued. trigger_idea_gen has so
+    far always fired reliably; every downstream trigger has been observed
+    to miss roughly half its slots, which without this would leave a
+    video stuck in one state for up to 6 hours or indefinitely (a missed
+    tick is never retried on its own).
+
+    Every downstream stage just "picks the oldest eligible video, no-ops
+    if none" (idea_gen is the one exception - it always creates a new
+    video, so it stays on its own fixed 4x/day cron only, deliberately
+    excluded from this table to keep the production cadence unchanged).
+    That makes it safe to sweep frequently: re-enqueue a stage's trigger
+    only if the oldest matching video has sat there far longer than that
+    stage normally takes - long enough that a normal in-flight run would
+    already be done, so this rarely fires during healthy operation and
+    mainly catches a missed cron tick or a crashed job.
+    """
+    now = datetime.now(timezone.utc)
+    async with get_session() as session:
+        for state, extra_where, queue_name, function_name, stale_minutes in STALE_CHECKS:
+            conditions = [Video.state == state]
+            if extra_where is not None:
+                conditions.append(extra_where())
+            result = await session.execute(
+                select(Video.id, Video.updated_at).where(*conditions).order_by(Video.created_at.asc()).limit(1)
+            )
+            row = result.first()
+            if row is None:
+                continue
+            video_id, updated_at = row
+            if updated_at < now - timedelta(minutes=stale_minutes):
+                logger.info(
+                    "self_heal: %s stuck in %s longer than %dmin, re-triggering %s",
+                    video_id,
+                    state.value,
+                    stale_minutes,
+                    function_name,
+                )
+                await enqueue(function_name, queue_name=queue_name)
+
+
 async def trigger_analytics_collector(ctx) -> None:
     await enqueue("collect_analytics", queue_name="analytics_collector")
 
@@ -128,5 +219,8 @@ class WorkerSettings:
         # window by more than a day.
         cron(trigger_analytics_collector, hour={21}, minute={0}),
         cron(trigger_performance_analyzer, hour={21}, minute={30}),
+        # Catch-up sweep for missed/crashed cron ticks - see self_heal_pipeline's
+        # own docstring. Every 10 minutes, all hours.
+        cron(self_heal_pipeline, minute=set(range(0, 60, 10))),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
