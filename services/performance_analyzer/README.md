@@ -1,7 +1,7 @@
 # performance_analyzer
 
-Reads each `UPLOADED`/`PUBLISHED` video's real `"7d"` `VideoAnalytics` row
-(from `analytics_collector`) and asks Claude
+Reads each `UPLOADED`/`PUBLISHED` video's real `"7d"` `kind="long"`
+`VideoAnalytics` row (from `analytics_collector`) and asks Claude
 (`prompts/performance_analyzer/v1.md`) to classify why it under/
 overperformed: `hook`, `thumbnail`, `topic`, `retention_pacing`,
 `no_significant_issue`, or `insufficient_data` — never forced into a
@@ -11,6 +11,11 @@ false-confident diagnosis on thin data.
   (views, CTR, average view percentage, retention curve, traffic
   sources) plus the video's sub-niche/concept/script opening — never
   invents a number not present in the real analytics row.
+- If the same idea also has a companion Shorts upload, its `kind="shorts"`
+  `"7d"` row (when present) is passed in too, so a Shorts/long-form
+  performance gap on the same concept can inform the classification (e.g.
+  the hook clearly worked in Shorts but the long-form video didn't retain
+  → `retention_pacing`, not `topic`).
 - Writes one `PerformanceLesson` row (classification, confidence 0-1,
   Turkish `reasoning` + `suggested_action` for the dashboard) and moves
   the video to `ANALYZED` — the pipeline's terminal state.

@@ -48,6 +48,16 @@ def _retention_sample(retention_curve: list | None, step: int = 10) -> str:
     )
 
 
+def _shorts_comparison(shorts_analytics: VideoAnalytics | None) -> str:
+    if shorts_analytics is None:
+        return "(no companion Shorts upload, or its +7d data isn't in yet)"
+    return (
+        f"views={shorts_analytics.views}, "
+        f"average_view_percentage={shorts_analytics.average_view_percentage}, "
+        f"subscribers_gained={shorts_analytics.subscribers_gained}"
+    )
+
+
 async def _due_videos() -> list[Video]:
     async with get_session() as session:
         already_analyzed = await session.execute(select(PerformanceLesson.video_id))
@@ -68,11 +78,24 @@ async def run_performance_analyzer() -> int:
     for video in await _due_videos():
         async with get_session() as session:
             result = await session.execute(
-                select(VideoAnalytics).where(VideoAnalytics.video_id == video.id, VideoAnalytics.window == "7d")
+                select(VideoAnalytics).where(
+                    VideoAnalytics.video_id == video.id,
+                    VideoAnalytics.window == "7d",
+                    VideoAnalytics.kind == "long",
+                )
             )
             analytics = result.scalar_one_or_none()
-        if analytics is None:
-            continue  # +7d window not due/collected yet
+            if analytics is None:
+                continue  # +7d window not due/collected yet
+
+            shorts_result = await session.execute(
+                select(VideoAnalytics).where(
+                    VideoAnalytics.video_id == video.id,
+                    VideoAnalytics.window == "7d",
+                    VideoAnalytics.kind == "shorts",
+                )
+            )
+            shorts_analytics = shorts_result.scalar_one_or_none()
 
         prompt = template.format(
             sub_niche=video.sub_niche or "unset",
@@ -89,6 +112,7 @@ async def run_performance_analyzer() -> int:
             impressions_ctr=analytics.impressions_ctr,
             traffic_sources=analytics.traffic_sources,
             retention_curve_sample=_retention_sample(analytics.retention_curve),
+            shorts_comparison=_shorts_comparison(shorts_analytics),
         )
 
         verdict = await client.generate_json(prompt=prompt, schema=SCHEMA, max_tokens=1024)

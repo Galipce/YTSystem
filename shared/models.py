@@ -139,11 +139,14 @@ class VideoAnalytics(Base):
     performance_analyzer reads the "7d" row to classify underperformance."""
 
     __tablename__ = "video_analytics"
-    __table_args__ = (UniqueConstraint("video_id", "window", name="uq_video_analytics_video_window"),)
+    __table_args__ = (
+        UniqueConstraint("video_id", "window", "kind", name="uq_video_analytics_video_window_kind"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     video_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("videos.id"), nullable=False)
     window: Mapped[str] = mapped_column(String(8), nullable=False)  # "48h" | "7d"
+    kind: Mapped[str] = mapped_column(String(8), nullable=False, default="long")  # "long" | "shorts"
     views: Mapped[int | None] = mapped_column(Integer, nullable=True)
     likes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     comments: Mapped[int | None] = mapped_column(Integer, nullable=True)
