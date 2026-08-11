@@ -19,9 +19,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from sqlalchemy import select
-
-from shared.db import get_session
+from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
 from shared.youtube_client import YouTubeClient
 
@@ -80,11 +78,19 @@ def _build_metadata(video: Video) -> dict:
 def _build_shorts_metadata(video: Video) -> dict:
     """Shorts get their own YouTube video (a distinct upload from the
     long-form one) - title reused as-is (already <=100 chars per
-    metadata_gen's rule), description is the verbatim shorts_segment
+    metadata_gen's rule). Description is the standalone shorts_segment
+    script_gen wrote (own hook/payoff, not a verbatim cut of the
+    long-form script - see prompts/script_gen/v1.md), plus a real link
+    to the matching long-form video when it's already uploaded (the two
+    uploads can happen in either order) so the Shorts feed's free reach
+    has an actual path back to watch-hour-eligible long-form viewing,
     plus #Shorts (YouTube's own signal, on top of the 9:16/<=3min
     detection it already does from the file itself)."""
     title = video.metadata_titles[0]["text"] if video.metadata_titles else video.title
-    description = f"{video.shorts_segment}\n\n#Shorts"
+    description = video.shorts_segment
+    if video.youtube_video_id:
+        description = f"{description}\n\nFull video: https://youtube.com/watch?v={video.youtube_video_id}"
+    description = f"{description}\n\n#Shorts"
     tags = (video.metadata_tags or [])[:10] + ["shorts"]
 
     return {
@@ -197,12 +203,8 @@ async def upload_shorts_by_id(video_id) -> str:
 
 async def run_uploader() -> str | None:
     async with get_session() as session:
-        result = await session.execute(
-            select(Video).where(Video.state == VideoState.APPROVED).order_by(Video.created_at.asc()).limit(1)
-        )
-        video = result.scalar_one_or_none()
-        if video is None:
+        video_id = await claim_oldest_video(session, Video.state == VideoState.APPROVED)
+        if video_id is None:
             return None
-        video_id = video.id
 
     return await upload_video_by_id(video_id)

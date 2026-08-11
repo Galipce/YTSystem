@@ -1,4 +1,10 @@
-from services.uploader.generator import CATEGORY_ID, PRIVACY_STATUS, _build_metadata, _format_chapters
+from services.uploader.generator import (
+    CATEGORY_ID,
+    PRIVACY_STATUS,
+    _build_metadata,
+    _build_shorts_metadata,
+    _format_chapters,
+)
 
 
 class _FakeVideo:
@@ -14,6 +20,9 @@ class _FakeVideo:
         {"label": "The tilted scale", "start_s": 162.8},
     ]
     contains_synthetic_media = True
+    shorts_segment = "Would you take a bet where a coin flip either costs you $20 or pays you $20? Most people won't."
+    title = "Loss Aversion: Why Losing $20 Hurts Twice as Much"
+    youtube_video_id = None
 
 
 def test_format_chapters_uses_youtubes_auto_chapter_convention():
@@ -41,3 +50,21 @@ def test_build_metadata_uses_first_title_variant_and_privacy_defaults():
     assert metadata["status"]["privacyStatus"] == PRIVACY_STATUS == "unlisted"
     assert metadata["status"]["selfDeclaredMadeForKids"] is False
     assert metadata["status"]["containsSyntheticMedia"] is True
+
+
+def test_build_shorts_metadata_uses_own_segment_without_long_form_link_yet():
+    metadata = _build_shorts_metadata(_FakeVideo())
+
+    assert metadata["snippet"]["description"].startswith(_FakeVideo.shorts_segment)
+    assert "Full video:" not in metadata["snippet"]["description"]
+    assert metadata["snippet"]["description"].endswith("#Shorts")
+    assert "shorts" in metadata["snippet"]["tags"]
+
+
+def test_build_shorts_metadata_links_to_long_form_once_uploaded():
+    video = _FakeVideo()
+    video.youtube_video_id = "BtYJfWOGzSY"
+
+    metadata = _build_shorts_metadata(video)
+
+    assert "https://youtube.com/watch?v=BtYJfWOGzSY" in metadata["snippet"]["description"]
