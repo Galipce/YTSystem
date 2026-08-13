@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # same as before. Format: "http://user:pass@host:port" (or
     # "socks5://..." if the `httpx[socks]` extra is installed).
     youtube_proxy_url: str = ""
+    # Every long-form + Shorts upload gets auto-added here (uploader.py) -
+    # Studio counts playlist traffic as its own source, and it's the only
+    # thing chaining the channel's videos together right now; search/
+    # suggested both need existing watch history a new channel doesn't have.
+    youtube_playlist_id_all_episodes: str = ""
 
     # M2 production pipeline (config/models.yaml records which task uses which)
     anthropic_api_key: str = ""

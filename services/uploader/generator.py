@@ -19,6 +19,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from shared.config import settings
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
 from shared.youtube_client import YouTubeClient
@@ -109,6 +110,16 @@ def _build_shorts_metadata(video: Video) -> dict:
     }
 
 
+async def _add_to_playlist(client: YouTubeClient, youtube_video_id: str) -> None:
+    playlist_id = settings.youtube_playlist_id_all_episodes
+    if not playlist_id:
+        return
+    try:
+        await client.add_video_to_playlist(youtube_video_id, playlist_id)
+    except Exception as exc:
+        logger.warning("uploader: add_video_to_playlist failed for %s (non-fatal): %s", youtube_video_id, exc)
+
+
 async def upload_video_by_id(video_id) -> str:
     """Uploads a specific video's long-form cut regardless of its current
     state (the dashboard button and run_uploader both filter to APPROVED
@@ -168,6 +179,8 @@ async def upload_video_by_id(video_id) -> str:
                 exc,
             )
 
+    await _add_to_playlist(client, youtube_video_id)
+
     return youtube_video_id
 
 
@@ -197,6 +210,8 @@ async def upload_shorts_by_id(video_id) -> str:
             )
         )
         await session.commit()
+
+    await _add_to_playlist(client, shorts_youtube_video_id)
 
     return shorts_youtube_video_id
 

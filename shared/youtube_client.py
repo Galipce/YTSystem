@@ -29,6 +29,7 @@ COST_SEARCH_LIST = 100
 COST_CHANNELS_LIST = 1
 COST_VIDEOS_INSERT = 1600  # the single biggest line item against the 10,000/day budget
 COST_VIDEOS_UPDATE = 50
+COST_PLAYLIST_INSERT = 50
 
 
 class YouTubeClient:
@@ -307,6 +308,23 @@ class YouTubeClient:
                 params={"part": "snippet"},
                 headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                 json={"id": video_id, "snippet": snippet},
+            )
+        resp.raise_for_status()
+
+    async def add_video_to_playlist(self, video_id: str, playlist_id: str) -> None:
+        """playlistItems.insert - chains videos together (autoplay into the
+        next one) and counts as its own traffic source in Studio, unlike
+        search/suggested which both need existing watch history a new
+        channel doesn't have yet."""
+        await self._quota.consume(COST_PLAYLIST_INSERT)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            resp = await client.post(
+                f"{API_BASE}/playlistItems",
+                params={"part": "snippet"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={"snippet": {"playlistId": playlist_id,
+                                   "resourceId": {"kind": "youtube#video", "videoId": video_id}}},
             )
         resp.raise_for_status()
 
