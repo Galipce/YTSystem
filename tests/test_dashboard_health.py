@@ -87,6 +87,18 @@ def test_approve_missing_video_redirects_without_error():
     assert response.headers["location"] == "/review"
 
 
+def test_about_page_renders():
+    response = client.get("/about")
+    assert response.status_code == 200
+    assert "yt-analytics-monetary.readonly" in response.text
+
+
+def test_privacy_page_renders():
+    response = client.get("/privacy")
+    assert response.status_code == 200
+    assert "Privacy Policy" in response.text
+
+
 def test_vidpulse_form_page_renders():
     response = client.get("/vidpulse")
     assert response.status_code == 200

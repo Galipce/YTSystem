@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About — Mind Patterns / YTSystem</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>About this application</h1>
+    <p class="subtitle">Mind Patterns YouTube automation pipeline</p>
+    <p>
+      <a href="/" style="color:var(--series-1)">&larr; Dashboard</a>
+      &nbsp;&middot;&nbsp;
+      <a href="/privacy" style="color:var(--series-1)">Privacy Policy &rarr;</a>
+    </p>
+  </header>
+
+  <main class="grid wide">
+    <section class="card" style="grid-column: 1 / -1; max-width: 780px;">
+      <h2>What this is</h2>
+      <p>
+        This application ("YTSystem") is a single-operator production and
+        management tool for the <strong>Mind Patterns</strong> YouTube
+        channel (<a href="https://youtube.com/@mindpatternspsych" style="color:var(--series-1)">@mindpatternspsych</a>),
+        a psychology/human-behavior explainer channel. It is not a
+        public-facing product — it is used exclusively by the channel's
+        owner to script, assemble, review, upload, and analyze the
+        channel's own videos.
+      </p>
+
+      <h2>How it uses YouTube API Services</h2>
+      <p>This app requests the following OAuth scopes, each tied to one concrete feature:</p>
+      <ul>
+        <li>
+          <code>youtube</code> — channel branding management: uploading
+          the channel banner/profile image and watermark, updating the
+          channel description and tags.
+        </li>
+        <li>
+          <code>youtube.upload</code> — uploading the channel's own
+          produced videos (long-form and Shorts) after a human reviews
+          and approves them.
+        </li>
+        <li>
+          <code>youtube.force-ssl</code> — full read/write video
+          management: setting custom thumbnails, multi-language titles
+          and descriptions, and correcting metadata on already-uploaded
+          videos.
+        </li>
+        <li>
+          <code>yt-analytics.readonly</code> — reading the channel's own
+          post-publish performance metrics (views, retention, traffic
+          sources) to inform future content decisions.
+        </li>
+        <li>
+          <code>yt-analytics-monetary.readonly</code> — reading the
+          channel's own revenue/monetization metrics for internal
+          business reporting once the channel is monetized.
+        </li>
+      </ul>
+      <p>
+        All data accessed belongs to the channel owner's own YouTube
+        channel. This application does not access, request, or process
+        data belonging to any other YouTube user, channel, or viewer.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Developer contact:
+        <a href="mailto:galipbadem@gmail.com" style="color:var(--series-1)">galipbadem@gmail.com</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>
