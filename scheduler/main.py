@@ -129,28 +129,37 @@ STALE_CHECKS = [
 ]
 
 
+IDEA_GEN_STALE_MINUTES = 6 * 60 + 30  # 6h cadence + slack for one slow/missed tick
+
+
 async def self_heal_pipeline(ctx) -> None:
     """Cron scheduling here is best-effort: found in production (this VPS
     is shared with other projects) that individual arq cron ticks
     sometimes just silently don't fire - no error, no crash, the exact
-    scheduled second passes with nothing enqueued. trigger_idea_gen has so
-    far always fired reliably; every downstream trigger has been observed
-    to miss roughly half its slots, which without this would leave a
-    video stuck in one state for up to 6 hours or indefinitely (a missed
-    tick is never retried on its own).
+    scheduled second passes with nothing enqueued. Every downstream
+    trigger has been observed to miss roughly half its slots, which
+    without this would leave a video stuck in one state for up to 6
+    hours or indefinitely (a missed tick is never retried on its own).
 
-    Every downstream stage just "picks the oldest eligible video, no-ops
-    if none" (idea_gen is the one exception - it always creates a new
-    video, so it stays on its own fixed 4x/day cron only, deliberately
-    excluded from this table to keep the production cadence unchanged).
-    That makes it safe to sweep frequently: re-enqueue a stage's trigger
-    only if the oldest matching video has sat there far longer than that
-    stage normally takes - long enough that a normal in-flight run would
-    already be done, so this rarely fires during healthy operation and
-    mainly catches a missed cron tick or a crashed job.
+    trigger_idea_gen was assumed immune to this ("has so far always
+    fired reliably") and deliberately excluded below - proven wrong in
+    production (2026-08-14 18:00 -> 2026-08-16: zero new videos, while
+    this very cron's own heartbeat/self_heal ticks kept firing the whole
+    time on schedule). It doesn't "pick an eligible video" like every
+    other stage, so it needs its own check: re-trigger it if the most
+    recently created video is older than one cadence + slack.
     """
     now = datetime.now(timezone.utc)
     async with get_session() as session:
+        latest_created_at = await session.scalar(select(Video.created_at).order_by(Video.created_at.desc()).limit(1))
+        if latest_created_at is None or latest_created_at < now - timedelta(minutes=IDEA_GEN_STALE_MINUTES):
+            logger.info(
+                "self_heal: no new video created in over %dmin (latest=%s), re-triggering idea_gen",
+                IDEA_GEN_STALE_MINUTES,
+                latest_created_at,
+            )
+            await enqueue("generate_idea", queue_name="idea_gen")
+
         for state, extra_where, queue_name, function_name, stale_minutes in STALE_CHECKS:
             conditions = [Video.state == state]
             if extra_where is not None:
