@@ -11,7 +11,7 @@ def test_scene_schema_shape():
     assert set(SCENE_SCHEMA["required"]) == {"scenes", "shorts_image_prompt"}
     assert SCENE_SCHEMA["additionalProperties"] is False
     scene_item = SCENE_SCHEMA["properties"]["scenes"]["items"]
-    assert set(scene_item["required"]) == {"narration", "image_prompt"}
+    assert set(scene_item["required"]) == {"narration", "image_prompt", "stock_search_query"}
 
 
 def test_voice_id_is_set():

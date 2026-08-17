@@ -216,6 +216,7 @@ async def run_asset_gen() -> str | None:
         video = await session.get(Video, video_id)
         script = video.script
         shorts_segment = video.shorts_segment
+        cta_line = video.cta_line
 
     # Everything below runs with no DB session/transaction open. A prior
     # version held one open for this entire function - across the LLM
@@ -301,6 +302,27 @@ async def run_asset_gen() -> str | None:
             {"narration": scene["narration"], "visual": visual_name, "audio": audio_name, **scene_source}
         )
 
+    # cta_line's own scene, appended last: reuses the FINAL real scene's
+    # own visual (same file/source) rather than sourcing a new one, so the
+    # closing narration plays over a natural extension of what's already
+    # on screen - no cut, no black screen, no separate outro card (see
+    # services/assembler for how the video-side keeps this seamless).
+    if cta_line and scene_manifest:
+        last_scene = scene_manifest[-1]
+        cta_audio_bytes = await tts.synthesize(cta_line, voice_id=VOICE_ID)
+        cta_audio_name = "cta.mp3"
+        (video_dir / cta_audio_name).write_bytes(cta_audio_bytes)
+        cta_scene = {
+            "narration": cta_line,
+            "visual": last_scene["visual"],
+            "audio": cta_audio_name,
+            "source": last_scene["source"],
+        }
+        for key in ("pixabay_id", "page_url", "relevance_verified"):
+            if key in last_scene:
+                cta_scene[key] = last_scene[key]
+        scene_manifest.append(cta_scene)
+
     # Shorts cut stays AI-generated only - stock rarely matches a
     # specific narrative beat well enough at a 9:16 crop to be worth
     # the extra relevance-check round trips for one asset.
@@ -319,6 +341,7 @@ async def run_asset_gen() -> str | None:
         fresh_video = await session.get(Video, video_id)
         fresh_video.assets_manifest = {
             "scenes": scene_manifest,
+            "has_cta_scene": bool(cta_line and scene_manifest),  # last scene in the list above is the cta_line one
             "shorts": {"image": "shorts.png", "audio": "shorts.mp3"},
         }
         fresh_video.state = VideoState.ASSETS_READY

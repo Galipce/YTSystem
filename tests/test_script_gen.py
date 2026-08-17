@@ -10,5 +10,5 @@ def test_system_prompt_includes_prompt_and_sources():
 
 
 def test_script_schema_requires_script_and_shorts_segment():
-    assert set(SCRIPT_SCHEMA["required"]) == {"script", "shorts_segment"}
+    assert set(SCRIPT_SCHEMA["required"]) == {"unique_angle", "script", "shorts_segment", "cta_line"}
     assert SCRIPT_SCHEMA["additionalProperties"] is False

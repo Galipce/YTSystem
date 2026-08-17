@@ -80,7 +80,9 @@ def test_cta_overlay_window_matches_clip_runtime():
 
 def test_escape_drawtext_escapes_reserved_chars():
     escaped = _escape_drawtext("Time: 5:00pm, it's 'now' (100%)")
-    assert escaped == "Time\\: 5\\:00pm, it\\'s \\'now\\' (100\\%)"
+    # apostrophes become a typographic quote (U+2019), not a backslash escape
+    # - see _escape_drawtext's docstring for why
+    assert escaped == "Time\\: 5\\:00pm, it’s ’now’ (100\\%)"
 
 
 def test_wrap_hook_text_breaks_long_title_into_lines():

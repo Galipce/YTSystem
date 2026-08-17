@@ -26,8 +26,12 @@ SCRIPT_SCHEMA = {
             "type": "string",
             "description": "Verbatim excerpt from script chosen as the self-contained Shorts cut",
         },
+        "cta_line": {
+            "type": "string",
+            "description": "One short spoken sentence (5-12 words) inviting the viewer to like/comment/subscribe, narrated as a distinct closing beat after script's own ending - see prompt Output section for why the wording must vary every time",
+        },
     },
-    "required": ["unique_angle", "script", "shorts_segment"],
+    "required": ["unique_angle", "script", "shorts_segment", "cta_line"],
     "additionalProperties": False,
 }
 
@@ -61,6 +65,7 @@ async def run_script_gen() -> str | None:
         video.unique_angle = result_json["unique_angle"]
         video.script = result_json["script"]
         video.shorts_segment = result_json["shorts_segment"]
+        video.cta_line = result_json["cta_line"]
         video.state = VideoState.SCRIPTED
         session.add(
             StateTransition(

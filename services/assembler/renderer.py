@@ -60,6 +60,7 @@ CTA_OVERLAY_END = 18.0
 # center so it reads as a corner CTA, not a full-screen takeover.
 CTA_WIDTH = 640  # -1 height in the scale filter preserves the source's own aspect ratio
 CTA_BOTTOM_MARGIN = 60
+CTA_CLIP_DURATION = CTA_OVERLAY_END - CTA_OVERLAY_START  # reused for the end-of-video window too
 
 # VidPulse's first real analysis measured this channel's audio at -22.91
 # LUFS integrated - notably quieter than a competitive YouTube loudness
@@ -240,22 +241,24 @@ async def _concat(clip_paths: list[Path], out_path: Path) -> None:
     await _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(filelist), "-c", "copy", str(out_path)])
 
 
-async def _overlay_cta(base_path: Path, out_path: Path) -> None:
+async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float) -> None:
     """Chroma-keys the shared CTA clip's green background and overlays
-    just the like/subscribe graphic on top of the base video from
-    CTA_OVERLAY_START to CTA_OVERLAY_END - `-itsoffset` delays the CTA
-    stream's own timestamps so its frame 0 lands exactly at
-    CTA_OVERLAY_START in the combined timeline (its ~8s runtime then ends
-    right at CTA_OVERLAY_END), rather than showing as a separate segment."""
+    just the like/subscribe graphic on top of the base video from `start`
+    to `end` - `-itsoffset` delays the CTA stream's own timestamps so its
+    frame 0 lands exactly at `start` in the combined timeline, rather than
+    showing as a separate segment. Called once for the fixed intro window
+    and, when the video has a cta_line closing beat, again for a window
+    near the end (see run_assembler) - never touches audio (`-c:a copy`),
+    so it composes cleanly with either call running first."""
     filter_complex = (
         f"[1:v]chromakey={CTA_CHROMA_COLOR}:0.18:0.05,scale={CTA_WIDTH}:-1[cta];"
-        f"[0:v][cta]overlay=(W-w)/2:H-h-{CTA_BOTTOM_MARGIN}:enable='between(t,{CTA_OVERLAY_START},{CTA_OVERLAY_END})'[v]"
+        f"[0:v][cta]overlay=(W-w)/2:H-h-{CTA_BOTTOM_MARGIN}:enable='between(t,{start},{end})'[v]"
     )
     await _run(
         [
             "ffmpeg", "-y",
             "-i", str(base_path),
-            "-itsoffset", str(CTA_OVERLAY_START), "-i", str(CTA_PATH),
+            "-itsoffset", str(start), "-i", str(CTA_PATH),
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "0:a",
             "-c:v", "libx264", "-c:a", "copy",
@@ -320,11 +323,24 @@ async def run_assembler() -> str | None:
     for i in range(0, len(clip_paths), sample_step):
         await _extract_frame(clip_paths[i], coherence_dir / f"frame_{i}.jpg")
 
+    has_cta_scene = manifest.get("has_cta_scene", False)
+
     final_path_raw = video_dir / "video_raw.mp4"
     if CTA_PATH.exists():
         concat_path = video_dir / "video_concat.mp4"
         await _concat(clip_paths, concat_path)
-        await _overlay_cta(concat_path, final_path_raw)
+        # Intro overlay always runs first, writing straight to final_path_raw
+        # unless a second (end-of-video) pass still needs to follow it.
+        intro_out = video_dir / "video_cta_intro.mp4" if has_cta_scene else final_path_raw
+        await _overlay_cta(concat_path, intro_out, CTA_OVERLAY_START, CTA_OVERLAY_END)
+        if has_cta_scene:
+            # cta_line's own scene is the LAST entry in scene_durations (see
+            # asset_gen) - anchor the popup to end exactly when the video
+            # does, running for its own ~8s or the scene's actual length if
+            # that line's narration is shorter.
+            cta_scene_duration = scene_durations[-1][1]
+            end_start = max(0.0, total_duration - min(CTA_CLIP_DURATION, cta_scene_duration))
+            await _overlay_cta(intro_out, final_path_raw, end_start, total_duration)
     else:
         await _concat(clip_paths, final_path_raw)
 
