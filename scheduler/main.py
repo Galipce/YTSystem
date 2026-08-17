@@ -142,20 +142,25 @@ IDEA_GEN_STALE_MINUTES = 6 * 60 + 30  # 6h cadence + slack for one slow/missed t
 # scored-but-blocked* case. Auto-retry is safe now that script_gen sees its
 # own recently-used angles (prompts/script_gen/v1.md) - that alone raised
 # the pass rate from 0/8 to 4/8 on the first retry. Capped at
-# MAX_SCRIPT_RETRIES so a genuinely hard concept_anchor still falls back to
-# a human instead of retrying forever; BLOCKED_SCRIPT_STALE_MINUTES gives a
-# human a window to intervene manually first if they're already looking.
+# MAX_SCRIPT_RETRIES: rewriting the same concept_anchor a 3rd time doesn't
+# reliably help (found for real: 4/4 videos that exhausted 2 retries kept
+# colliding with the same closest match every time - the concept itself
+# overlaps existing content, not just the wording/example). Once exhausted,
+# retire the video and queue a fresh idea_gen brief instead of leaving it to
+# rot or retrying forever (explicit user decision, 2026-08-18: "if it can't
+# pass, reject it and immediately start a new one"). BLOCKED_SCRIPT_STALE_
+# MINUTES gives a human a window to intervene manually first if they're
+# already looking.
 MAX_SCRIPT_RETRIES = 2
 BLOCKED_SCRIPT_STALE_MINUTES = 60
 
 
 async def _retry_blocked_script(session, now: datetime) -> None:
     result = await session.execute(
-        select(Video.id, Video.updated_at, Video.script_retry_count, Video.originality_score)
+        select(Video.id, Video.updated_at, Video.script_retry_count, Video.originality_score, Video.concept_anchor)
         .where(
             Video.state == VideoState.SCRIPTED,
             Video.originality_score.is_not(None),
-            Video.script_retry_count < MAX_SCRIPT_RETRIES,
         )
         .order_by(Video.created_at.asc())
         .limit(1)
@@ -163,15 +168,40 @@ async def _retry_blocked_script(session, now: datetime) -> None:
     row = result.first()
     if row is None:
         return
-    video_id, updated_at, retry_count, originality_score = row
+    video_id, updated_at, retry_count, originality_score, concept_anchor = row
     if updated_at >= now - timedelta(minutes=BLOCKED_SCRIPT_STALE_MINUTES):
+        return
+
+    video = await session.get(Video, video_id)
+
+    if retry_count >= MAX_SCRIPT_RETRIES:
+        logger.info(
+            "self_heal: %s exhausted %d retries, still blocked (score=%.1f) - retiring and queuing a replacement idea",
+            video_id, retry_count, originality_score,
+        )
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=VideoState.SCRIPTED,
+                to_state=VideoState.REJECTED,
+                reason=(
+                    f"self_heal: exhausted {retry_count} auto-retries, still blocked "
+                    f"(score={originality_score:.1f}) - concept_anchor {concept_anchor!r} likely "
+                    f"collides with existing content at the concept level, not just wording. "
+                    f"Retired; a replacement idea was queued."
+                ),
+            )
+        )
+        video.state = VideoState.REJECTED
+        await session.commit()
+        await enqueue("generate_idea", queue_name="idea_gen")
         return
 
     logger.info(
         "self_heal: %s blocked by originality_gate (score=%.1f), auto-rewriting (retry %d/%d)",
         video_id, originality_score, retry_count + 1, MAX_SCRIPT_RETRIES,
     )
-    video = await session.get(Video, video_id)
     session.add(
         StateTransition(
             id=uuid.uuid4(),
