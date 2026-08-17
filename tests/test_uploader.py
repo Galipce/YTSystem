@@ -21,6 +21,8 @@ class _FakeVideo:
     ]
     contains_synthetic_media = True
     shorts_segment = "Would you take a bet where a coin flip either costs you $20 or pays you $20? Most people won't."
+    shorts_title = None
+    shorts_description = None
     title = "Loss Aversion: Why Losing $20 Hurts Twice as Much"
     youtube_video_id = None
 
@@ -69,3 +71,20 @@ def test_build_shorts_metadata_links_to_long_form_once_uploaded():
     metadata = _build_shorts_metadata(video)
 
     assert "https://youtube.com/watch?v=BtYJfWOGzSY" in metadata["snippet"]["description"]
+
+
+def test_build_shorts_metadata_uses_shorts_title_and_description_when_present():
+    """metadata_gen writes its own Shorts-specific title/description -
+    must never just be the long-form title reused (found live: a Short
+    and its long-form video had the identical title, self-competing in
+    search) or the raw shorts_segment narration text dumped as prose."""
+    video = _FakeVideo()
+    video.shorts_title = "Why You Take the $20 Bet (Or Don't)"
+    video.shorts_description = "A quick look at why a fair coin flip still feels risky."
+
+    metadata = _build_shorts_metadata(video)
+
+    assert metadata["snippet"]["title"] == "Why You Take the $20 Bet (Or Don't)"
+    assert metadata["snippet"]["title"] != video.metadata_titles[0]["text"]
+    assert metadata["snippet"]["description"].startswith(video.shorts_description)
+    assert video.shorts_segment not in metadata["snippet"]["description"]

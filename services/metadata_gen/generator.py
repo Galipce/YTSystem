@@ -12,11 +12,14 @@ automated stage before the human review gate.
 import asyncio
 import logging
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+from sqlalchemy import select
 
 from shared.db import claim_oldest_video, get_session
 from shared.llm_client import LLMClient
-from shared.models import StateTransition, Video, VideoState
+from shared.models import StateTransition, TrendSnapshot, Video, VideoState
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +28,9 @@ PROMPT_PATH = ROOT / "prompts" / "metadata_gen" / "v1.md"
 LOCALIZATION_PROMPT_PATH = ROOT / "prompts" / "metadata_gen" / "localization_v1.md"
 SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
 MEDIA_ROOT = ROOT / "data" / "media"
+
+NICHE = "psychology_behavior_daily"  # matches services/idea_gen/generator.py's NICHE - one niche, one channel
+QUERY_CANDIDATES_LOOKBACK = timedelta(days=14)
 
 # 18 languages spanning YouTube's largest non-English markets / top RPM
 # geos (config/rpm-benchmarks.yaml's country spread) and CLAUDE.md
@@ -72,8 +78,16 @@ METADATA_SCHEMA = {
                 "additionalProperties": False,
             },
         },
+        "shorts_title": {
+            "type": "string",
+            "description": "Own title for the Shorts cut, NOT a copy of title_variants - see prompt's Shorts section",
+        },
+        "shorts_description": {
+            "type": "string",
+            "description": "Own 2-3 line written-for-viewers description for the Shorts cut - NOT the spoken shorts_segment narration text, see prompt's Shorts section",
+        },
     },
-    "required": ["title_variants", "description", "tags", "chapters"],
+    "required": ["title_variants", "description", "tags", "chapters", "shorts_title", "shorts_description"],
     "additionalProperties": False,
 }
 
@@ -82,6 +96,32 @@ def _system_prompt() -> str:
     prompt = PROMPT_PATH.read_text(encoding="utf-8")
     sources = SOURCES_PATH.read_text(encoding="utf-8")
     return f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
+
+
+async def _recent_query_candidates(limit: int = 15) -> str:
+    """Real phrasings people actually type into YouTube search
+    (trend_collector's youtube_autocomplete rows) - per youtube-strategist
+    audit (2026-08-17): the channel's own top-ranked video for its exact
+    title still gets 0 views, while competitors with 4-44 views rank for
+    plain-language queries their title matches verbatim. The gap is query
+    selection, not indexing - titles need one of these matched near-
+    verbatim, not a paraphrase, see prompts/metadata_gen/v1.md."""
+    since = datetime.now(timezone.utc) - QUERY_CANDIDATES_LOOKBACK
+    async with get_session() as session:
+        result = await session.execute(
+            select(TrendSnapshot.keyword)
+            .where(
+                TrendSnapshot.source == "youtube_autocomplete",
+                TrendSnapshot.category == NICHE,
+                TrendSnapshot.collected_at >= since,
+            )
+            .order_by(TrendSnapshot.collected_at.desc())
+            .limit(limit)
+        )
+        keywords = result.scalars().all()
+    if not keywords:
+        return "(no fresh query data - fall back to the concept name itself, but flag this in title rationale)"
+    return "\n".join(f"- {k}" for k in dict.fromkeys(keywords))  # de-dupe, keep order
 
 
 async def _generate_localizations(llm: LLMClient, title: str, description: str) -> dict | None:
@@ -149,10 +189,14 @@ async def run_metadata_gen() -> str | None:
         video_dir = MEDIA_ROOT / str(video.id)
 
         scene_summaries = "\n".join(f"{i}: {s['narration']}" for i, s in enumerate(scenes))
+        query_candidates = await _recent_query_candidates()
         prompt = (
             f"Title: {video.title}\nSub-niche: {video.sub_niche}\n"
             f"Concept anchor: {video.concept_anchor}\nBrief:\n{video.brief}\n\n"
-            f"## Scenes (index: narration)\n{scene_summaries}"
+            f"## Real search queries (YouTube autocomplete, this niche, last 14 days)\n{query_candidates}\n\n"
+            f"## Scenes (index: narration)\n{scene_summaries}\n\n"
+            f"## Shorts cut - spoken narration (write shorts_title/shorts_description ABOUT this, don't reuse it)\n"
+            f"{video.shorts_segment}"
         )
 
         llm = LLMClient()
@@ -182,6 +226,8 @@ async def run_metadata_gen() -> str | None:
         video.metadata_description = result_json["description"]
         video.metadata_tags = result_json["tags"]
         video.metadata_chapters = chapters
+        video.shorts_title = result_json["shorts_title"]
+        video.shorts_description = result_json["shorts_description"]
         video.localizations = localizations
         video.contains_synthetic_media = True
         # Straight to PENDING_REVIEW - nothing else automated happens

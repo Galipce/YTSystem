@@ -96,17 +96,18 @@ def _build_metadata(video: Video) -> dict:
 
 def _build_shorts_metadata(video: Video) -> dict:
     """Shorts get their own YouTube video (a distinct upload from the
-    long-form one) - title reused as-is (already <=100 chars per
-    metadata_gen's rule). Description is the standalone shorts_segment
-    script_gen wrote (own hook/payoff, not a verbatim cut of the
-    long-form script - see prompts/script_gen/v1.md), plus a real link
-    to the matching long-form video when it's already uploaded (the two
-    uploads can happen in either order) so the Shorts feed's free reach
-    has an actual path back to watch-hour-eligible long-form viewing,
-    plus #Shorts (YouTube's own signal, on top of the 9:16/<=3min
-    detection it already does from the file itself)."""
-    title = video.metadata_titles[0]["text"] if video.metadata_titles else video.title
-    description = video.shorts_segment
+    long-form one), with its own title/description from metadata_gen
+    (shorts_title/shorts_description) - NOT the long-form title reused
+    and NOT shorts_segment's raw spoken-narration text dumped as prose.
+    Found for real (youtube-strategist audit, 2026-08-17): Shorts get
+    ~440x the long-form videos' views but only ~0.3% of that traffic
+    ever reached the long-form video - a copied title competing with
+    itself in search, and a 1000+ char narration transcript burying the
+    "watch the full video" link below the fold, were both live causes.
+    Falls back to the old behavior for videos that reached ASSEMBLED
+    before shorts_title/shorts_description existed."""
+    title = video.shorts_title or (video.metadata_titles[0]["text"] if video.metadata_titles else video.title)
+    description = video.shorts_description or video.shorts_segment
     if video.youtube_video_id:
         description = f"{description}\n\nFull video: https://youtube.com/watch?v={video.youtube_video_id}"
     description = f"{description}\n\n#Shorts"

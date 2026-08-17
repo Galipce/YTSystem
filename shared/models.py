@@ -42,6 +42,8 @@ class Video(Base):
     script: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen output (narration text)
     unique_angle: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: the comparison/contrast/takeaway the script commits to, see docs/adr/0019
     shorts_segment: Mapped[str | None] = mapped_column(Text, nullable=True)  # verbatim excerpt of `script` for the Shorts cut
+    shorts_title: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen: Shorts-specific title, not the long-form title reused
+    shorts_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen: written-for-viewers Shorts description, not shorts_segment's spoken narration text
     cta_line: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: spoken like/comment/subscribe closing beat, narrated over the extended final scene (see services/assembler)
     originality_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # originality_gate: 0-100, higher = more distinct from recent scripts
     assets_manifest: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # asset_gen: scene narration/image/audio file map, see services/asset_gen
