@@ -11,10 +11,13 @@ automated stage before the human review gate.
 
 import asyncio
 import logging
+import random
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import httpx
 from sqlalchemy import select
 
 from shared.db import claim_oldest_video, get_session
@@ -105,7 +108,17 @@ async def _recent_query_candidates(limit: int = 15) -> str:
     title still gets 0 views, while competitors with 4-44 views rank for
     plain-language queries their title matches verbatim. The gap is query
     selection, not indexing - titles need one of these matched near-
-    verbatim, not a paraphrase, see prompts/metadata_gen/v1.md."""
+    verbatim, not a paraphrase, see prompts/metadata_gen/v1.md.
+
+    LIMIT used to be applied in SQL, before dedup - collect_youtube_
+    autocomplete runs each seed keyword against every geo, so near-
+    identical rows (the same phrase, 5-6 geo copies) could eat most of
+    the slots before dedup ever ran. Found for real: a retroactive title
+    backfill converged on "Human behavior [psychology] explained: ..."
+    for 8 of 9 videos - one seed keyword's own geo-copies had crowded out
+    every other candidate. Fetch everything in the window, dedupe, THEN
+    shuffle+truncate, so repeat calls (e.g. one per video in a batch)
+    don't all get handed the same head-of-list phrase either."""
     since = datetime.now(timezone.utc) - QUERY_CANDIDATES_LOOKBACK
     async with get_session() as session:
         result = await session.execute(
@@ -115,13 +128,40 @@ async def _recent_query_candidates(limit: int = 15) -> str:
                 TrendSnapshot.category == NICHE,
                 TrendSnapshot.collected_at >= since,
             )
-            .order_by(TrendSnapshot.collected_at.desc())
-            .limit(limit)
         )
-        keywords = result.scalars().all()
-    if not keywords:
+        raw_keywords = result.scalars().all()
+    if not raw_keywords:
         return "(no fresh query data - fall back to the concept name itself, but flag this in title rationale)"
-    return "\n".join(f"- {k}" for k in dict.fromkeys(keywords))  # de-dupe, keep order
+    unique_keywords = list(dict.fromkeys(raw_keywords))
+    random.shuffle(unique_keywords)
+    return "\n".join(f"- {k}" for k in unique_keywords[:limit])
+
+
+async def _video_specific_candidates(concept_anchor: str) -> str:
+    """This niche's collected pool (3 fixed seed keywords in
+    config/niches.yaml) turned out dominated by generic "human behavior
+    explained"-style phrases - real search queries, but broad enough to
+    fit almost any video in the niche, which is why a retroactive title
+    backfill converged on the same head-term for 8/9 videos even after
+    _recent_query_candidates' dedup fix (see that function's docstring).
+    Querying autocomplete live with THIS video's own concept_anchor as
+    the seed gets genuinely topic-specific results instead (e.g. "loss
+    aversion" -> "loss aversion bias", "loss aversion prospect theory") -
+    this is the primary candidate list; _recent_query_candidates is the
+    fallback when this returns nothing."""
+    seed = re.split(r"[(,]", concept_anchor)[0].strip()
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            r = await client.get(
+                "https://suggestqueries.google.com/complete/search",
+                params={"client": "firefox", "ds": "yt", "hl": "en", "gl": "us", "q": seed},
+            )
+            r.raise_for_status()
+            suggestions = r.json()[1]
+    except Exception as e:
+        logger.warning("metadata_gen: video-specific autocomplete failed for %r: %s", seed, e)
+        return ""
+    return "\n".join(f"- {s}" for s in suggestions[:10])
 
 
 async def _generate_localizations(llm: LLMClient, title: str, description: str) -> dict | None:
@@ -198,11 +238,14 @@ async def run_metadata_gen() -> str | None:
         scene_summaries = "\n".join(
             f"{i} (starts {scene_starts[i]:.0f}s): {s['narration']}" for i, s in enumerate(scenes)
         )
+        specific_candidates = await _video_specific_candidates(video.concept_anchor or video.title)
         query_candidates = await _recent_query_candidates()
         prompt = (
             f"Title: {video.title}\nSub-niche: {video.sub_niche}\n"
             f"Concept anchor: {video.concept_anchor}\nBrief:\n{video.brief}\n\n"
-            f"## Real search queries (YouTube autocomplete, this niche, last 14 days)\n{query_candidates}\n\n"
+            f"## Search queries specific to THIS video's concept - strongly prefer these\n"
+            f"{specific_candidates or '(none returned)'}\n\n"
+            f"## Broader niche search queries (less specific, fallback only)\n{query_candidates}\n\n"
             f"## Total video duration: {total_duration_s / 60:.1f} minutes\n\n"
             f"## Scenes (index (start timestamp): narration)\n{scene_summaries}\n\n"
             f"## Shorts cut - spoken narration (write shorts_title/shorts_description ABOUT this, don't reuse it)\n"
