@@ -6,6 +6,8 @@ import logging
 import uuid
 from pathlib import Path
 
+from sqlalchemy import select
+
 from shared.db import claim_oldest_video, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
@@ -15,6 +17,12 @@ logger = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 PROMPT_PATH = ROOT / "prompts" / "script_gen" / "v1.md"
 SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
+
+# How many recent scripts' unique_angle to show as "already used" context.
+# Mirrors originality_gate's own LOOKBACK_N (services/originality_gate/checker.py)
+# so this preventive check covers the same window the actual gate compares
+# against - no point warning about angle #11 if the gate only looks at 10.
+RECENT_ANGLES_LOOKBACK = 10
 
 # Measured from this channel's own TTS voice (~188 words/minute) - see
 # prompt's Format section. Not a hard gate (no retry loop here, same as
@@ -53,6 +61,30 @@ def _system_prompt() -> str:
     return f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
 
 
+async def _recent_angles(session, exclude_id) -> str:
+    """Recent unique_angle values, regardless of whether that video passed
+    or got blocked - a blocked script's example was still generated and
+    can still cause a repeat if reused. This is the same class of blind
+    spot as metadata_gen's repeated-title bug (services/metadata_gen/
+    generator.py's _recent_query_candidates): the model has no visibility
+    into what it already wrote, so it keeps reaching for the same handful
+    of relatable examples (procrastination, checking your phone) regardless
+    of the actual concept - found for real 2026-08-18: 8 of the channel's
+    scripts sat blocked in SCRIPTED because their illustrative example
+    matched an unrelated concept's script closely enough to fail
+    originality_gate's similarity check."""
+    result = await session.execute(
+        select(Video.unique_angle)
+        .where(Video.unique_angle.is_not(None), Video.id != exclude_id)
+        .order_by(Video.created_at.desc())
+        .limit(RECENT_ANGLES_LOOKBACK)
+    )
+    angles = [row[0] for row in result.all()]
+    if not angles:
+        return "(none yet - this is one of the first scripts)"
+    return "\n".join(f"- {a}" for a in angles)
+
+
 async def run_script_gen() -> str | None:
     async with get_session() as session:
         video_id = await claim_oldest_video(session, Video.state == VideoState.IDEA)
@@ -60,11 +92,17 @@ async def run_script_gen() -> str | None:
             return None
         video = await session.get(Video, video_id)
 
+        recent_angles = await _recent_angles(session, video.id)
+
         user_prompt = (
             f"## Brief\n\n"
             f"Title: {video.title}\n"
             f"Concept anchor: {video.concept_anchor}\n"
             f"{video.brief}\n\n"
+            f"## Recently used angles/examples (last {RECENT_ANGLES_LOOKBACK} scripts) - "
+            f"this video's angle AND its illustrative example/scenario must be genuinely "
+            f"different from every one of these, not just a reworded version:\n"
+            f"{recent_angles}\n\n"
             "Write the full narration script and pick the Shorts segment per your instructions."
         )
 
