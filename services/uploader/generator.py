@@ -2,9 +2,18 @@
 Data API, custom thumbnail, and the metadata metadata_gen already
 produced (first title variant, description + real chapter timestamps
 formatted into YouTube's auto-chapter text convention, tags, and the
-AI-disclosure flag). Privacy defaults to "unlisted" - per explicit user
-direction, nothing this pipeline uploads goes public automatically; a
-human decides when/if to flip a video to public in YouTube Studio.
+AI-disclosure flag).
+
+Privacy: uploads private + publishAt a few hours out, not unlisted-
+forever-until-someone-remembers-Studio (the original policy, CLAUDE.md
+2026-08-04). Found for real: a video sat unlisted for 2 days before
+being manually published - and per YouTube's own YPP eligibility rules,
+unlisted watch time never counts toward Partner Program hours, so every
+one of those unlisted hours was wasted. The human approval gate this
+was meant to protect (PENDING_REVIEW -> APPROVED) is untouched - only
+the *next* manual step (Studio -> flip to public) is what's now
+automatic, on a short delay rather than whenever someone happens to
+check.
 
 `upload_video_by_id`/`upload_shorts_by_id` are the reusable per-video
 primitives - both the arq job (`run_uploader`, picks the oldest APPROVED
@@ -16,7 +25,7 @@ sequence.
 
 import logging
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from shared.config import settings
@@ -32,7 +41,15 @@ MEDIA_ROOT = ROOT / "data" / "media"
 # "Education" - fits a research-grounded psychology-explainer channel
 # better than Entertainment/People & Blogs.
 CATEGORY_ID = "27"
-PRIVACY_STATUS = "unlisted"
+PRIVACY_STATUS = "private"
+# Buffer between upload and going public - long enough for YouTube's own
+# processing (thumbnail/HD encode) to finish, short enough that watch
+# hours start accumulating the same day rather than sitting dead.
+PUBLISH_DELAY = timedelta(hours=2)
+
+
+def _publish_at() -> str:
+    return (datetime.now(timezone.utc) + PUBLISH_DELAY).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _format_chapters(chapters: list[dict]) -> str:
@@ -70,6 +87,7 @@ def _build_metadata(video: Video) -> dict:
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
+            "publishAt": _publish_at(),
             "selfDeclaredMadeForKids": False,
             "containsSyntheticMedia": bool(video.contains_synthetic_media),
         },
@@ -104,6 +122,7 @@ def _build_shorts_metadata(video: Video) -> dict:
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
+            "publishAt": _publish_at(),
             "selfDeclaredMadeForKids": False,
             "containsSyntheticMedia": bool(video.contains_synthetic_media),
         },

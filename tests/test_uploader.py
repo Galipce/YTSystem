@@ -47,7 +47,8 @@ def test_build_metadata_uses_first_title_variant_and_privacy_defaults():
     assert metadata["snippet"]["tags"] == _FakeVideo.metadata_tags
     assert "0:00 The coin bet" in metadata["snippet"]["description"]
 
-    assert metadata["status"]["privacyStatus"] == PRIVACY_STATUS == "unlisted"
+    assert metadata["status"]["privacyStatus"] == PRIVACY_STATUS == "private"
+    assert "publishAt" in metadata["status"]  # private + publishAt = goes public on its own, no Studio click needed
     assert metadata["status"]["selfDeclaredMadeForKids"] is False
     assert metadata["status"]["containsSyntheticMedia"] is True
 
