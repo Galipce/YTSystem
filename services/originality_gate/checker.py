@@ -30,6 +30,21 @@ logger = logging.getLogger(__name__)
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 LOOKBACK_N = 10  # compare against the channel's last N already-passed scripts
 
+# MiniLM-L6-v2's max_seq_length is 256 tokens (~200 words) - a plain
+# model.encode(script) on this channel's 1300-1700 word scripts silently
+# truncates to just the opening (the Hook + the start of Concept-explained,
+# see prompts/script_gen/v1.md's structure), which is exactly the part
+# every script in this niche is most alike by design (fixed 5-step
+# structure, same "relatable everyday moment" hook style). Found for real
+# (2026-08-18): every rejection's "closest match" was driven by hook/example
+# overlap, and 4 genuinely new, never-before-used concepts still scored
+# 31-42 on their very first attempt - the gate had never actually seen
+# anything past their opening ~200 words, so real differentiation later in
+# the script (the actual concept explanation, the real-world resonance
+# section) never had a chance to count. Chunk the script and mean-pool the
+# chunk embeddings instead, so the whole document contributes.
+CHUNK_WORDS = 180  # comfortable margin under the 256-token limit for subword tokenization
+
 # Cosine similarity above this -> too close to an existing script -> blocked.
 # originality_score = (1 - max_similarity) * 100, so this is score < 45 fails.
 SIMILARITY_REJECT_THRESHOLD = 0.55
@@ -62,6 +77,20 @@ def _cosine_similarity(a, b) -> float:
     return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
 
 
+def _embed_full_script(model, text: str):
+    """See CHUNK_WORDS comment above - a naive model.encode(text) call
+    would silently only embed the first ~200 words. Splitting into
+    word-count chunks and mean-pooling their embeddings lets the whole
+    script (including where scripts actually diverge) contribute to the
+    similarity comparison, not just the structurally-similar opening."""
+    import numpy as np
+
+    words = text.split()
+    chunks = [" ".join(words[i : i + CHUNK_WORDS]) for i in range(0, len(words), CHUNK_WORDS)] or [text]
+    chunk_embeddings = model.encode(chunks, normalize_embeddings=False)
+    return np.mean(chunk_embeddings, axis=0)
+
+
 async def run_originality_gate() -> dict | None:
     async with get_session() as session:
         video_id = await claim_oldest_video(
@@ -80,13 +109,13 @@ async def run_originality_gate() -> dict | None:
         history = history_result.all()
 
         model = _model()
-        new_embedding = model.encode(video.script, normalize_embeddings=False)
+        new_embedding = _embed_full_script(model, video.script)
 
         max_similarity = 0.0
         closest_id = None
         closest_title = None
         for hist_id, hist_script, hist_title in history:
-            hist_embedding = model.encode(hist_script, normalize_embeddings=False)
+            hist_embedding = _embed_full_script(model, hist_script)
             sim = _cosine_similarity(new_embedding, hist_embedding)
             if sim > max_similarity:
                 max_similarity = sim
