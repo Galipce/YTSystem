@@ -46,6 +46,7 @@ class Video(Base):
     shorts_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen: written-for-viewers Shorts description, not shorts_segment's spoken narration text
     cta_line: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: spoken like/comment/subscribe closing beat, narrated over the extended final scene (see services/assembler)
     originality_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # originality_gate: 0-100, higher = more distinct from recent scripts
+    script_retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # scheduler.self_heal_pipeline: how many times a blocked script has been auto-rewritten, see MAX_SCRIPT_RETRIES
     assets_manifest: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # asset_gen: scene narration/image/audio file map, see services/asset_gen
     video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
     shorts_video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/

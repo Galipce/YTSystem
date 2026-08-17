@@ -7,6 +7,7 @@ own thing in isolation.
 """
 
 import logging
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import redis.asyncio as redis
@@ -16,7 +17,7 @@ from sqlalchemy import select
 
 from shared.config import settings
 from shared.db import get_session
-from shared.models import Video, VideoState
+from shared.models import StateTransition, Video, VideoState
 from shared.queue import enqueue
 
 logger = logging.getLogger(__name__)
@@ -131,6 +132,68 @@ STALE_CHECKS = [
 
 IDEA_GEN_STALE_MINUTES = 6 * 60 + 30  # 6h cadence + slack for one slow/missed tick
 
+# originality_gate blocks (not silently passes) a script whose illustrative
+# example is too close to a recent one - by design, see services/
+# originality_gate/checker.py's docstring: it stays in SCRIPTED forever
+# otherwise, waiting on a human to rewrite it. Found in production
+# (2026-08-18): 8 scripts piled up blocked over a week because nothing ever
+# re-triggered them - the STALE_CHECKS entry for SCRIPTED above only covers
+# the *unscored* case (still needs its first check), not the *already-
+# scored-but-blocked* case. Auto-retry is safe now that script_gen sees its
+# own recently-used angles (prompts/script_gen/v1.md) - that alone raised
+# the pass rate from 0/8 to 4/8 on the first retry. Capped at
+# MAX_SCRIPT_RETRIES so a genuinely hard concept_anchor still falls back to
+# a human instead of retrying forever; BLOCKED_SCRIPT_STALE_MINUTES gives a
+# human a window to intervene manually first if they're already looking.
+MAX_SCRIPT_RETRIES = 2
+BLOCKED_SCRIPT_STALE_MINUTES = 60
+
+
+async def _retry_blocked_script(session, now: datetime) -> None:
+    result = await session.execute(
+        select(Video.id, Video.updated_at, Video.script_retry_count, Video.originality_score)
+        .where(
+            Video.state == VideoState.SCRIPTED,
+            Video.originality_score.is_not(None),
+            Video.script_retry_count < MAX_SCRIPT_RETRIES,
+        )
+        .order_by(Video.created_at.asc())
+        .limit(1)
+    )
+    row = result.first()
+    if row is None:
+        return
+    video_id, updated_at, retry_count, originality_score = row
+    if updated_at >= now - timedelta(minutes=BLOCKED_SCRIPT_STALE_MINUTES):
+        return
+
+    logger.info(
+        "self_heal: %s blocked by originality_gate (score=%.1f), auto-rewriting (retry %d/%d)",
+        video_id, originality_score, retry_count + 1, MAX_SCRIPT_RETRIES,
+    )
+    video = await session.get(Video, video_id)
+    session.add(
+        StateTransition(
+            id=uuid.uuid4(),
+            video_id=video.id,
+            from_state=VideoState.SCRIPTED,
+            to_state=VideoState.IDEA,
+            reason=(
+                f"self_heal: originality_gate blocked (score={originality_score:.1f}), "
+                f"auto-retry {retry_count + 1}/{MAX_SCRIPT_RETRIES}"
+            ),
+        )
+    )
+    video.script = None
+    video.unique_angle = None
+    video.shorts_segment = None
+    video.cta_line = None
+    video.originality_score = None
+    video.script_retry_count = retry_count + 1
+    video.state = VideoState.IDEA
+    await session.commit()
+    await enqueue("generate_script", queue_name="script_gen")
+
 
 async def self_heal_pipeline(ctx) -> None:
     """Cron scheduling here is best-effort: found in production (this VPS
@@ -180,6 +243,8 @@ async def self_heal_pipeline(ctx) -> None:
                     function_name,
                 )
                 await enqueue(function_name, queue_name=queue_name)
+
+        await _retry_blocked_script(session, now)
 
 
 async def trigger_analytics_collector(ctx) -> None:
