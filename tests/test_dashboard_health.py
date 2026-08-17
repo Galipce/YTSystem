@@ -90,7 +90,7 @@ def test_approve_missing_video_redirects_without_error():
 def test_about_page_renders():
     response = client.get("/about")
     assert response.status_code == 200
-    assert "yt-analytics-monetary.readonly" in response.text
+    assert "yt-analytics.readonly" in response.text
     # Must match the app name configured on the OAuth consent screen
     # exactly, or Google's branding verification rejects it (found for
     # real: 2026-08-14, "app name doesn't match your homepage" rejection).

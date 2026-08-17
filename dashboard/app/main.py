@@ -42,9 +42,8 @@ async def about(request: Request):
 @app.get("/privacy", response_class=HTMLResponse)
 async def privacy(request: Request):
     """Google OAuth verification requires a hosted, publicly reachable
-    privacy policy for any app requesting sensitive/restricted scopes
-    (yt-analytics-monetary.readonly here) - see CLAUDE.md's OAuth
-    verification notes."""
+    privacy policy for any app requesting sensitive scopes - see
+    CLAUDE.md's OAuth verification notes."""
     return templates.TemplateResponse(request, "privacy.html", {})
 
 
