@@ -44,7 +44,11 @@ def _brief_schema() -> dict:
         "type": "object",
         "properties": {
             "sub_niche": {"type": "string", "enum": _sub_niche_names(), "description": "One name from config/sub_niches.yaml"},
-            "concept_anchor": {"type": "string", "description": "The named psychological concept/effect/study"},
+            "concept_anchor": {
+                "type": "string",
+                "maxLength": 150,
+                "description": "The named psychological concept/effect/study - a short label (name + brief parenthetical), NOT an explanation. Stored in a 255-char DB column.",
+            },
             "concept_source": {"type": "string", "description": "The researcher/book this concept traces to"},
             "angle": {"type": "string", "description": "Why this concept, today, framed through the sub-niche"},
             "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
@@ -199,7 +203,7 @@ async def run_idea_gen() -> str:
                 state=VideoState.IDEA,
                 title=brief["title"],
                 sub_niche=brief["sub_niche"],
-                concept_anchor=brief["concept_anchor"],
+                concept_anchor=brief["concept_anchor"][:255],  # DB column cap - schema's maxLength=150 should keep this well clear, this is just a backstop
                 brief=brief_text,
             )
         )
