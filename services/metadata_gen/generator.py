@@ -188,13 +188,23 @@ async def run_metadata_gen() -> str | None:
         scenes = manifest["scenes"]
         video_dir = MEDIA_ROOT / str(video.id)
 
-        scene_summaries = "\n".join(f"{i}: {s['narration']}" for i, s in enumerate(scenes))
+        # Computed before the prompt (not just before chapters, as before)
+        # so the LLM can size the chapter count to the video's real
+        # duration instead of a fixed "3-6" regardless of length - found
+        # live: a 188s video got 6 chapters, ~31s apart, noise more than
+        # navigation (prompts/metadata_gen/v1.md's Chapters rule).
+        scene_starts = await _scene_start_times(video_dir, scenes)
+        total_duration_s = scene_starts[-1] + await _ffprobe_duration(video_dir / scenes[-1]["audio"])
+        scene_summaries = "\n".join(
+            f"{i} (starts {scene_starts[i]:.0f}s): {s['narration']}" for i, s in enumerate(scenes)
+        )
         query_candidates = await _recent_query_candidates()
         prompt = (
             f"Title: {video.title}\nSub-niche: {video.sub_niche}\n"
             f"Concept anchor: {video.concept_anchor}\nBrief:\n{video.brief}\n\n"
             f"## Real search queries (YouTube autocomplete, this niche, last 14 days)\n{query_candidates}\n\n"
-            f"## Scenes (index: narration)\n{scene_summaries}\n\n"
+            f"## Total video duration: {total_duration_s / 60:.1f} minutes\n\n"
+            f"## Scenes (index (start timestamp): narration)\n{scene_summaries}\n\n"
             f"## Shorts cut - spoken narration (write shorts_title/shorts_description ABOUT this, don't reuse it)\n"
             f"{video.shorts_segment}"
         )
@@ -211,7 +221,6 @@ async def run_metadata_gen() -> str | None:
             llm, result_json["title_variants"][0]["text"], result_json["description"]
         )
 
-        scene_starts = await _scene_start_times(video_dir, scenes)
         chapters = [
             {"label": ch["label"], "start_s": round(scene_starts[ch["scene_index"]], 1)}
             for ch in result_json["chapters"]

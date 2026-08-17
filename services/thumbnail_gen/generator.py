@@ -25,11 +25,17 @@ THUMBNAIL_SIZE = (1280, 720)  # YouTube's recommended thumbnail resolution
 STROKE_WIDTH = 8
 MAX_FONT_SIZE = 140
 MIN_FONT_SIZE = 40
+# YouTube renders its own duration badge in the bottom-right corner over
+# every thumbnail - found for real: a wide, perfectly-centered text's own
+# right edge reached into that exact region ("STAGE 1 OF 3"'s "3" sat
+# under the badge). Keep the whole text block clear of it.
+RIGHT_SAFE_MARGIN = 200
+MAX_TEXT_WIDTH_FRAC = 0.75  # was 0.9 - narrower cap leaves more room to shift left
 
 THUMBNAIL_SCHEMA = {
     "type": "object",
     "properties": {
-        "thumbnail_text": {"type": "string", "description": "1-3 words, ALL CAPS, the sharpest hook"},
+        "thumbnail_text": {"type": "string", "description": "2-4 words, ALL CAPS, meaningful on its own with zero video context - never a step/part label"},
         "image_prompt": {"type": "string", "description": "Eye-catching thumbnail background visual, 16:9"},
     },
     "required": ["thumbnail_text", "image_prompt"],
@@ -63,10 +69,16 @@ def burn_text(image_bytes: bytes, text: str) -> bytes:
     img = Image.open(BytesIO(image_bytes)).convert("RGB").resize(THUMBNAIL_SIZE)
     draw = ImageDraw.Draw(img)
 
-    font = _fit_font(draw, text, int(THUMBNAIL_SIZE[0] * 0.9))
+    font = _fit_font(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC))
     bbox = draw.textbbox((0, 0), text, font=font, stroke_width=STROKE_WIDTH)
     text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
     x = (THUMBNAIL_SIZE[0] - text_w) / 2 - bbox[0]
+    # Centering alone can push a wide string's right edge under YouTube's
+    # own duration badge (bottom-right) - clamp left rather than let it,
+    # only if there's room to do so without running off the left edge.
+    max_x = THUMBNAIL_SIZE[0] - RIGHT_SAFE_MARGIN - text_w
+    if max_x >= 20:
+        x = min(x, max_x)
     y = THUMBNAIL_SIZE[1] - text_h - 60 - bbox[1]
 
     draw.text((x, y), text, font=font, fill="white", stroke_width=STROKE_WIDTH, stroke_fill="black")

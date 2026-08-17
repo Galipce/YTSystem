@@ -22,7 +22,7 @@ def test_system_prompt_has_thumbnail_rules():
     from services.thumbnail_gen.generator import _system_prompt
 
     prompt = _system_prompt()
-    assert "1-3 words" in prompt
+    assert "2-4 words" in prompt
     assert "ALL CAPS" in prompt
 
 
@@ -43,6 +43,40 @@ def test_burn_text_produces_a_correctly_sized_jpeg():
     out_img = Image.open(BytesIO(result))
     assert out_img.size == THUMBNAIL_SIZE
     assert out_img.format == "JPEG"
+
+
+@pytest.mark.skipif(not _font_rendering_available(), reason="DejaVu font not available in this environment (present in the Docker image, not this host)")
+def test_burn_text_keeps_clear_of_the_duration_badge_corner():
+    """Found live: a wide, perfectly-centered text's right edge reached
+    into YouTube's own bottom-right duration-badge region. A short text
+    stays centered (nothing to clamp); a wide one must be shifted left."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    from services.thumbnail_gen.generator import RIGHT_SAFE_MARGIN, THUMBNAIL_SIZE, burn_text
+
+    base_bytes = _blank_png()
+    result = burn_text(base_bytes, "A REALLY VERY LONG THUMBNAIL HEADLINE TEXT")
+    img = Image.open(BytesIO(result)).convert("RGB")
+    # Sample the bottom-right corner region YouTube's duration badge
+    # occupies - it should read as the (untouched) background, not text.
+    corner = img.crop((THUMBNAIL_SIZE[0] - RIGHT_SAFE_MARGIN, THUMBNAIL_SIZE[1] - 50, THUMBNAIL_SIZE[0], THUMBNAIL_SIZE[1]))
+    colors = corner.getcolors(maxcolors=100000)
+    # White (text fill) and black (stroke) should not appear in this corner.
+    assert colors is not None
+    for count, color in colors:
+        assert color not in ((255, 255, 255), (0, 0, 0)) or count < 5  # allow a few anti-aliased edge pixels
+
+
+def _blank_png() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+    base = Image.new("RGB", (800, 450), color=(30, 60, 90))
+    buf = BytesIO()
+    base.save(buf, format="PNG")
+    return buf.getvalue()
 
 
 @pytest.mark.skipif(not _font_rendering_available(), reason="DejaVu font not available in this environment (present in the Docker image, not this host)")
