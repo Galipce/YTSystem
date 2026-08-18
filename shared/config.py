@@ -33,6 +33,30 @@ class Settings(BaseSettings):
 
     # M2 production pipeline (config/models.yaml records which task uses which)
     anthropic_api_key: str = ""
+    # Routes text-only LLM calls (generate/generate_json - idea_gen,
+    # script_gen, metadata_gen, asset_gen's breakdown, thumbnail_gen,
+    # performance_analyzer, platform_watcher) through a self-hosted
+    # free-claude-code proxy instead of paying for Anthropic credit.
+    # Empty = direct to Anthropic (unchanged default). Vision calls
+    # (generate_json_vision - asset_gen's relevance check, quality_gate's
+    # edit-coherence check) always go direct to Anthropic regardless of
+    # this setting - found 2026-08-18: no free/cheap vision-capable model
+    # tested through the proxy (2 free OpenRouter vision models, one paid
+    # Gemini) reliably honored the json_schema structured-output
+    # constraint together with image input, they all silently returned
+    # prose instead of JSON. Groq (currently the only provider configured
+    # with real json_schema support) has no vision models at all.
+    anthropic_base_url: str = ""
+    # The proxy's own auth token (fcc-codex --print-proxy-auth-token),
+    # NOT a real Anthropic key - deliberately separate from
+    # anthropic_api_key so the vision client (always real Anthropic, see
+    # above) keeps working even once this is set. Ignored when
+    # anthropic_base_url is empty.
+    anthropic_proxy_api_key: str = ""
+    # Real model ID when anthropic_base_url is set - free-claude-code's
+    # proxy needs its own "anthropic/<provider>/<model>" ID format, not a
+    # real Anthropic model name. Ignored when anthropic_base_url is empty.
+    anthropic_text_model: str = "claude-opus-4-8"
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
     pixabay_api_key: str = ""

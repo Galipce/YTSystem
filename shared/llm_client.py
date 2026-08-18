@@ -10,7 +10,10 @@ from anthropic import AsyncAnthropic
 
 from shared.config import settings
 
-DEFAULT_MODEL = "claude-opus-4-8"
+# When settings.anthropic_base_url is set, this must be the proxy's own
+# model ID (e.g. "anthropic/groq/openai/gpt-oss-120b"), not a real
+# Anthropic model name - see shared/config.py's anthropic_text_model.
+DEFAULT_MODEL = settings.anthropic_text_model or "claude-opus-4-8"
 # asset_gen's relevance check and quality_gate's edit-coherence check are
 # the only two callers of generate_json_vision - both a short "does this
 # image match this text, yes/no + one sentence" judgment, called up to
@@ -24,7 +27,19 @@ DEFAULT_VISION_MODEL = "claude-haiku-4-5-20251001"
 
 class LLMClient:
     def __init__(self, api_key: str | None = None):
-        self._client = AsyncAnthropic(api_key=api_key or settings.anthropic_api_key)
+        routed = bool(settings.anthropic_base_url)
+        self._client = AsyncAnthropic(
+            api_key=api_key or (settings.anthropic_proxy_api_key if routed else settings.anthropic_api_key),
+            base_url=settings.anthropic_base_url or None,
+        )
+        # generate_json_vision always goes direct to Anthropic with the
+        # real key, regardless of anthropic_base_url - see shared/
+        # config.py's anthropic_base_url comment for why (no free/cheap
+        # vision model tested so far reliably honors json_schema output
+        # together with image input). Deliberately a second client, not
+        # a shared one, so the proxy token above is never sent to real
+        # Anthropic and the real key is never sent to the proxy.
+        self._vision_client = AsyncAnthropic(api_key=api_key or settings.anthropic_api_key)
 
     async def generate(
         self,
@@ -98,7 +113,7 @@ class LLMClient:
         ]
         content.append({"type": "text", "text": prompt})
 
-        response = await self._client.messages.create(
+        response = await self._vision_client.messages.create(
             model=model,
             max_tokens=max_tokens,
             system=system or "",
