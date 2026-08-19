@@ -5,10 +5,16 @@ never construct requests by hand.
 
 import base64
 import json
+import re
 
 from anthropic import AsyncAnthropic
 
 from shared.config import settings
+
+# Matches the trailing ```json fenced block used by ROUTED_JSON_REMINDER
+# below - same extraction pattern already proven in this project's sibling
+# repo (ambiance-pipeline's seo_generator.py).
+_JSON_BLOCK_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
 
 # When settings.anthropic_base_url is set, this must be the proxy's own
 # model ID (e.g. "anthropic/groq/openai/gpt-oss-120b"), not a real
@@ -27,7 +33,8 @@ DEFAULT_VISION_MODEL = "claude-haiku-4-5-20251001"
 
 class LLMClient:
     def __init__(self, api_key: str | None = None):
-        routed = bool(settings.anthropic_base_url)
+        self._routed = bool(settings.anthropic_base_url)
+        routed = self._routed
         self._client = AsyncAnthropic(
             api_key=api_key or (settings.anthropic_proxy_api_key if routed else settings.anthropic_api_key),
             base_url=settings.anthropic_base_url or None,
@@ -68,6 +75,9 @@ class LLMClient:
         max_tokens: int = 2048,
         effort: str = "high",
     ) -> dict:
+        if self._routed:
+            return await self._generate_json_routed(prompt, schema, system, model, max_tokens)
+
         response = await self._client.messages.create(
             model=model,
             max_tokens=max_tokens,
@@ -78,6 +88,43 @@ class LLMClient:
         )
         text = "".join(block.text for block in response.content if block.type == "text")
         return json.loads(text)
+
+    async def _generate_json_routed(
+        self, prompt: str, schema: dict, system: str | None, model: str, max_tokens: int
+    ) -> dict:
+        """output_config's json_schema format isn't reliably honored once
+        routed through a non-Anthropic backend (found 2026-08-18, tested
+        across Groq, OpenRouter, and DeepSeek, free and paid alike): the
+        model produces valid JSON but substitutes its own near-synonym key
+        names ("real_world_angle" instead of the schema's "angle") and
+        drops required fields, regardless of max_tokens or prompt
+        reinforcement - passing output_config at all seems to make it
+        worse, not better. What actually works reliably: drop
+        output_config entirely, spell out the exact required keys in
+        plain prompt text, and ask for one fenced ```json block - the
+        same pattern already proven in ambiance-pipeline's
+        seo_generator.py. Reasoning-style free/cheap models also spend a
+        highly variable number of hidden tokens thinking before they
+        answer, so this floors max_tokens well above what the direct-
+        Anthropic path needs for the same call, to avoid getting cut off
+        mid-answer."""
+        required = schema.get("required", [])
+        reminder = (
+            "\n\nRespond with ONLY a single fenced ```json code block containing one JSON "
+            "object. It must have EXACTLY these top-level keys, spelled exactly as shown, "
+            f"no others, no renaming: {', '.join(required)}. Nothing before or after the "
+            "fenced block."
+        )
+        response = await self._client.messages.create(
+            model=model,
+            max_tokens=max(max_tokens, 6000),
+            system=(system or "") + reminder,
+            thinking={"type": "adaptive"},
+            messages=[{"role": "user", "content": prompt}],
+        )
+        text = "".join(block.text for block in response.content if block.type == "text")
+        match = _JSON_BLOCK_RE.search(text)
+        return json.loads(match.group(1) if match else text)
 
     async def generate_json_vision(
         self,
