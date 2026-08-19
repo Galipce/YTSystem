@@ -32,51 +32,36 @@ def _no_thinking_model(model: str) -> str:
         return "claude-3-freecc-no-thinking/" + model.split("/", 1)[1]
     return model
 
-# When settings.anthropic_base_url is set, this must be the proxy's own
-# model ID (e.g. "anthropic/groq/openai/gpt-oss-120b"), not a real
-# Anthropic model name - see shared/config.py's anthropic_text_model.
+# When settings.anthropic_base_url is set, these must be the proxy's own
+# model IDs (e.g. "anthropic/groq/openai/gpt-oss-120b"), not real
+# Anthropic model names - see shared/config.py's anthropic_text_model /
+# anthropic_vision_model.
 DEFAULT_MODEL = settings.anthropic_text_model or "claude-opus-4-8"
 # asset_gen's relevance check and quality_gate's edit-coherence check are
 # the only two callers of generate_json_vision - both a short "does this
 # image match this text, yes/no + one sentence" judgment, called up to
-# ~150 times per video (per-scene x per-candidate). That volume on
-# Opus-tier pricing is real money for a task Haiku is well suited to;
-# switched here after finding the Anthropic account had actually run out
-# of credit mid-session. Bump back to an Opus-tier model if relevance
-# quality regresses in practice.
-DEFAULT_VISION_MODEL = "claude-haiku-4-5-20251001"
+# ~150 times per video (per-scene x per-candidate). Routes through the
+# same proxy as generate_json when anthropic_base_url is set (2026-08-19
+# decision - see shared/config.py's anthropic_vision_model comment for
+# why this is safe now, unlike the earlier "always direct" design).
+DEFAULT_VISION_MODEL = settings.anthropic_vision_model or "claude-haiku-4-5-20251001"
 
 
 class LLMClient:
     def __init__(self, api_key: str | None = None):
         self._routed = bool(settings.anthropic_base_url)
-        routed = self._routed
-        self._client = AsyncAnthropic(
-            api_key=api_key or (settings.anthropic_proxy_api_key if routed else settings.anthropic_api_key),
-            base_url=settings.anthropic_base_url or None,
-        )
-        # generate_json_vision always goes direct to Anthropic with the
-        # real key, regardless of anthropic_base_url - see shared/
-        # config.py's anthropic_base_url comment for why (no free/cheap
-        # vision model tested so far reliably honors json_schema output
-        # together with image input). Deliberately a second client, not
-        # a shared one, so the proxy token above is never sent to real
-        # Anthropic and the real key is never sent to the proxy.
-        #
-        # base_url is explicit here, not omitted - the anthropic SDK
+        # base_url is always explicit, never omitted - the anthropic SDK
         # itself falls back to the ANTHROPIC_BASE_URL *environment
         # variable* whenever the kwarg isn't passed (see anthropic/
         # _client.py: "base_url precedence: kwarg > ANTHROPIC_BASE_URL >
-        # profile config"), so simply not passing base_url here still
-        # silently routed this "always direct" client through the proxy
-        # once that env var was set process-wide. Found live 2026-08-19:
-        # quality_gate's edit-coherence check was failing every run with
-        # an FCC-branded error ("NVIDIA_NIM_API_KEY is not set..."), not
-        # a Google/Anthropic one - the tell that this client was hitting
-        # the proxy despite the code never asking it to.
-        self._vision_client = AsyncAnthropic(
-            api_key=api_key or settings.anthropic_api_key,
-            base_url="https://api.anthropic.com",
+        # profile config"), which silently routed a client through the
+        # proxy even when the code never asked it to (found live
+        # 2026-08-19: a client built specifically to always stay off the
+        # proxy still ended up on it). Pinning this explicitly, always,
+        # is now the rule for every AsyncAnthropic(...) in this file.
+        self._client = AsyncAnthropic(
+            api_key=api_key or (settings.anthropic_proxy_api_key if self._routed else settings.anthropic_api_key),
+            base_url=settings.anthropic_base_url or "https://api.anthropic.com",
         )
 
     async def generate(
@@ -170,13 +155,14 @@ class LLMClient:
         "image/png") - used by asset_gen's stock-relevance check and
         quality_gate's edit-coherence check (see docs/adr/0019).
 
-        No `thinking`/`effort` here (unlike generate/generate_json) - this
-        always runs on DEFAULT_VISION_MODEL (Haiku, for cost), which errors
-        with "adaptive thinking is not supported on this model" if sent.
-        Found in production: every relevance-check candidate was failing
-        closed on that 400, silently forcing 100% AI-generated fallback and,
-        worse, burning the retry budget badly enough that asset_gen jobs
-        blew past job_timeout and never reached ASSETS_READY."""
+        No `thinking`/`effort` here on the direct-Anthropic path (unlike
+        generate/generate_json) - DEFAULT_VISION_MODEL there is Haiku
+        (for cost), which errors with "adaptive thinking is not supported
+        on this model" if sent. Found in production: every relevance-check
+        candidate was failing closed on that 400, silently forcing 100%
+        AI-generated fallback and, worse, burning the retry budget badly
+        enough that asset_gen jobs blew past job_timeout and never reached
+        ASSETS_READY."""
         content = [
             {
                 "type": "image",
@@ -190,7 +176,10 @@ class LLMClient:
         ]
         content.append({"type": "text", "text": prompt})
 
-        response = await self._vision_client.messages.create(
+        if self._routed:
+            return await self._generate_json_vision_routed(content, schema, system, model, max_tokens)
+
+        response = await self._client.messages.create(
             model=model,
             max_tokens=max_tokens,
             system=system or "",
@@ -199,3 +188,30 @@ class LLMClient:
         )
         text = "".join(block.text for block in response.content if block.type == "text")
         return json.loads(text)
+
+    async def _generate_json_vision_routed(
+        self, content: list[dict], schema: dict, system: str | None, model: str, max_tokens: int
+    ) -> dict:
+        """Same reasoning as _generate_json_routed, confirmed to hold for
+        image input too (found 2026-08-19): every earlier vision test that
+        still passed output_config failed to honor the schema's exact key
+        names, same as the text-only case - dropping it and asking in
+        plain prompt text for one fenced ```json block with exact keys
+        works reliably instead, verified against nvidia's free
+        nemotron-nano-12b-v2-vl through this exact request shape."""
+        required = schema.get("required", [])
+        reminder = (
+            "\n\nRespond with ONLY a single fenced ```json code block containing one JSON "
+            "object. It must have EXACTLY these top-level keys, spelled exactly as shown, "
+            f"no others, no renaming: {', '.join(required)}. Nothing before or after the "
+            "fenced block."
+        )
+        response = await self._client.messages.create(
+            model=_no_thinking_model(model),
+            max_tokens=max(max_tokens, 2000),
+            system=(system or "") + reminder,
+            messages=[{"role": "user", "content": content}],
+        )
+        text = "".join(block.text for block in response.content if block.type == "text")
+        match = _JSON_BLOCK_RE.search(text)
+        return json.loads(match.group(1) if match else text)

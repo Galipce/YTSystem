@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     # proxy needs its own "anthropic/<provider>/<model>" ID format, not a
     # real Anthropic model name. Ignored when anthropic_base_url is empty.
     anthropic_text_model: str = "claude-opus-4-8"
+    # Same idea for generate_json_vision (asset_gen's relevance check,
+    # quality_gate's edit-coherence check) - only meaningful once
+    # anthropic_base_url is set. Found 2026-08-19: nvidia's free
+    # nemotron-nano-12b-v2-vl reliably follows the same drop-schema +
+    # fenced-json-block prompting generate_json uses once the *schema
+    # itself* stopped being sent - earlier vision tests that still passed
+    # output_config all failed to honor it, same as the text-only case.
+    anthropic_vision_model: str = "claude-haiku-4-5-20251001"
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
     pixabay_api_key: str = ""
