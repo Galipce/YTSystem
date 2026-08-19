@@ -16,6 +16,22 @@ from shared.config import settings
 # repo (ambiance-pipeline's seo_generator.py).
 _JSON_BLOCK_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
 
+
+def _no_thinking_model(model: str) -> str:
+    """FCC's "claude-3-freecc-no-thinking/<provider>/<model>" prefix is
+    the only thing that reliably stops routed calls from reasoning
+    forever. Found 2026-08-18: script_gen's prompt (much bigger than
+    idea_gen's, and open-ended creative writing rather than a
+    constrained decision) made DeepSeek's v4-flash burn 16000 output
+    tokens entirely on invisible reasoning without ever emitting visible
+    text - true even with the `thinking` param dropped entirely, since
+    this model reasons by default. Only the no-thinking prefix actually
+    disables it; everything else (schema removal, prompt reinforcement,
+    raising max_tokens) still left it reasoning unboundedly."""
+    if "/" in model:
+        return "claude-3-freecc-no-thinking/" + model.split("/", 1)[1]
+    return model
+
 # When settings.anthropic_base_url is set, this must be the proxy's own
 # model ID (e.g. "anthropic/groq/openai/gpt-oss-120b"), not a real
 # Anthropic model name - see shared/config.py's anthropic_text_model.
@@ -104,10 +120,10 @@ class LLMClient:
         plain prompt text, and ask for one fenced ```json block - the
         same pattern already proven in ambiance-pipeline's
         seo_generator.py. Reasoning-style free/cheap models also spend a
-        highly variable number of hidden tokens thinking before they
-        answer, so this floors max_tokens well above what the direct-
-        Anthropic path needs for the same call, to avoid getting cut off
-        mid-answer."""
+        highly variable, sometimes unbounded number of hidden tokens
+        thinking before they answer (see _no_thinking_model), so this
+        floors max_tokens well above what the direct-Anthropic path
+        needs for the same call, to avoid getting cut off mid-answer."""
         required = schema.get("required", [])
         reminder = (
             "\n\nRespond with ONLY a single fenced ```json code block containing one JSON "
@@ -116,10 +132,9 @@ class LLMClient:
             "fenced block."
         )
         response = await self._client.messages.create(
-            model=model,
+            model=_no_thinking_model(model),
             max_tokens=max(max_tokens, 6000),
             system=(system or "") + reminder,
-            thinking={"type": "adaptive"},
             messages=[{"role": "user", "content": prompt}],
         )
         text = "".join(block.text for block in response.content if block.type == "text")
