@@ -62,7 +62,22 @@ class LLMClient:
         # together with image input). Deliberately a second client, not
         # a shared one, so the proxy token above is never sent to real
         # Anthropic and the real key is never sent to the proxy.
-        self._vision_client = AsyncAnthropic(api_key=api_key or settings.anthropic_api_key)
+        #
+        # base_url is explicit here, not omitted - the anthropic SDK
+        # itself falls back to the ANTHROPIC_BASE_URL *environment
+        # variable* whenever the kwarg isn't passed (see anthropic/
+        # _client.py: "base_url precedence: kwarg > ANTHROPIC_BASE_URL >
+        # profile config"), so simply not passing base_url here still
+        # silently routed this "always direct" client through the proxy
+        # once that env var was set process-wide. Found live 2026-08-19:
+        # quality_gate's edit-coherence check was failing every run with
+        # an FCC-branded error ("NVIDIA_NIM_API_KEY is not set..."), not
+        # a Google/Anthropic one - the tell that this client was hitting
+        # the proxy despite the code never asking it to.
+        self._vision_client = AsyncAnthropic(
+            api_key=api_key or settings.anthropic_api_key,
+            base_url="https://api.anthropic.com",
+        )
 
     async def generate(
         self,
