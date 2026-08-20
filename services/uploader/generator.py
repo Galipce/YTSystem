@@ -28,6 +28,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import yaml
+
 from shared.config import settings
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
@@ -37,6 +39,18 @@ logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
+SUB_NICHES_PATH = ROOT / "config" / "sub_niches.yaml"
+
+
+def _sub_niche_playlist_ids() -> dict[str, str]:
+    """name -> playlist_id, skipping any entry without one yet (a
+    sub-niche added to the yaml before its playlist is created)."""
+    doc = yaml.safe_load(SUB_NICHES_PATH.read_text(encoding="utf-8"))
+    return {
+        entry["name"]: entry["playlist_id"]
+        for entry in doc["sub_niches"]
+        if entry.get("playlist_id")
+    }
 
 # "Education" - fits a research-grounded psychology-explainer channel
 # better than Entertainment/People & Blogs.
@@ -130,14 +144,31 @@ def _build_shorts_metadata(video: Video) -> dict:
     }
 
 
-async def _add_to_playlist(client: YouTubeClient, youtube_video_id: str) -> None:
+async def _add_to_playlist(client: YouTubeClient, youtube_video_id: str, sub_niche: str | None = None) -> None:
+    """Adds to the catch-all "all episodes" playlist and, if the video has
+    a matching entry in config/sub_niches.yaml, its sub-niche playlist too
+    - a cold-start channel has no watch-history/session-extension signal
+    otherwise (youtube-strategist channel audit, 2026-08-20 Stage 1 fix:
+    the channel had exactly one playlist before this)."""
     playlist_id = settings.youtube_playlist_id_all_episodes
-    if not playlist_id:
-        return
-    try:
-        await client.add_video_to_playlist(youtube_video_id, playlist_id)
-    except Exception as exc:
-        logger.warning("uploader: add_video_to_playlist failed for %s (non-fatal): %s", youtube_video_id, exc)
+    if playlist_id:
+        try:
+            await client.add_video_to_playlist(youtube_video_id, playlist_id)
+        except Exception as exc:
+            logger.warning("uploader: add_video_to_playlist failed for %s (non-fatal): %s", youtube_video_id, exc)
+
+    if sub_niche:
+        sub_niche_playlist_id = _sub_niche_playlist_ids().get(sub_niche)
+        if sub_niche_playlist_id:
+            try:
+                await client.add_video_to_playlist(youtube_video_id, sub_niche_playlist_id)
+            except Exception as exc:
+                logger.warning(
+                    "uploader: add_video_to_playlist (sub-niche %s) failed for %s (non-fatal): %s",
+                    sub_niche, youtube_video_id, exc,
+                )
+        else:
+            logger.info("uploader: no playlist_id configured for sub_niche=%r, skipping", sub_niche)
 
 
 async def upload_video_by_id(video_id) -> str:
@@ -152,6 +183,7 @@ async def upload_video_by_id(video_id) -> str:
         metadata = _build_metadata(video)
         localizations = video.localizations
         from_state = video.state
+        sub_niche = video.sub_niche
 
     client = YouTubeClient()
     youtube_video_id = await client.upload_video(video_bytes, metadata)
@@ -199,7 +231,7 @@ async def upload_video_by_id(video_id) -> str:
                 exc,
             )
 
-    await _add_to_playlist(client, youtube_video_id)
+    await _add_to_playlist(client, youtube_video_id, sub_niche)
 
     return youtube_video_id
 

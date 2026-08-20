@@ -12,25 +12,40 @@
 # idea_gen rotates across these (avoiding whichever ran most recently) and
 # must weave the sub-niche's core keyword into the working title/angle, not
 # just the broad "psychology" umbrella.
+#
+# playlist_id: created 2026-08-20 per the youtube-strategist channel audit's
+# Stage 1 fix (a cold-start channel has no session/binge path without these -
+# uploader/generator.py reads this field to auto-add each new video to its
+# matching playlist).
 
 sub_niches:
   - name: depression_psychology
     keywords: ["depression psychology explained", "psychology of depression", "why depression happens psychology"]
+    playlist_id: PLAG-MznbjdyA
   - name: school_failure_psychology
     keywords: ["psychology of failing school", "why students fail psychology", "academic failure psychology"]
+    playlist_id: PLIDkkNJAf5Pg
   - name: work_failure_psychology
     keywords: ["psychology of failing at work", "career failure psychology", "why you fail at work psychology"]
+    playlist_id: PLPohtnjXjAss
   - name: procrastination_psychology
     keywords: ["procrastination psychology explained", "why we procrastinate psychology", "psychology of putting things off"]
+    playlist_id: PLdxtqLjOjwVA
   - name: social_anxiety_psychology
     keywords: ["social anxiety psychology explained", "psychology of social anxiety", "why social situations feel scary psychology"]
+    playlist_id: PLcVK3lYo3BVk
   - name: breakup_heartbreak_psychology
     keywords: ["psychology of heartbreak", "breakup psychology explained", "why breakups hurt psychology"]
+    playlist_id: PLfTnLqUN342I
   - name: imposter_syndrome_psychology
     keywords: ["imposter syndrome psychology explained", "psychology of feeling like a fraud", "why successful people feel like frauds psychology"]
+    playlist_id: PLZzGF4ZdfY8U
   - name: burnout_psychology
     keywords: ["burnout psychology explained", "psychology of burnout", "why burnout happens psychology"]
+    playlist_id: PLWQAHTT4oI90
   - name: perfectionism_psychology
     keywords: ["perfectionism psychology explained", "psychology of perfectionism", "why perfectionism backfires psychology"]
+    playlist_id: PLD8AiqLxNY_g
   - name: loneliness_psychology
     keywords: ["psychology of loneliness", "why loneliness feels physical psychology", "loneliness psychology explained"]
+    playlist_id: PLE3LBKBqVRiU
