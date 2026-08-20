@@ -25,12 +25,18 @@ SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
 RECENT_ANGLES_LOOKBACK = 10
 
 # Measured from this channel's own TTS voice (~188 words/minute) - see
-# prompt's Format section. Not a hard gate (no retry loop here, same as
-# every other soft check in this pipeline) - just visibility, since
-# production scripts have landed as short as 593 words (~3min narrated,
-# well under the 7-9min target) with nothing catching it before now.
+# prompt's Format section.
 TARGET_WORDS_MIN = 1300
 TARGET_WORDS_MAX = 1700
+
+# Hard floor, not the soft target above - the youtube-strategist agent's
+# 2026-08-20 channel audit found 5 of 11 live videos under 4:00 despite
+# the 7-9min prompt target (prompt-only compliance had already produced
+# scripts as short as 593 words/~3min with nothing blocking it), and
+# specifically called for retiring the sub-4:00 format entirely. 330s
+# (5:30) at this channel's measured 188 wpm.
+MIN_WORDS_HARD_FLOOR = 1034
+MAX_LENGTH_RETRIES = 2
 
 
 SCRIPT_SCHEMA = {
@@ -110,13 +116,44 @@ async def run_script_gen() -> str | None:
         result_json = await client.generate_json(
             prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(), max_tokens=6144
         )
-
         word_count = len(result_json["script"].split())
+
+        # Retry toward the hard floor rather than just logging - a soft
+        # warning here let 5 of 11 live videos ship under 4:00 (see
+        # MIN_WORDS_HARD_FLOOR's comment). Keeps the longest attempt seen
+        # even if every retry still undershoots, instead of discarding
+        # earlier progress.
+        attempt = 1
+        best_json, best_words = result_json, word_count
+        while best_words < MIN_WORDS_HARD_FLOOR and attempt <= MAX_LENGTH_RETRIES:
+            logger.warning(
+                "script_gen: attempt %d was %d words (below the %d hard floor) for video %s - retrying",
+                attempt, best_words, MIN_WORDS_HARD_FLOOR, video.id,
+            )
+            retry_prompt = (
+                f"{user_prompt}\n\n"
+                f"## Length correction\n\n"
+                f"Your previous attempt at this script was only {best_words} words - well short of "
+                f"the {TARGET_WORDS_MIN}-{TARGET_WORDS_MAX} word target ({MIN_WORDS_HARD_FLOOR} words is "
+                f"the absolute minimum, ~5:30 narrated). Do not pad with filler or repetition - develop "
+                f"the concept with more genuine substance: a second angle, more concrete examples, a "
+                f"deeper walk-through of the mechanism. Hit the target length with real content."
+            )
+            result_json = await client.generate_json(
+                prompt=retry_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(), max_tokens=6144
+            )
+            word_count = len(result_json["script"].split())
+            if word_count > best_words:
+                best_json, best_words = result_json, word_count
+            attempt += 1
+
+        result_json, word_count = best_json, best_words
         if not (TARGET_WORDS_MIN <= word_count <= TARGET_WORDS_MAX):
             logger.warning(
                 "script_gen: %s words for video %s, outside the %d-%d target "
-                "(~7-9min at this channel's measured TTS speed)",
+                "(~7-9min at this channel's measured TTS speed)%s",
                 word_count, video.id, TARGET_WORDS_MIN, TARGET_WORDS_MAX,
+                "" if word_count >= MIN_WORDS_HARD_FLOOR else " - still under the hard floor after retries, shipping best attempt",
             )
 
         video.unique_angle = result_json["unique_angle"]
