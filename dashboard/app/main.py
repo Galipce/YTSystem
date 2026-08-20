@@ -47,6 +47,31 @@ async def privacy(request: Request):
     return templates.TemplateResponse(request, "privacy.html", {})
 
 
+STRATEGY_REPORTS_DIR = BASE_DIR.parents[1] / "data"
+
+
+@app.get("/strategy", response_class=HTMLResponse)
+async def strategy(request: Request):
+    """Renders the most recent data/strategy_report_*.md as HTML - these
+    are one-off deep research reports (youtube-strategist agent output),
+    not a live-queried table like the rest of the dashboard."""
+    import markdown
+
+    reports = sorted(STRATEGY_REPORTS_DIR.glob("strategy_report_*.md"), reverse=True)
+    if not reports:
+        body_html = "<p>No strategy report yet.</p>"
+        report_date = None
+    else:
+        report_date = reports[0].stem.replace("strategy_report_", "")
+        body_html = markdown.markdown(
+            reports[0].read_text(encoding="utf-8"),
+            extensions=["tables", "fenced_code"],
+        )
+    return templates.TemplateResponse(
+        request, "strategy.html", {"body_html": body_html, "report_date": report_date}
+    )
+
+
 @app.get("/api/niches")
 async def niches():
     """Latest niche_analyzer run's scored candidates, highest first."""

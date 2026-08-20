@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Strategy Report — YTSystem Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Strategy Report</h1>
+    <p class="subtitle">{% if report_date %}Deep research + channel audit &mdash; {{ report_date }}{% else %}No report yet{% endif %}</p>
+    <p>
+      <a href="/" style="color:var(--series-1)">&larr; Dashboard</a>
+    </p>
+  </header>
+
+  <main class="grid wide">
+    <section class="card markdown-body" style="grid-column: 1 / -1; max-width: 980px;">
+      {{ body_html | safe }}
+    </section>
+  </main>
+</body>
+</html>

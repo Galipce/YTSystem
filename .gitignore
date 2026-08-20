@@ -15,6 +15,9 @@ venv/
 # Data / cache (per CLAUDE.md section 7 — big files never committed)
 data/*
 !data/.gitkeep
+# Small text reports are the exception - the dashboard's /strategy route
+# reads these directly, so they need to actually deploy.
+!data/strategy_report_*.md
 
 # OS
 .DS_Store
