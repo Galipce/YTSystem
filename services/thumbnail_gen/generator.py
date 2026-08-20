@@ -22,15 +22,24 @@ MEDIA_ROOT = ROOT / "data" / "media"
 
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 THUMBNAIL_SIZE = (1280, 720)  # YouTube's recommended thumbnail resolution
-STROKE_WIDTH = 8
 MAX_FONT_SIZE = 140
 MIN_FONT_SIZE = 40
 # YouTube renders its own duration badge in the bottom-right corner over
-# every thumbnail - found for real: a wide, perfectly-centered text's own
-# right edge reached into that exact region ("STAGE 1 OF 3"'s "3" sat
-# under the badge). Keep the whole text block clear of it.
-RIGHT_SAFE_MARGIN = 200
-MAX_TEXT_WIDTH_FRAC = 0.75  # was 0.9 - narrower cap leaves more room to shift left
+# every thumbnail - found for real: a wide, centered text's own right edge
+# reached into that exact region ("STAGE 1 OF 3"'s "3" sat under the
+# badge). Fixed bottom-LEFT anchor (see youtube-strategist agent's
+# 2026-08-20 thumbnail audit, template T1 "Verdict Split") sidesteps this
+# entirely instead of centering-then-clamping.
+LEFT_MARGIN = 60
+BOTTOM_MARGIN = 60
+BOX_PADDING = 24
+MAX_TEXT_WIDTH_FRAC = 0.75
+# Locked brand accent - same red across every thumbnail is the single
+# biggest driver of feed recognition per the same audit (every
+# high-performing channel measured used exactly one accent color,
+# channel-wide, never varying). Do not change this per-video.
+ACCENT_COLOR = (196, 30, 30)  # #C41E1E
+TEXT_COLOR = "white"
 
 THUMBNAIL_SCHEMA = {
     "type": "object",
@@ -58,7 +67,7 @@ def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> ImageFont
     size = MAX_FONT_SIZE
     while size > MIN_FONT_SIZE:
         font = ImageFont.truetype(FONT_PATH, size)
-        bbox = draw.textbbox((0, 0), text, font=font, stroke_width=STROKE_WIDTH)
+        bbox = draw.textbbox((0, 0), text, font=font)
         if bbox[2] - bbox[0] <= max_width:
             return font
         size -= 10
@@ -69,19 +78,23 @@ def burn_text(image_bytes: bytes, text: str) -> bytes:
     img = Image.open(BytesIO(image_bytes)).convert("RGB").resize(THUMBNAIL_SIZE)
     draw = ImageDraw.Draw(img)
 
-    font = _fit_font(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC))
-    bbox = draw.textbbox((0, 0), text, font=font, stroke_width=STROKE_WIDTH)
+    font = _fit_font(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC) - 2 * BOX_PADDING)
+    bbox = draw.textbbox((0, 0), text, font=font)
     text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
-    x = (THUMBNAIL_SIZE[0] - text_w) / 2 - bbox[0]
-    # Centering alone can push a wide string's right edge under YouTube's
-    # own duration badge (bottom-right) - clamp left rather than let it,
-    # only if there's room to do so without running off the left edge.
-    max_x = THUMBNAIL_SIZE[0] - RIGHT_SAFE_MARGIN - text_w
-    if max_x >= 20:
-        x = min(x, max_x)
-    y = THUMBNAIL_SIZE[1] - text_h - 60 - bbox[1]
 
-    draw.text((x, y), text, font=font, fill="white", stroke_width=STROKE_WIDTH, stroke_fill="black")
+    # Fixed bottom-left anchor, solid accent-color box behind the text
+    # (template T1) - never competes with YouTube's own duration badge
+    # (bottom-right) regardless of text length, and gives every thumbnail
+    # the same instantly-recognizable two-tone treatment.
+    box_left = LEFT_MARGIN
+    box_bottom = THUMBNAIL_SIZE[1] - BOTTOM_MARGIN
+    box_top = box_bottom - text_h - 2 * BOX_PADDING - bbox[1]
+    box_right = box_left + text_w + 2 * BOX_PADDING
+    draw.rectangle([box_left, box_top, box_right, box_bottom], fill=ACCENT_COLOR)
+
+    text_x = box_left + BOX_PADDING - bbox[0]
+    text_y = box_top + BOX_PADDING - bbox[1]
+    draw.text((text_x, text_y), text, font=font, fill=TEXT_COLOR)
 
     out = BytesIO()
     img.save(out, format="JPEG", quality=92)
