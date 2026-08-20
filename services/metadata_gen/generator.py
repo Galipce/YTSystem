@@ -168,7 +168,7 @@ async def _generate_localizations(llm: LLMClient, title: str, description: str) 
     """Best-effort - a translation-call failure must not block the video
     from reaching PENDING_REVIEW over a nice-to-have layer."""
     try:
-        return await llm.generate_json(
+        localizations = await llm.generate_json(
             prompt=f"## Title\n\n{title}\n\n## Description\n\n{description}",
             schema=LOCALIZATION_SCHEMA,
             system=LOCALIZATION_PROMPT_PATH.read_text(encoding="utf-8"),
@@ -179,6 +179,18 @@ async def _generate_localizations(llm: LLMClient, title: str, description: str) 
             # as asset_gen's relevance-check truncation earlier tonight.
             max_tokens=16384,
         )
+        # YouTube hard-caps video titles at 100 chars - found for real
+        # (2026-08-20): a French translation of an English title well
+        # under 60 chars came back at 101 and videos.update(localizations)
+        # rejected the WHOLE call (all 18 languages) with a generic
+        # "invalidVideoMetadata" 400, no field-level detail. Clamp here
+        # rather than trust every language's translation to stay in
+        # budget just because the source did.
+        for entry in localizations.values():
+            t = entry.get("title", "")
+            if len(t) > 100:
+                entry["title"] = t[:97].rstrip() + "..."
+        return localizations
     except Exception as exc:
         logger.warning("metadata_gen: localization translation failed, shipping without it: %s", exc)
         return None
