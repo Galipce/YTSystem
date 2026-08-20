@@ -127,6 +127,35 @@ class YouTubeClient:
         )
         return data.get("items", [])
 
+    async def get_video_snippet(self, video_id: str) -> dict:
+        """videos.list(part=snippet) for one video - update_video_snippet
+        requires the FULL snippet object on every call (YouTube rejects a
+        partial patch), so a title-only correction needs this to fetch the
+        current description/tags/categoryId first rather than clobbering
+        them."""
+        data = await self._get("videos", {"part": "snippet", "id": video_id}, COST_VIDEOS_LIST)
+        items = data.get("items", [])
+        if not items:
+            raise RuntimeError(f"Video {video_id} not found")
+        return items[0]["snippet"]
+
+    async def create_playlist(self, title: str, description: str = "", privacy: str = "public") -> str:
+        """playlists.insert - returns the new playlist ID."""
+        await self._quota.consume(COST_PLAYLIST_INSERT)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            resp = await client.post(
+                f"{API_BASE}/playlists",
+                params={"part": "snippet,status"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={
+                    "snippet": {"title": title, "description": description},
+                    "status": {"privacyStatus": privacy},
+                },
+            )
+        resp.raise_for_status()
+        return resp.json()["id"]
+
     async def get_video_stats(self, video_ids: list[str]) -> list[dict]:
         if not video_ids:
             return []
