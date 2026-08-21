@@ -19,6 +19,23 @@ BASE_DIR = Path(__file__).resolve().parent
 MEDIA_ROOT = BASE_DIR.parents[1] / "data" / "media"
 MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
+def _humanize_seconds(seconds: float) -> str:
+    """Coarsest-unit-first duration for the video-detail timeline (e.g.
+    "2d 3h", "45m", "12s") - a bare timestamp list doesn't answer "which
+    step took how long," this does."""
+    seconds = max(0, int(seconds))
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes, secs = divmod(rem, 60)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
+
+
 app = FastAPI(title="YTSystem Dashboard")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
@@ -234,9 +251,32 @@ async def videos_page(request: Request, state: str | None = None, page: int = 1)
 async def video_detail_page(request: Request, video_id: str, msg: str | None = None, error: str | None = None):
     async with get_session() as session:
         video = await session.get(Video, uuid.UUID(video_id))
-    if video is None:
-        return RedirectResponse("/videos", status_code=303)
-    return templates.TemplateResponse(request, "video_detail.html", {"v": video, "msg": msg, "error": error})
+        if video is None:
+            return RedirectResponse("/videos", status_code=303)
+        result = await session.execute(
+            select(StateTransition)
+            .where(StateTransition.video_id == video.id)
+            .order_by(StateTransition.created_at)
+        )
+        transitions = result.scalars().all()
+
+    # Duration each step actually took: time between this transition and
+    # the previous one (i.e. how long the video sat in from_state before
+    # this stage picked it up and moved it on) - this is what answers
+    # "which step took how long," not just a bare timestamp list.
+    timeline = []
+    prev_at = video.created_at
+    for t in transitions:
+        timeline.append({
+            "from_state": t.from_state, "to_state": t.to_state,
+            "reason": t.reason, "at": t.created_at,
+            "duration": _humanize_seconds((t.created_at - prev_at).total_seconds()),
+        })
+        prev_at = t.created_at
+
+    return templates.TemplateResponse(
+        request, "video_detail.html", {"v": video, "msg": msg, "error": error, "timeline": timeline}
+    )
 
 
 @app.post("/videos/{video_id}/upload")

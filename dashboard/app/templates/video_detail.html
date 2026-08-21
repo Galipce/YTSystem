@@ -46,6 +46,10 @@
     .score-pill { font-size: 0.72rem; font-weight: 600; padding: 0.18rem 0.6rem; border-radius: 999px; background: var(--gridline); color: var(--text-secondary); }
     .score-pill.good { background: var(--status-good-wash); color: var(--status-good-text); }
     .score-pill.warn { background: var(--status-warn-wash); color: var(--status-warn); }
+
+    .timeline-reason summary { cursor: pointer; color: var(--text-muted); font-size: 0.78rem; padding: 0.1rem 0; }
+    .timeline-reason summary:hover { color: var(--text-secondary); }
+    .timeline-reason p { font-size: 0.78rem; color: var(--text-secondary); margin: 0.3rem 0 0.4rem; }
   </style>
 </head>
 <body>
@@ -157,6 +161,29 @@
         <h3>Localizations</h3>
         <p class="tags">{% for lang in v.localizations.keys() %}<span class="pill muted">{{ lang }}</span>{% endfor %}</p>
         {% endif %}
+      </div>
+      {% endif %}
+
+      {% if timeline %}
+      <div class="metadata">
+        <h3>Pipeline Timeline</h3>
+        <table>
+          <tr><th>Step</th><th class="num">Took</th><th>When</th></tr>
+          {% for t in timeline %}
+          <tr>
+            <td>{{ t.from_state.value }} &rarr; {{ t.to_state.value }}</td>
+            <td class="num">{{ t.duration }}</td>
+            <td>{{ t.at.strftime("%b %d, %H:%M:%S") }} UTC</td>
+          </tr>
+          {% if t.reason %}
+          <tr><td colspan="3" class="wrap timeline-reason">
+            <details><summary>{{ t.reason[:120] }}{{ "…" if t.reason|length > 120 else "" }}</summary>
+              <p style="white-space:pre-wrap;">{{ t.reason }}</p>
+            </details>
+          </td></tr>
+          {% endif %}
+          {% endfor %}
+        </table>
       </div>
       {% endif %}
     </section>

@@ -76,14 +76,37 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
     # max_tokens=512 was found (for real, in asset_gen's identical-shaped
     # relevance check) to sometimes truncate mid-JSON-string; 1024 gives
     # headroom for a multi-frame judgment call's longer reasoning.
-    result = await llm.generate_json_vision(
-        prompt="## Frames and their narration\n\n" + "\n".join(narration_lines),
-        images=images,
-        schema=COHERENCE_SCHEMA,
-        system=_coherence_system_prompt(),
-        max_tokens=1024,
+    #
+    # Bounded retry + fail-open, not fail-closed - found live (2026-08-21):
+    # the routed vision provider (NVIDIA NIM, free tier) went down hard for
+    # over 2 days straight (100% failure rate, confirmed across 3 different
+    # NIM-hosted vision models: one outright 500s, one hard-caps at 1 image
+    # this check can't use, one times out past 90s even on 2 images) and
+    # silently stalled the entire ASSEMBLED backlog with zero visibility -
+    # nothing else in the pipeline depends on this specific call, but every
+    # video behind it does. A provider outage should degrade this one
+    # (real, but not the only) quality gate, not halt the channel.
+    for attempt in range(3):
+        try:
+            result = await llm.generate_json_vision(
+                prompt="## Frames and their narration\n\n" + "\n".join(narration_lines),
+                images=images,
+                schema=COHERENCE_SCHEMA,
+                system=_coherence_system_prompt(),
+                max_tokens=1024,
+            )
+            return result["passes"], result["reason"]
+        except Exception as exc:
+            logger.warning(
+                "quality_gate: edit-coherence vision call failed for %s (attempt %d/3): %s",
+                video_id, attempt + 1, exc,
+            )
+    logger.error(
+        "quality_gate: edit-coherence check unavailable for %s after 3 attempts - "
+        "shipping without it (pulse_score/hook_score/ai_visual_ratio gates still apply)",
+        video_id,
     )
-    return result["passes"], result["reason"]
+    return True, "edit-coherence check unavailable (vision provider failing) - skipped, other gates still applied"
 
 
 async def run_quality_gate() -> dict | None:
