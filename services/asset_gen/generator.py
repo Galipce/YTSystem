@@ -136,12 +136,27 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
     3 image candidates) across a 15-25 scene video - a transient API
     error or malformed response on any one of them must not take down
     the whole run. Fails closed (treated as a rejected candidate, falls
-    through to the next one / the AI-generation fallback)."""
-    try:
-        return await _check_relevance(llm, frame_bytes, narration)
-    except Exception as exc:
-        logger.warning("asset_gen: relevance check errored, treating candidate as rejected: %s", exc)
-        return False, f"relevance check errored: {exc}"
+    through to the next one / the AI-generation fallback).
+
+    Retries twice first - found live (2026-08-21): the routed vision
+    provider went down for 2+ days, so *every* candidate for *every*
+    scene errored and got rejected here, pushing far more scenes than
+    intended onto the AI-generation fallback and, when that also
+    stumbled, into run_asset_gen's unverified last-resort stock pick -
+    the actual source of several since-rejected videos' random,
+    narration-unrelated imagery (quality_gate's edit-coherence check
+    caught them after the fact, but this is where the bad asset really
+    got in). A transient error on one candidate shouldn't cost it the
+    same as a real "this doesn't match" verdict."""
+    for attempt in range(3):
+        try:
+            return await _check_relevance(llm, frame_bytes, narration)
+        except Exception as exc:
+            last_exc = exc
+            logger.warning(
+                "asset_gen: relevance check errored (attempt %d/3): %s", attempt + 1, exc
+            )
+    return False, f"relevance check errored after 3 attempts: {last_exc}"
 
 
 async def _pick_stock_asset(
