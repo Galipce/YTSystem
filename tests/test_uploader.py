@@ -1,10 +1,62 @@
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+
 from services.uploader.generator import (
-    CATEGORY_ID,
     PRIVACY_STATUS,
+    PUBLISH_HOUR_LOCAL,
+    PUBLISH_TIMEZONE,
     _build_metadata,
     _build_shorts_metadata,
     _format_chapters,
+    _next_publish_at,
 )
+from shared.models import Video
+
+FAKE_PUBLISH_AT = "2026-08-24T23:00:00.000Z"
+
+
+class _FakeScalarSession:
+    """Just enough of AsyncSession for _next_publish_at - it only ever
+    calls `await session.scalar(...)` once, for the MAX of one column."""
+
+    def __init__(self, scalar_result):
+        self._scalar_result = scalar_result
+
+    async def scalar(self, query):
+        return self._scalar_result
+
+
+@pytest.mark.asyncio
+async def test_next_publish_at_queues_one_day_after_the_latest_scheduled_slot():
+    """The example from the user's own instruction (2026-08-23): a
+    channel's latest scheduled video is 2026-08-23 19:00 ET -> the next
+    upload should land 2026-08-24 19:00 ET, not "now + a delay"."""
+    latest = datetime(2026, 8, 23, 19, 0, tzinfo=PUBLISH_TIMEZONE)
+    session = _FakeScalarSession(latest)
+
+    result = await _next_publish_at(session, uuid.uuid4(), Video.scheduled_publish_at)
+
+    result_local = result.astimezone(PUBLISH_TIMEZONE)
+    assert result_local.date().isoformat() == "2026-08-24"
+    assert result_local.hour == PUBLISH_HOUR_LOCAL
+
+
+@pytest.mark.asyncio
+async def test_next_publish_at_falls_back_to_nearest_upcoming_slot_with_no_prior_video():
+    session = _FakeScalarSession(None)
+
+    result = await _next_publish_at(session, uuid.uuid4(), Video.scheduled_publish_at)
+
+    result_local = result.astimezone(PUBLISH_TIMEZONE)
+    now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
+    assert result_local.hour == PUBLISH_HOUR_LOCAL
+    assert result_local >= now_local  # never schedules into the past
+
+
+class _FakeChannel:
+    youtube_category_id = "27"
 
 
 class _FakeVideo:
@@ -42,21 +94,21 @@ def test_format_chapters_uses_hms_past_one_hour():
 
 
 def test_build_metadata_uses_first_title_variant_and_privacy_defaults():
-    metadata = _build_metadata(_FakeVideo())
+    metadata = _build_metadata(_FakeVideo(), _FakeChannel(), FAKE_PUBLISH_AT)
 
     assert metadata["snippet"]["title"] == "Loss Aversion: Why Losing $20 Hurts Twice as Much"
-    assert metadata["snippet"]["categoryId"] == CATEGORY_ID
+    assert metadata["snippet"]["categoryId"] == _FakeChannel.youtube_category_id
     assert metadata["snippet"]["tags"] == _FakeVideo.metadata_tags
     assert "0:00 The coin bet" in metadata["snippet"]["description"]
 
     assert metadata["status"]["privacyStatus"] == PRIVACY_STATUS == "private"
-    assert "publishAt" in metadata["status"]  # private + publishAt = goes public on its own, no Studio click needed
+    assert metadata["status"]["publishAt"] == FAKE_PUBLISH_AT  # private + publishAt = goes public on its own, no Studio click needed
     assert metadata["status"]["selfDeclaredMadeForKids"] is False
     assert metadata["status"]["containsSyntheticMedia"] is True
 
 
 def test_build_shorts_metadata_uses_own_segment_without_long_form_link_yet():
-    metadata = _build_shorts_metadata(_FakeVideo())
+    metadata = _build_shorts_metadata(_FakeVideo(), _FakeChannel(), FAKE_PUBLISH_AT)
 
     assert metadata["snippet"]["description"].startswith(_FakeVideo.shorts_segment)
     assert "Full video:" not in metadata["snippet"]["description"]
@@ -68,7 +120,7 @@ def test_build_shorts_metadata_links_to_long_form_once_uploaded():
     video = _FakeVideo()
     video.youtube_video_id = "BtYJfWOGzSY"
 
-    metadata = _build_shorts_metadata(video)
+    metadata = _build_shorts_metadata(video, _FakeChannel(), FAKE_PUBLISH_AT)
 
     assert "https://youtube.com/watch?v=BtYJfWOGzSY" in metadata["snippet"]["description"]
 
@@ -82,7 +134,7 @@ def test_build_shorts_metadata_uses_shorts_title_and_description_when_present():
     video.shorts_title = "Why You Take the $20 Bet (Or Don't)"
     video.shorts_description = "A quick look at why a fair coin flip still feels risky."
 
-    metadata = _build_shorts_metadata(video)
+    metadata = _build_shorts_metadata(video, _FakeChannel(), FAKE_PUBLISH_AT)
 
     assert metadata["snippet"]["title"] == "Why You Take the $20 Bet (Or Don't)"
     assert metadata["snippet"]["title"] != video.metadata_titles[0]["text"]

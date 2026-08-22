@@ -4,7 +4,7 @@ produced (first title variant, description + real chapter timestamps
 formatted into YouTube's auto-chapter text convention, tags, and the
 AI-disclosure flag).
 
-Privacy: uploads private + publishAt a few hours out, not unlisted-
+Privacy: uploads private + a real scheduled publishAt, not unlisted-
 forever-until-someone-remembers-Studio (the original policy, CLAUDE.md
 2026-08-04). Found for real: a video sat unlisted for 2 days before
 being manually published - and per YouTube's own YPP eligibility rules,
@@ -12,8 +12,13 @@ unlisted watch time never counts toward Partner Program hours, so every
 one of those unlisted hours was wasted. The human approval gate this
 was meant to protect (PENDING_REVIEW -> APPROVED) is untouched - only
 the *next* manual step (Studio -> flip to public) is what's now
-automatic, on a short delay rather than whenever someone happens to
-check.
+automatic.
+
+Scheduling (2026-08-23): each channel gets its own daily 7pm-ET publish
+queue rather than a fixed few-hours-from-now delay - see
+`_next_publish_at`. This keeps a channel's uploads landing one per day
+at a consistent time even when several get approved/uploaded in a
+cluster, instead of them all going live within the same afternoon.
 
 `upload_video_by_id`/`upload_shorts_by_id` are the reusable per-video
 primitives - both the arq job (`run_uploader`, picks the oldest APPROVED
@@ -27,8 +32,10 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import yaml
+from sqlalchemy import func, select
 
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.models import Channel, StateTransition, Video, VideoState
@@ -56,14 +63,40 @@ def _sub_niche_playlist_ids(slug: str) -> dict[str, str]:
 
 
 PRIVACY_STATUS = "private"
-# Buffer between upload and going public - long enough for YouTube's own
-# processing (thumbnail/HD encode) to finish, short enough that watch
-# hours start accumulating the same day rather than sitting dead.
-PUBLISH_DELAY = timedelta(hours=2)
+
+# US market prime-time evening slot (per-video decision, 2026-08-23) -
+# both channels' audience is US-focused (config/niches.yaml, idea_gen's
+# NICHE framing), and 7pm Eastern is the most-populous-timezone approx-
+# imation of "evening" for a channel with no per-viewer geo breakdown yet
+# (config/geo-schedule.yaml is still an unpopulated placeholder). Uses
+# America/New_York (not a fixed UTC offset) so this stays correct across
+# the EST/EDT transition instead of silently drifting an hour twice a year.
+PUBLISH_TIMEZONE = ZoneInfo("America/New_York")
+PUBLISH_HOUR_LOCAL = 19  # 7:00 PM
 
 
-def _publish_at() -> str:
-    return (datetime.now(timezone.utc) + PUBLISH_DELAY).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+async def _next_publish_at(session, channel_id: uuid.UUID, column) -> datetime:
+    """Each channel keeps its own daily 7pm-ET publish queue, long-form
+    and Shorts tracked separately (`column` is Video.scheduled_publish_at
+    or Video.shorts_scheduled_publish_at) - every upload takes the next
+    day after whichever slot this channel/kind has already claimed
+    furthest out, so uploads queue up one-per-day instead of colliding on
+    "now + a few hours" (the previous behavior, before a real daily
+    cadence existed). With no prior upload yet for this channel/kind,
+    falls back to the nearest upcoming 7pm ET (today's if it hasn't
+    passed, otherwise tomorrow's)."""
+    latest = await session.scalar(select(func.max(column)).where(Video.channel_id == channel_id))
+    if latest is not None:
+        next_date = latest.astimezone(PUBLISH_TIMEZONE).date() + timedelta(days=1)
+    else:
+        now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
+        next_date = now_local.date() if now_local.hour < PUBLISH_HOUR_LOCAL else now_local.date() + timedelta(days=1)
+    target_local = datetime(next_date.year, next_date.month, next_date.day, PUBLISH_HOUR_LOCAL, 0, tzinfo=PUBLISH_TIMEZONE)
+    return target_local.astimezone(timezone.utc)
+
+
+def _format_publish_at(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _format_chapters(chapters: list[dict]) -> str:
@@ -80,7 +113,7 @@ def _format_chapters(chapters: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _build_metadata(video: Video, channel: Channel) -> dict:
+def _build_metadata(video: Video, channel: Channel, publish_at: str) -> dict:
     title = video.metadata_titles[0]["text"]
     description = video.metadata_description
     if video.metadata_chapters:
@@ -101,14 +134,14 @@ def _build_metadata(video: Video, channel: Channel) -> dict:
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
-            "publishAt": _publish_at(),
+            "publishAt": publish_at,
             "selfDeclaredMadeForKids": False,
             "containsSyntheticMedia": bool(video.contains_synthetic_media),
         },
     }
 
 
-def _build_shorts_metadata(video: Video, channel: Channel) -> dict:
+def _build_shorts_metadata(video: Video, channel: Channel, publish_at: str) -> dict:
     """Shorts get their own YouTube video (a distinct upload from the
     long-form one), with its own title/description from metadata_gen
     (shorts_title/shorts_description) - NOT the long-form title reused
@@ -137,7 +170,7 @@ def _build_shorts_metadata(video: Video, channel: Channel) -> dict:
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
-            "publishAt": _publish_at(),
+            "publishAt": publish_at,
             "selfDeclaredMadeForKids": False,
             "containsSyntheticMedia": bool(video.contains_synthetic_media),
         },
@@ -181,9 +214,10 @@ async def upload_video_by_id(video_id) -> str:
     async with get_session() as session:
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
+        publish_at_dt = await _next_publish_at(session, video.channel_id, Video.scheduled_publish_at)
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
-        metadata = _build_metadata(video, channel)
+        metadata = _build_metadata(video, channel, _format_publish_at(publish_at_dt))
         localizations = video.localizations
         from_state = video.state
         sub_niche = video.sub_niche
@@ -201,6 +235,7 @@ async def upload_video_by_id(video_id) -> str:
         video = await session.get(Video, video_id)
         video.youtube_video_id = youtube_video_id
         video.uploaded_at = datetime.now(timezone.utc)
+        video.scheduled_publish_at = publish_at_dt
         video.state = VideoState.UPLOADED
         session.add(
             StateTransition(
@@ -208,7 +243,10 @@ async def upload_video_by_id(video_id) -> str:
                 video_id=video.id,
                 from_state=from_state,
                 to_state=VideoState.UPLOADED,
-                reason=f"uploader: youtube_video_id={youtube_video_id}, privacyStatus={PRIVACY_STATUS}",
+                reason=(
+                    f"uploader: youtube_video_id={youtube_video_id}, privacyStatus={PRIVACY_STATUS}, "
+                    f"publishAt={_format_publish_at(publish_at_dt)}"
+                ),
             )
         )
         await session.commit()
@@ -247,8 +285,9 @@ async def upload_shorts_by_id(video_id) -> str:
     async with get_session() as session:
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
+        publish_at_dt = await _next_publish_at(session, video.channel_id, Video.shorts_scheduled_publish_at)
         shorts_bytes = (MEDIA_ROOT / video.shorts_video_path).read_bytes()
-        metadata = _build_shorts_metadata(video, channel)
+        metadata = _build_shorts_metadata(video, channel, _format_publish_at(publish_at_dt))
 
     client = YouTubeClient(channel)
     shorts_youtube_video_id = await client.upload_video(shorts_bytes, metadata)
@@ -256,13 +295,17 @@ async def upload_shorts_by_id(video_id) -> str:
     async with get_session() as session:
         video = await session.get(Video, video_id)
         video.shorts_youtube_video_id = shorts_youtube_video_id
+        video.shorts_scheduled_publish_at = publish_at_dt
         session.add(
             StateTransition(
                 id=uuid.uuid4(),
                 video_id=video.id,
                 from_state=video.state,
                 to_state=video.state,
-                reason=f"uploader: shorts_youtube_video_id={shorts_youtube_video_id}",
+                reason=(
+                    f"uploader: shorts_youtube_video_id={shorts_youtube_video_id}, "
+                    f"publishAt={_format_publish_at(publish_at_dt)}"
+                ),
             )
         )
         await session.commit()
