@@ -14,6 +14,7 @@ COPY alembic/ ./alembic/
 COPY services/__init__.py ./services/__init__.py
 COPY services/uploader/ ./services/uploader/
 COPY dashboard/ ./dashboard/
+COPY scripts/ ./scripts/
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=3).status == 200 else 1)"
