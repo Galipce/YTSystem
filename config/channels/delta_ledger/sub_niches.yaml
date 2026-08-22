@@ -1,0 +1,40 @@
+# Content series for Delta Ledger (AI + technology counter-narrative
+# journalism - "the gap between the claim and the verified reality").
+# Sourced from the youtube-strategist agent's 2026-08-20 research
+# (data/strategy_report_2026-08-20.md) - the market-validated "AI Reality
+# Check" format, broadened per explicit decision (2026-08-22) to cover AI +
+# general technology, deliberately EXCLUDING a separate finance/markets
+# vertical (a distinct specialty, kept out of this channel).
+#
+# playlist_id fields are empty until the real YouTube channel/playlists
+# exist (same pattern config/channels/mind_patterns/sub_niches.yaml
+# started with) - uploader/generator.py skips playlist attachment when
+# empty, per _sub_niche_playlist_ids().
+#
+# idea_gen rotates across these (avoiding whichever ran most recently),
+# same mechanism as Mind Patterns. Series F is capped at roughly 30% of
+# output by prompts/idea_gen/delta_ledger_v1.md - see sources.yaml's
+# staleness-risk note.
+
+sub_niches:
+  - name: kanitlar_ai_economy
+    keywords: ["AI economy fact check", "AI claims vs reality", "is AI actually replacing jobs"]
+    playlist_id:
+  - name: capex_dosyalari
+    keywords: ["AI data center spending", "AI infrastructure investment", "who pays for AI buildout"]
+    playlist_id:
+  - name: is_is_ai_exposure
+    keywords: ["AI job impact by profession", "which jobs AI actually replaced", "AI automation real numbers"]
+    playlist_id:
+  - name: slop_ekonomisi
+    keywords: ["AI content economy", "AI slop business model", "how AI changed the internet"]
+    playlist_id:
+  - name: emsal_tarihsel
+    keywords: ["tech bubble history explained", "history repeats technology hype", "previous tech revolutions compared"]
+    playlist_id:
+  - name: cip_ve_platform
+    keywords: ["chip industry power struggle", "tech platform strategy explained", "semiconductor industry reality check"]
+    playlist_id:
+  - name: reaktif_72s
+    keywords: ["this week in AI news", "tech earnings call breakdown", "AI industry news explained"]
+    playlist_id:

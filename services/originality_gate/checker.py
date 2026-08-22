@@ -73,7 +73,12 @@ async def run_originality_gate() -> dict | None:
 
         history_result = await session.execute(
             select(Video.id, Video.script, Video.title)
-            .where(Video.state.in_(PASSED_STATES), Video.id != video.id, Video.script.is_not(None))
+            .where(
+                Video.state.in_(PASSED_STATES),
+                Video.id != video.id,
+                Video.script.is_not(None),
+                Video.channel_id == video.channel_id,
+            )
             .order_by(Video.created_at.desc())
             .limit(LOOKBACK_N)
         )

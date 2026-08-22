@@ -8,15 +8,21 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from shared.db import claim_oldest_video, get_session
+from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 
 logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
-PROMPT_PATH = ROOT / "prompts" / "script_gen" / "v1.md"
-SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
+
+
+def _prompt_path(slug: str) -> Path:
+    return ROOT / "prompts" / "script_gen" / f"{slug}_v1.md"
+
+
+def _sources_path(slug: str) -> Path:
+    return ROOT / "config" / "channels" / slug / "sources.yaml"
 
 # How many recent scripts' unique_angle to show as "already used" context.
 # Mirrors originality_gate's own LOOKBACK_N (services/originality_gate/checker.py)
@@ -24,18 +30,15 @@ SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
 # against - no point warning about angle #11 if the gate only looks at 10.
 RECENT_ANGLES_LOOKBACK = 10
 
-# Measured from this channel's own TTS voice (~188 words/minute) - see
-# prompt's Format section.
-TARGET_WORDS_MIN = 1300
-TARGET_WORDS_MAX = 1700
-
-# Hard floor, not the soft target above - the youtube-strategist agent's
-# 2026-08-20 channel audit found 5 of 11 live videos under 4:00 despite
-# the 7-9min prompt target (prompt-only compliance had already produced
-# scripts as short as 593 words/~3min with nothing blocking it), and
-# specifically called for retiring the sub-4:00 format entirely. 330s
-# (5:30) at this channel's measured 188 wpm.
-MIN_WORDS_HARD_FLOOR = 1034
+# Target/floor word counts are per-channel (channels.script_target_words_*,
+# channels.script_min_words_hard_floor) - Mind Patterns' were measured
+# from its own TTS voice at ~188 words/minute for a 7-9min target; the
+# hard floor specifically came from the youtube-strategist agent's
+# 2026-08-20 channel audit finding 5 of 11 live videos under 4:00 despite
+# the prompt-only target (prompt compliance alone had produced scripts as
+# short as 593 words/~3min with nothing blocking it). Delta Ledger's are
+# different (9-13min target per its own market research) - see
+# scripts/bootstrap_channels.py for both channels' real values.
 MAX_LENGTH_RETRIES = 2
 
 
@@ -61,13 +64,13 @@ SCRIPT_SCHEMA = {
 }
 
 
-def _system_prompt() -> str:
-    prompt = PROMPT_PATH.read_text(encoding="utf-8")
-    sources = SOURCES_PATH.read_text(encoding="utf-8")
-    return f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
+def _system_prompt(slug: str) -> str:
+    prompt = _prompt_path(slug).read_text(encoding="utf-8")
+    sources = _sources_path(slug).read_text(encoding="utf-8")
+    return f"{prompt}\n\n---\n\n# config/channels/{slug}/sources.yaml\n\n```yaml\n{sources}\n```"
 
 
-async def _recent_angles(session, exclude_id) -> str:
+async def _recent_angles(session, exclude_id, channel_id) -> str:
     """Recent unique_angle values, regardless of whether that video passed
     or got blocked - a blocked script's example was still generated and
     can still cause a repeat if reused. This is the same class of blind
@@ -81,7 +84,7 @@ async def _recent_angles(session, exclude_id) -> str:
     originality_gate's similarity check."""
     result = await session.execute(
         select(Video.unique_angle)
-        .where(Video.unique_angle.is_not(None), Video.id != exclude_id)
+        .where(Video.unique_angle.is_not(None), Video.id != exclude_id, Video.channel_id == channel_id)
         .order_by(Video.created_at.desc())
         .limit(RECENT_ANGLES_LOOKBACK)
     )
@@ -97,8 +100,12 @@ async def run_script_gen() -> str | None:
         if video_id is None:
             return None
         video = await session.get(Video, video_id)
+        channel = await get_channel(session, video.channel_id)
+        target_min = channel.script_target_words_min
+        target_max = channel.script_target_words_max
+        hard_floor = channel.script_min_words_hard_floor
 
-        recent_angles = await _recent_angles(session, video.id)
+        recent_angles = await _recent_angles(session, video.id, video.channel_id)
 
         user_prompt = (
             f"## Brief\n\n"
@@ -114,33 +121,33 @@ async def run_script_gen() -> str | None:
 
         client = LLMClient()
         result_json = await client.generate_json(
-            prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(), max_tokens=6144
+            prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144
         )
         word_count = len(result_json["script"].split())
 
         # Retry toward the hard floor rather than just logging - a soft
-        # warning here let 5 of 11 live videos ship under 4:00 (see
-        # MIN_WORDS_HARD_FLOOR's comment). Keeps the longest attempt seen
-        # even if every retry still undershoots, instead of discarding
-        # earlier progress.
+        # warning here let 5 of 11 live Mind Patterns videos ship under
+        # 4:00 (see channel.script_min_words_hard_floor's comment above).
+        # Keeps the longest attempt seen even if every retry still
+        # undershoots, instead of discarding earlier progress.
         attempt = 1
         best_json, best_words = result_json, word_count
-        while best_words < MIN_WORDS_HARD_FLOOR and attempt <= MAX_LENGTH_RETRIES:
+        while best_words < hard_floor and attempt <= MAX_LENGTH_RETRIES:
             logger.warning(
                 "script_gen: attempt %d was %d words (below the %d hard floor) for video %s - retrying",
-                attempt, best_words, MIN_WORDS_HARD_FLOOR, video.id,
+                attempt, best_words, hard_floor, video.id,
             )
             retry_prompt = (
                 f"{user_prompt}\n\n"
                 f"## Length correction\n\n"
                 f"Your previous attempt at this script was only {best_words} words - well short of "
-                f"the {TARGET_WORDS_MIN}-{TARGET_WORDS_MAX} word target ({MIN_WORDS_HARD_FLOOR} words is "
-                f"the absolute minimum, ~5:30 narrated). Do not pad with filler or repetition - develop "
+                f"the {target_min}-{target_max} word target ({hard_floor} words is "
+                f"the absolute minimum). Do not pad with filler or repetition - develop "
                 f"the concept with more genuine substance: a second angle, more concrete examples, a "
                 f"deeper walk-through of the mechanism. Hit the target length with real content."
             )
             result_json = await client.generate_json(
-                prompt=retry_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(), max_tokens=6144
+                prompt=retry_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144
             )
             word_count = len(result_json["script"].split())
             if word_count > best_words:
@@ -148,12 +155,11 @@ async def run_script_gen() -> str | None:
             attempt += 1
 
         result_json, word_count = best_json, best_words
-        if not (TARGET_WORDS_MIN <= word_count <= TARGET_WORDS_MAX):
+        if not (target_min <= word_count <= target_max):
             logger.warning(
-                "script_gen: %s words for video %s, outside the %d-%d target "
-                "(~7-9min at this channel's measured TTS speed)%s",
-                word_count, video.id, TARGET_WORDS_MIN, TARGET_WORDS_MAX,
-                "" if word_count >= MIN_WORDS_HARD_FLOOR else " - still under the hard floor after retries, shipping best attempt",
+                "script_gen: %s words for video %s, outside the %d-%d target%s",
+                word_count, video.id, target_min, target_max,
+                "" if word_count >= hard_floor else " - still under the hard floor after retries, shipping best attempt",
             )
 
         video.unique_angle = result_json["unique_angle"]

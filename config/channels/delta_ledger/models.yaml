@@ -1,0 +1,63 @@
+# Documentation only - nothing in the codebase parses this file as YAML
+# (confirmed 2026-08-22: every model/provider/voice choice is a Python
+# constant or a channels-table column; this mirrors config/channels/
+# mind_patterns/models.yaml's role as a human-readable record of what's
+# actually configured and why). Same adapters/infrastructure as Mind
+# Patterns - this is one system, not a separate stack.
+
+script_generation:
+  provider: anthropic
+  model: claude-opus-4-8
+  adapter: shared/llm_client.py
+  notes: >
+    Same model as Mind Patterns. Delta Ledger's credibility_rule
+    (config/channels/delta_ledger/sources.yaml) demands the same
+    grounding reliability - a wrong named-source claim here is a bigger
+    trust/policy problem than on a softer niche (report §1.4c).
+
+voice_generation:
+  provider: elevenlabs
+  model: eleven_flash_v2_5
+  voice_id: null  # channels.tts_voice_id - TBD, pick once real OAuth/channel setup happens
+  adapter: shared/tts_client.py
+  notes: >
+    Deliberately NOT Mind Patterns' "River" voice (channels.tts_voice_id
+    stays NULL until chosen) - the report's format research (§1.2, §5.2)
+    describes the winning tone as investigative/counter-narrative, not
+    calm-neutral-explainer; pick a voice with more edge/urgency from the
+    account's list before this channel goes live.
+
+image_generation:
+  provider: kie.ai
+  model: nano-banana-2
+  adapter: shared/kie_client.py
+  notes: >
+    Same provider/model as Mind Patterns. Visual style differs
+    deliberately, per the report's own constraint (§1.4b): document/data-
+    graphic montage (capex curves, job-posting indices, screenshot-style
+    evidence cards), never broadcast-news-clip style (CLAUDE.md section
+    2) and never Mind Patterns' flat-illustration concept-art look -
+    prompts/thumbnail_gen/delta_ledger_v1.md and
+    prompts/asset_gen/delta_ledger_v1.md encode this.
+
+video_generation: []  # same as Mind Patterns - still-image + pan/zoom, not motion clips
+
+stock_footage:
+  provider: pixabay
+  adapter: shared/pixabay_client.py
+  notes: >
+    Same provider as Mind Patterns. Expect a lower stock-hit-rate for
+    this niche (data centers, earnings calls, named executives are far
+    less common in a general stock library than "person looking
+    thoughtful") - the AI-generation fallback (docs/adr/0019) will carry
+    more of this channel's visual load than Mind Patterns'.
+
+content_relevance_check:
+  provider: anthropic
+  model: claude-opus-4-8
+  adapter: shared/llm_client.py (generate_json_vision)
+  notes: >
+    Same two call sites/mechanism as Mind Patterns (asset_gen relevance
+    check, quality_gate edit-coherence check) - shared prompt files
+    (prompts/asset_gen/relevance_check_v1.md,
+    prompts/quality_gate/edit_coherence_v1.md), not channel-specific.

@@ -1,6 +1,6 @@
-"""Generates one daily video brief for psychology_behavior_daily, per
-prompts/idea_gen/v1.md. Reads real trend/policy signals + the last N
-briefs (to avoid repeats) + the trusted-concept grounding list, and asks
+"""Generates one daily video brief for one channel, per
+prompts/idea_gen/<slug>_v1.md. Reads real trend/policy signals + the last
+N briefs (to avoid repeats) + the trusted-concept grounding list, and asks
 Claude for a structured brief (CLAUDE.md section 6.1 originality intent).
 """
 
@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 from sqlalchemy import select
 
-from shared.db import get_session
+from shared.db import get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import (
     CompetitorInsight,
@@ -24,26 +24,33 @@ from shared.models import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-PROMPT_PATH = ROOT / "prompts" / "idea_gen" / "v1.md"
-SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
-SUB_NICHES_PATH = ROOT / "config" / "sub_niches.yaml"
 
-NICHE = "psychology_behavior_daily"
-PILOT_CHANNEL = "psychology_behavior_daily_pilot"  # placeholder until a real channel exists (Phase 2 uploader)
 LOOKBACK = timedelta(days=7)
 RECENT_BRIEFS_LIMIT = 10
 
 
-def _sub_niche_names() -> list[str]:
-    doc = yaml.safe_load(SUB_NICHES_PATH.read_text(encoding="utf-8"))
+def _prompt_path(slug: str) -> Path:
+    return ROOT / "prompts" / "idea_gen" / f"{slug}_v1.md"
+
+
+def _sources_path(slug: str) -> Path:
+    return ROOT / "config" / "channels" / slug / "sources.yaml"
+
+
+def _sub_niches_path(slug: str) -> Path:
+    return ROOT / "config" / "channels" / slug / "sub_niches.yaml"
+
+
+def _sub_niche_names(slug: str) -> list[str]:
+    doc = yaml.safe_load(_sub_niches_path(slug).read_text(encoding="utf-8"))
     return [entry["name"] for entry in doc["sub_niches"]]
 
 
-def _brief_schema() -> dict:
+def _brief_schema(slug: str) -> dict:
     return {
         "type": "object",
         "properties": {
-            "sub_niche": {"type": "string", "enum": _sub_niche_names(), "description": "One name from config/sub_niches.yaml"},
+            "sub_niche": {"type": "string", "enum": _sub_niche_names(slug), "description": "One name from config/channels/<slug>/sub_niches.yaml"},
             "concept_anchor": {
                 "type": "string",
                 "maxLength": 150,
@@ -68,12 +75,12 @@ def _brief_schema() -> dict:
     }
 
 
-async def _recent_trend_context(limit: int = 10) -> str:
+async def _recent_trend_context(niche: str, limit: int = 10) -> str:
     since = datetime.now(timezone.utc) - LOOKBACK
     async with get_session() as session:
         result = await session.execute(
             select(TrendSnapshot)
-            .where(TrendSnapshot.category == NICHE, TrendSnapshot.collected_at >= since)
+            .where(TrendSnapshot.category == niche, TrendSnapshot.collected_at >= since)
             .order_by(TrendSnapshot.value.desc())
             .limit(limit)
         )
@@ -98,11 +105,11 @@ async def _recent_policy_context(limit: int = 5) -> str:
     return "\n".join(f"- [{r.source}] {r.title}" for r in rows)
 
 
-async def _recent_briefs_context() -> str:
+async def _recent_briefs_context(channel_id) -> str:
     async with get_session() as session:
         result = await session.execute(
             select(Video)
-            .where(Video.niche == NICHE)
+            .where(Video.channel_id == channel_id)
             .order_by(Video.created_at.desc())
             .limit(RECENT_BRIEFS_LIMIT)
         )
@@ -112,14 +119,14 @@ async def _recent_briefs_context() -> str:
     return "\n".join(f"- [{v.sub_niche or 'unset'}] {v.concept_anchor}: {v.title}" for v in rows if v.concept_anchor)
 
 
-async def _recent_lessons_context(limit: int = 5) -> str:
+async def _recent_lessons_context(channel_id, limit: int = 5) -> str:
     """performance_analyzer's structured verdicts (CLAUDE.md section 6's
     feedback loop) - real +7d-analytics-grounded lessons, not guesses."""
     async with get_session() as session:
         result = await session.execute(
             select(PerformanceLesson, Video)
             .join(Video, PerformanceLesson.video_id == Video.id)
-            .where(Video.niche == NICHE)
+            .where(Video.channel_id == channel_id)
             .order_by(PerformanceLesson.created_at.desc())
             .limit(limit)
         )
@@ -133,15 +140,18 @@ async def _recent_lessons_context(limit: int = 5) -> str:
     )
 
 
-async def _recent_competitor_patterns_context(limit: int = 5) -> str:
+async def _recent_competitor_patterns_context(slug: str, limit: int = 5) -> str:
     """competitor_scout's real, structural-only findings (hook type,
     beat/pacing shape, Pulse Score) from >=1M-view videos in this niche -
     never the transcript/wording, see CompetitorInsight's own docstring.
-    Signal for hook/pacing *shape*, never content to imitate."""
+    Signal for hook/pacing *shape*, never content to imitate. Scoped to
+    this channel's own sub-niches - a psychology channel's hook/pacing
+    patterns aren't useful signal for an AI-economy channel's briefs."""
+    sub_niche_names = _sub_niche_names(slug)
     async with get_session() as session:
         result = await session.execute(
             select(CompetitorInsight)
-            .where(CompetitorInsight.status == "analyzed")
+            .where(CompetitorInsight.status == "analyzed", CompetitorInsight.sub_niche.in_(sub_niche_names))
             .order_by(CompetitorInsight.analyzed_at.desc())
             .limit(limit)
         )
@@ -156,25 +166,28 @@ async def _recent_competitor_patterns_context(limit: int = 5) -> str:
     )
 
 
-def _system_prompt() -> str:
-    prompt = PROMPT_PATH.read_text(encoding="utf-8")
-    sources = SOURCES_PATH.read_text(encoding="utf-8")
-    sub_niches = SUB_NICHES_PATH.read_text(encoding="utf-8")
+def _system_prompt(slug: str) -> str:
+    prompt = _prompt_path(slug).read_text(encoding="utf-8")
+    sources = _sources_path(slug).read_text(encoding="utf-8")
+    sub_niches = _sub_niches_path(slug).read_text(encoding="utf-8")
     return (
-        f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
-        f"\n\n---\n\n# config/sub_niches.yaml\n\n```yaml\n{sub_niches}\n```"
+        f"{prompt}\n\n---\n\n# config/channels/{slug}/sources.yaml\n\n```yaml\n{sources}\n```"
+        f"\n\n---\n\n# config/channels/{slug}/sub_niches.yaml\n\n```yaml\n{sub_niches}\n```"
     )
 
 
-async def run_idea_gen() -> str:
-    trend_context = await _recent_trend_context()
+async def run_idea_gen(channel_id: uuid.UUID) -> str:
+    async with get_session() as session:
+        channel = await get_channel(session, channel_id)
+
+    trend_context = await _recent_trend_context(channel.niche)
     policy_context = await _recent_policy_context()
-    briefs_context = await _recent_briefs_context()
-    lessons_context = await _recent_lessons_context()
-    competitor_context = await _recent_competitor_patterns_context()
+    briefs_context = await _recent_briefs_context(channel_id)
+    lessons_context = await _recent_lessons_context(channel_id)
+    competitor_context = await _recent_competitor_patterns_context(channel.slug)
 
     user_prompt = (
-        f"## Recent trend signals (category={NICHE}, last 7 days)\n{trend_context}\n\n"
+        f"## Recent trend signals (category={channel.niche}, last 7 days)\n{trend_context}\n\n"
         f"## Recent platform/policy updates (last 7 days)\n{policy_context}\n\n"
         f"## Recent video briefs (avoid repeating these concept anchors and sub-niches)\n{briefs_context}\n\n"
         f"## Recent performance_analyzer lessons (real +7d results from past videos - apply these, don't repeat known mistakes)\n{lessons_context}\n\n"
@@ -183,7 +196,9 @@ async def run_idea_gen() -> str:
     )
 
     client = LLMClient()
-    brief = await client.generate_json(prompt=user_prompt, schema=_brief_schema(), system=_system_prompt())
+    brief = await client.generate_json(
+        prompt=user_prompt, schema=_brief_schema(channel.slug), system=_system_prompt(channel.slug)
+    )
 
     brief_text = (
         f"Sub-niche: {brief['sub_niche']}\n"
@@ -198,8 +213,9 @@ async def run_idea_gen() -> str:
         session.add(
             Video(
                 id=video_id,
-                channel=PILOT_CHANNEL,
-                niche=NICHE,
+                channel=channel.name,
+                channel_id=channel.id,
+                niche=channel.niche,
                 state=VideoState.IDEA,
                 title=brief["title"],
                 sub_niche=brief["sub_niche"],

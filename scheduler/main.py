@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from shared.config import settings
 from shared.db import get_session
-from shared.models import StateTransition, Video, VideoState
+from shared.models import Channel, StateTransition, Video, VideoState
 from shared.queue import enqueue
 
 logger = logging.getLogger(__name__)
@@ -33,8 +33,16 @@ async def heartbeat(ctx) -> None:
         await r.aclose()
 
 
+async def _active_channels(session) -> list[Channel]:
+    result = await session.execute(select(Channel).where(Channel.status == "active"))
+    return list(result.scalars().all())
+
+
 async def trigger_competitor_scout(ctx) -> None:
-    await enqueue("scout_competitors", queue_name="competitor_scout")
+    async with get_session() as session:
+        channels = await _active_channels(session)
+    for channel in channels:
+        await enqueue("scout_competitors", str(channel.id), queue_name="competitor_scout")
 
 
 async def trigger_trend_collection(ctx) -> None:
@@ -54,7 +62,10 @@ async def trigger_report_build(ctx) -> None:
 
 
 async def trigger_idea_gen(ctx) -> None:
-    await enqueue("generate_idea", queue_name="idea_gen")
+    async with get_session() as session:
+        channels = await _active_channels(session)
+    for channel in channels:
+        await enqueue("generate_idea", str(channel.id), queue_name="idea_gen")
 
 
 async def trigger_script_gen(ctx) -> None:
@@ -241,17 +252,31 @@ async def self_heal_pipeline(ctx) -> None:
     time on schedule). It doesn't "pick an eligible video" like every
     other stage, so it needs its own check: re-trigger it if the most
     recently created video is older than one cadence + slack.
+
+    Per-channel, not one global "latest video created anywhere" check
+    (found live 2026-08-22, multi-channel rollout): a healthy channel
+    producing videos on schedule would otherwise mask a second channel's
+    idea_gen silently dying - the exact failure class this docstring
+    already describes, just per-channel instead of system-wide.
     """
     now = datetime.now(timezone.utc)
     async with get_session() as session:
-        latest_created_at = await session.scalar(select(Video.created_at).order_by(Video.created_at.desc()).limit(1))
-        if latest_created_at is None or latest_created_at < now - timedelta(minutes=IDEA_GEN_STALE_MINUTES):
-            logger.info(
-                "self_heal: no new video created in over %dmin (latest=%s), re-triggering idea_gen",
-                IDEA_GEN_STALE_MINUTES,
-                latest_created_at,
+        channels = await _active_channels(session)
+        for channel in channels:
+            latest_created_at = await session.scalar(
+                select(Video.created_at)
+                .where(Video.channel_id == channel.id)
+                .order_by(Video.created_at.desc())
+                .limit(1)
             )
-            await enqueue("generate_idea", queue_name="idea_gen")
+            if latest_created_at is None or latest_created_at < now - timedelta(minutes=IDEA_GEN_STALE_MINUTES):
+                logger.info(
+                    "self_heal: no new video created for channel=%s in over %dmin (latest=%s), re-triggering idea_gen",
+                    channel.slug,
+                    IDEA_GEN_STALE_MINUTES,
+                    latest_created_at,
+                )
+                await enqueue("generate_idea", str(channel.id), queue_name="idea_gen")
 
         for state, extra_where, queue_name, function_name, stale_minutes in STALE_CHECKS:
             conditions = [Video.state == state]

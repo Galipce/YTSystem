@@ -55,6 +55,9 @@ class Channel(Base):
     youtube_category_id: Mapped[str] = mapped_column(String(8), nullable=False, default="27")  # YouTube video category, e.g. "27" Education
     tts_voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # ElevenLabs voice, per-channel tone
     thumbnail_accent_color: Mapped[str | None] = mapped_column(String(7), nullable=True)  # hex, e.g. "#C41E1E"
+    script_target_words_min: Mapped[int] = mapped_column(Integer, nullable=False, default=1300)
+    script_target_words_max: Mapped[int] = mapped_column(Integer, nullable=False, default=1700)
+    script_min_words_hard_floor: Mapped[int] = mapped_column(Integer, nullable=False, default=1034)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

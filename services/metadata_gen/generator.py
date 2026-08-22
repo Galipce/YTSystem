@@ -20,20 +20,25 @@ from pathlib import Path
 import httpx
 from sqlalchemy import select
 
-from shared.db import claim_oldest_video, get_session
+from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
 
 logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
-PROMPT_PATH = ROOT / "prompts" / "metadata_gen" / "v1.md"
 LOCALIZATION_PROMPT_PATH = ROOT / "prompts" / "metadata_gen" / "localization_v1.md"
-SOURCES_PATH = ROOT / "config" / "psychology_sources.yaml"
 MEDIA_ROOT = ROOT / "data" / "media"
 
-NICHE = "psychology_behavior_daily"  # matches services/idea_gen/generator.py's NICHE - one niche, one channel
 QUERY_CANDIDATES_LOOKBACK = timedelta(days=14)
+
+
+def _prompt_path(slug: str) -> Path:
+    return ROOT / "prompts" / "metadata_gen" / f"{slug}_v1.md"
+
+
+def _sources_path(slug: str) -> Path:
+    return ROOT / "config" / "channels" / slug / "sources.yaml"
 
 # 18 languages spanning YouTube's largest non-English markets / top RPM
 # geos (config/rpm-benchmarks.yaml's country spread) and CLAUDE.md
@@ -95,13 +100,13 @@ METADATA_SCHEMA = {
 }
 
 
-def _system_prompt() -> str:
-    prompt = PROMPT_PATH.read_text(encoding="utf-8")
-    sources = SOURCES_PATH.read_text(encoding="utf-8")
-    return f"{prompt}\n\n---\n\n# config/psychology_sources.yaml\n\n```yaml\n{sources}\n```"
+def _system_prompt(slug: str) -> str:
+    prompt = _prompt_path(slug).read_text(encoding="utf-8")
+    sources = _sources_path(slug).read_text(encoding="utf-8")
+    return f"{prompt}\n\n---\n\n# config/channels/{slug}/sources.yaml\n\n```yaml\n{sources}\n```"
 
 
-async def _recent_query_candidates(limit: int = 15) -> str:
+async def _recent_query_candidates(niche: str, limit: int = 15) -> str:
     """Real phrasings people actually type into YouTube search
     (trend_collector's youtube_autocomplete rows) - per youtube-strategist
     audit (2026-08-17): the channel's own top-ranked video for its exact
@@ -125,7 +130,7 @@ async def _recent_query_candidates(limit: int = 15) -> str:
             select(TrendSnapshot.keyword)
             .where(
                 TrendSnapshot.source == "youtube_autocomplete",
-                TrendSnapshot.category == NICHE,
+                TrendSnapshot.category == niche,
                 TrendSnapshot.collected_at >= since,
             )
         )
@@ -235,6 +240,7 @@ async def run_metadata_gen() -> str | None:
         if video_id is None:
             return None
         video = await session.get(Video, video_id)
+        channel = await get_channel(session, video.channel_id)
 
         manifest = video.assets_manifest
         scenes = manifest["scenes"]
@@ -251,7 +257,7 @@ async def run_metadata_gen() -> str | None:
             f"{i} (starts {scene_starts[i]:.0f}s): {s['narration']}" for i, s in enumerate(scenes)
         )
         specific_candidates = await _video_specific_candidates(video.concept_anchor or video.title)
-        query_candidates = await _recent_query_candidates()
+        query_candidates = await _recent_query_candidates(channel.niche)
         prompt = (
             f"Title: {video.title}\nSub-niche: {video.sub_niche}\n"
             f"Concept anchor: {video.concept_anchor}\nBrief:\n{video.brief}\n\n"
@@ -266,7 +272,7 @@ async def run_metadata_gen() -> str | None:
 
         llm = LLMClient()
         result_json = await llm.generate_json(
-            prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(), max_tokens=4096
+            prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(channel.slug), max_tokens=4096
         )
 
         # Localize the actual title uploader will use (title_variants[0] -

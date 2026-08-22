@@ -1,0 +1,93 @@
+# Grounding corpus for the Delta Ledger channel (services/idea_gen,
+# services/script_gen). This is NOT a corpus to quote or paraphrase from -
+# CLAUDE.md section 2 forbids reused/derived content. It exists so
+# idea_gen/script_gen anchor every video on a verifiable, named claim/
+# actor/number instead of generic "AI is changing everything" narration.
+#
+# Research grounding this file: youtube-strategist agent's real-data
+# channel/format audit, 2026-08-20 (data/strategy_report_2026-08-20.md,
+# sections 1-5). Every figure cited there (Economy Media's outlier ratios,
+# the 19-niche demand table, the CEP-R structural analysis) was pulled
+# live via yt-dlp against real YouTube data, not estimated.
+
+content_style: counter_narrative_evidence_journalism   # the gap between the claimed narrative and the verifiable reality - never generic doom or generic hype
+
+# Editorial scope decision (2026-08-22): AI + general technology industry
+# only. Financial markets/investing is explicitly OUT OF SCOPE - a
+# distinct specialty, deliberately kept off this channel even though it
+# shares some subject matter with capex_dosyalari/cip_ve_platform (AI
+# infrastructure spend, chip industry) - the lens here is always "what is
+# actually happening in tech," never "what should you invest in."
+
+# Credibility heuristic - the report's own explicit warning (§1.4c,
+# "Dürüst riskler"): a wrong financial/factual claim on this channel is
+# both a trust problem and a policy problem, more so than on a softer
+# niche. script_gen must enforce this per-claim, not just per-video.
+credibility_rule: >
+  Only script claims traceable to a named, checkable source: a company's
+  own earnings call/SEC filing, a named report (e.g. an named research
+  org's study), a named journalist's reporting, or a directly-quotable
+  public statement from a named executive/official. Reject any claim that
+  is only "reportedly" or "some say" with no named origin - vague
+  attribution is the tell of an unverifiable claim, not a stylistic
+  choice.
+
+# CEP-R (Concede -> Escalate -> Pivot -> Resolve) - the structural pattern
+# extracted from 3 real 500K+-view videos in this exact niche (report §4).
+# script_gen's prompt encodes the full beat-by-beat template; this is the
+# one-line reference kept alongside the sourcing rules since the two are
+# tightly coupled (the Escalate beat's "named-actor evidence ladder" is
+# where credibility_rule is enforced hardest).
+structural_framework: >
+  Concede (state the consensus view as true, no hedging) -> Escalate
+  (stack 4-6 named, sourced pieces of counter-evidence) -> Pivot (one
+  flat, short reversal sentence) -> Resolve (prove the reversal with more
+  sourced data, then answer the video's own opening question verbatim).
+
+# Named data-source categories idea_gen/script_gen should reach for, by
+# series (config/channels/delta_ledger/sub_niches.yaml) - not a fixed
+# list of URLs (those go stale), but the TYPE of source that makes a claim
+# usable per credibility_rule above.
+trusted_source_types:
+  kanitlar_ai_economy:
+    - "Company earnings call transcripts (direct quotes, not press summaries)"
+    - "SEC filings (10-K/10-Q) for AI-related capex/headcount disclosures"
+    - "Named-analyst reporting from established tech/business press"
+  capex_dosyalari:
+    - "Public data center construction/permitting records"
+    - "Utility/grid capacity filings tied to named data center projects"
+    - "Company capex guidance vs. actual reported spend"
+  is_is_ai_exposure:
+    - "Government/BLS-style job-posting and employment index data"
+    - "Named company hiring/layoff announcements with dates, cross-checked against later re-hiring"
+  slop_ekonomisi:
+    - "Platform policy announcements (e.g. YouTube's own content policy changes)"
+    - "Named studies on AI-generated content volume/engagement"
+  emsal_tarihsel:
+    - "Documented historical case studies (telecom buildout, dot-com capex, prior automation waves) with named companies/dates"
+  cip_ve_platform:
+    - "Semiconductor company earnings/roadmap disclosures"
+    - "Named platform policy or strategy announcements"
+  reaktif_72s:
+    - "Whatever named, sourced event triggered the video - never speculation ahead of confirmed facts"
+
+# Staleness guardrail (report §1.4c, "Dürüst riskler" #3): reactive
+# content ages fastest. idea_gen must keep reaktif_72s to roughly 30% of
+# output - the emsal_tarihsel series is the deliberate evergreen backbone
+# that doesn't depend on the AI news cycle staying hot.
+staleness_rule: >
+  Do not let reaktif_72s dominate rotation - target roughly 30% of output,
+  the rest anchored in the other 6 series (especially emsal_tarihsel,
+  which stays valid regardless of whether AI-specific attention cools).
+
+# Reference channels - studied for FORMAT/pacing conventions only (hook
+# structure, thumbnail system, pacing benchmarks - report §3/§5), never
+# for content or scripts. Never reuse or closely imitate their actual
+# videos (CLAUDE.md section 2's originality requirement).
+format_reference_channels:
+  - name: Economy Media
+    style_notes: "133K-sub outlier (12-17.6x view/sub ratio on AI-economy videos) - 'Why [named actor] [surprising action]' question titles, 'quietly' framing, 8-13min faceless VO + data-graphic montage. The clearest proof this format works at small scale - study pacing/structure only, never its ~35% broadcast-clip usage (CLAUDE.md section 2 - own graphics/documents instead)."
+  - name: How Money Works
+    style_notes: "1.74M subs, system-explainer framing, longer-form (17-22min) once a channel has real authority built up"
+  - name: GEN
+    style_notes: "791K subs, counter-positioning format ('Why Everyone Wants You To Believe...') - proof that a contrarian angle has real demand, not just Economy Media's"

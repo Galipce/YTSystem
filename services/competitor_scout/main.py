@@ -1,11 +1,13 @@
+import uuid
+
 from arq.connections import RedisSettings
 
 from shared.config import settings
 from services.competitor_scout.generator import run_competitor_scout
 
 
-async def scout_competitors(ctx) -> dict | None:
-    return await run_competitor_scout()
+async def scout_competitors(ctx, channel_id: str) -> dict | None:
+    return await run_competitor_scout(uuid.UUID(channel_id))
 
 
 class WorkerSettings:

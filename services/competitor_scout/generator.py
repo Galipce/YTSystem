@@ -24,26 +24,29 @@ from pathlib import Path
 import yaml
 from sqlalchemy import func, select
 
-from shared.db import get_default_channel, get_session
+from shared.db import get_channel, get_session
 from shared.models import CompetitorInsight
 from shared.vidpulse_client import VidPulseClient
 from shared.youtube_client import YouTubeClient
 
 ROOT = Path(__file__).resolve().parents[2]
-SUB_NICHES_PATH = ROOT / "config" / "sub_niches.yaml"
 
 MIN_VIEW_COUNT = 1_000_000
 LOOKBACK_DAYS = 90
 SEARCH_MAX_RESULTS = 10
 
 
-def _sub_niches() -> list[dict]:
-    doc = yaml.safe_load(SUB_NICHES_PATH.read_text(encoding="utf-8"))
+def _sub_niches_path(slug: str) -> Path:
+    return ROOT / "config" / "channels" / slug / "sub_niches.yaml"
+
+
+def _sub_niches(slug: str) -> list[dict]:
+    doc = yaml.safe_load(_sub_niches_path(slug).read_text(encoding="utf-8"))
     return doc["sub_niches"]
 
 
-async def _least_recently_scouted_sub_niche() -> dict:
-    sub_niches = _sub_niches()
+async def _least_recently_scouted_sub_niche(slug: str) -> dict:
+    sub_niches = _sub_niches(slug)
     async with get_session() as session:
         result = await session.execute(
             select(CompetitorInsight.sub_niche, func.max(CompetitorInsight.collected_at)).group_by(
@@ -57,13 +60,13 @@ async def _least_recently_scouted_sub_niche() -> dict:
     return sub_niches[0]
 
 
-async def _discover_candidate() -> CompetitorInsight | None:
-    sub_niche = await _least_recently_scouted_sub_niche()
+async def _discover_candidate(channel_id: uuid.UUID) -> CompetitorInsight | None:
+    async with get_session() as session:
+        channel = await get_channel(session, channel_id)
+    sub_niche = await _least_recently_scouted_sub_niche(channel.slug)
     query = " ".join(sub_niche["keywords"][:2])
     published_after = (datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    async with get_session() as session:
-        channel = await get_default_channel(session)
     client = YouTubeClient(channel)
     results = await client.search_videos(
         query, max_results=SEARCH_MAX_RESULTS, order="viewCount", published_after=published_after
@@ -146,7 +149,12 @@ async def _analyze_candidate(insight_id: uuid.UUID) -> None:
         await session.commit()
 
 
-async def run_competitor_scout() -> dict | None:
+async def run_competitor_scout(channel_id: uuid.UUID) -> dict | None:
+    """`channel_id` only matters for discovery (which channel's
+    config/channels/<slug>/sub_niches.yaml to scout) - the analyze phase
+    picks up whatever's oldest in CompetitorInsight regardless of which
+    channel's discovery run found it, since a structural pattern (hook
+    type/pacing shape) is useful signal across niches, not owned by one."""
     async with get_session() as session:
         result = await session.execute(
             select(CompetitorInsight)
@@ -160,7 +168,7 @@ async def run_competitor_scout() -> dict | None:
         await _analyze_candidate(pending.id)
         return {"action": "analyzed", "youtube_video_id": pending.youtube_video_id}
 
-    candidate = await _discover_candidate()
+    candidate = await _discover_candidate(channel_id)
     if candidate is None:
         return None
     return {"action": "discovered", "youtube_video_id": candidate.youtube_video_id, "sub_niche": candidate.sub_niche}

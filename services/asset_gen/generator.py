@@ -20,7 +20,7 @@ from pathlib import Path
 
 import httpx
 
-from shared.db import claim_oldest_video, get_session
+from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
@@ -30,12 +30,13 @@ from shared.tts_client import TTSClient
 logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
-PROMPT_PATH = ROOT / "prompts" / "asset_gen" / "v1.md"
 RELEVANCE_PROMPT_PATH = ROOT / "prompts" / "asset_gen" / "relevance_check_v1.md"
 MEDIA_ROOT = ROOT / "data" / "media"
 
-# config/models.yaml: voice_generation.voice_id ("River" - Relaxed, Neutral, Informative)
-VOICE_ID = "SAz9YHcvj6GT2YYXdXww"
+
+def _prompt_path(slug: str) -> Path:
+    return ROOT / "prompts" / "asset_gen" / f"{slug}_v1.md"
+
 
 STOCK_CANDIDATES_PER_QUERY = 3
 
@@ -72,8 +73,8 @@ RELEVANCE_SCHEMA = {
 }
 
 
-def _system_prompt() -> str:
-    return PROMPT_PATH.read_text(encoding="utf-8")
+def _system_prompt(slug: str) -> str:
+    return _prompt_path(slug).read_text(encoding="utf-8")
 
 
 def _relevance_system_prompt() -> str:
@@ -229,9 +230,11 @@ async def run_asset_gen() -> str | None:
         if video_id is None:
             return None
         video = await session.get(Video, video_id)
+        channel = await get_channel(session, video.channel_id)
         script = video.script
         shorts_segment = video.shorts_segment
         cta_line = video.cta_line
+        voice_id = channel.tts_voice_id
 
     # Everything below runs with no DB session/transaction open. A prior
     # version held one open for this entire function - across the LLM
@@ -247,7 +250,7 @@ async def run_asset_gen() -> str | None:
     breakdown = await llm.generate_json(
         prompt=f"## Script\n\n{script}\n\n## Shorts segment\n\n{shorts_segment}",
         schema=SCENE_SCHEMA,
-        system=_system_prompt(),
+        system=_system_prompt(channel.slug),
         # The script's full text is echoed back verbatim inside `scenes`,
         # plus an image_prompt per scene - with 15-25 scenes (one every
         # 1-2 sentences, not 4-8 broad ones) the JSON structural overhead
@@ -309,7 +312,7 @@ async def run_asset_gen() -> str | None:
                     "relevance_verified": False,
                 }
 
-        audio_bytes = await tts.synthesize(scene["narration"], voice_id=VOICE_ID)
+        audio_bytes = await tts.synthesize(scene["narration"], voice_id=voice_id)
         audio_name = f"scene_{i}.mp3"
         (video_dir / audio_name).write_bytes(audio_bytes)
 
@@ -324,7 +327,7 @@ async def run_asset_gen() -> str | None:
     # services/assembler for how the video-side keeps this seamless).
     if cta_line and scene_manifest:
         last_scene = scene_manifest[-1]
-        cta_audio_bytes = await tts.synthesize(cta_line, voice_id=VOICE_ID)
+        cta_audio_bytes = await tts.synthesize(cta_line, voice_id=voice_id)
         cta_audio_name = "cta.mp3"
         (video_dir / cta_audio_name).write_bytes(cta_audio_bytes)
         cta_scene = {
@@ -347,7 +350,7 @@ async def run_asset_gen() -> str | None:
     shorts_image_bytes = await _download(shorts_image_urls[0])
     (video_dir / "shorts.png").write_bytes(shorts_image_bytes)
 
-    shorts_audio_bytes = await tts.synthesize(shorts_segment, voice_id=VOICE_ID)
+    shorts_audio_bytes = await tts.synthesize(shorts_segment, voice_id=voice_id)
     (video_dir / "shorts.mp3").write_bytes(shorts_audio_bytes)
 
     stock_count = sum(1 for s in scene_manifest if s["source"] != "ai_generated")

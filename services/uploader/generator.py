@@ -38,22 +38,23 @@ logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
-SUB_NICHES_PATH = ROOT / "config" / "sub_niches.yaml"
 
 
-def _sub_niche_playlist_ids() -> dict[str, str]:
+def _sub_niches_path(slug: str) -> Path:
+    return ROOT / "config" / "channels" / slug / "sub_niches.yaml"
+
+
+def _sub_niche_playlist_ids(slug: str) -> dict[str, str]:
     """name -> playlist_id, skipping any entry without one yet (a
     sub-niche added to the yaml before its playlist is created)."""
-    doc = yaml.safe_load(SUB_NICHES_PATH.read_text(encoding="utf-8"))
+    doc = yaml.safe_load(_sub_niches_path(slug).read_text(encoding="utf-8"))
     return {
         entry["name"]: entry["playlist_id"]
         for entry in doc["sub_niches"]
         if entry.get("playlist_id")
     }
 
-# "Education" - fits a research-grounded psychology-explainer channel
-# better than Entertainment/People & Blogs.
-CATEGORY_ID = "27"
+
 PRIVACY_STATUS = "private"
 # Buffer between upload and going public - long enough for YouTube's own
 # processing (thumbnail/HD encode) to finish, short enough that watch
@@ -79,7 +80,7 @@ def _format_chapters(chapters: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _build_metadata(video: Video) -> dict:
+def _build_metadata(video: Video, channel: Channel) -> dict:
     title = video.metadata_titles[0]["text"]
     description = video.metadata_description
     if video.metadata_chapters:
@@ -90,12 +91,12 @@ def _build_metadata(video: Video) -> dict:
             "title": title,
             "description": description,
             "tags": video.metadata_tags,
-            "categoryId": CATEGORY_ID,
+            "categoryId": channel.youtube_category_id,
             # Required for the later update_video_localizations() call to
             # succeed - found for real: YouTube rejects adding
             # `localizations` with a 400 ("defaultLanguageNotSet") unless
             # the video's own default-language snippet is explicitly
-            # declared. All scripts are English (config/psychology_sources.yaml).
+            # declared. All scripts are English (config/channels/<slug>/sources.yaml).
             "defaultLanguage": "en",
         },
         "status": {
@@ -107,7 +108,7 @@ def _build_metadata(video: Video) -> dict:
     }
 
 
-def _build_shorts_metadata(video: Video) -> dict:
+def _build_shorts_metadata(video: Video, channel: Channel) -> dict:
     """Shorts get their own YouTube video (a distinct upload from the
     long-form one), with its own title/description from metadata_gen
     (shorts_title/shorts_description) - NOT the long-form title reused
@@ -131,7 +132,7 @@ def _build_shorts_metadata(video: Video) -> dict:
             "title": title,
             "description": description,
             "tags": tags,
-            "categoryId": CATEGORY_ID,
+            "categoryId": channel.youtube_category_id,
             "defaultLanguage": "en",
         },
         "status": {
@@ -159,7 +160,7 @@ async def _add_to_playlist(
             logger.warning("uploader: add_video_to_playlist failed for %s (non-fatal): %s", youtube_video_id, exc)
 
     if sub_niche:
-        sub_niche_playlist_id = _sub_niche_playlist_ids().get(sub_niche)
+        sub_niche_playlist_id = _sub_niche_playlist_ids(channel.slug).get(sub_niche)
         if sub_niche_playlist_id:
             try:
                 await client.add_video_to_playlist(youtube_video_id, sub_niche_playlist_id)
@@ -182,7 +183,7 @@ async def upload_video_by_id(video_id) -> str:
         channel = await get_channel(session, video.channel_id)
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
-        metadata = _build_metadata(video)
+        metadata = _build_metadata(video, channel)
         localizations = video.localizations
         from_state = video.state
         sub_niche = video.sub_niche
@@ -247,7 +248,7 @@ async def upload_shorts_by_id(video_id) -> str:
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
         shorts_bytes = (MEDIA_ROOT / video.shorts_video_path).read_bytes()
-        metadata = _build_shorts_metadata(video)
+        metadata = _build_shorts_metadata(video, channel)
 
     client = YouTubeClient(channel)
     shorts_youtube_video_id = await client.upload_video(shorts_bytes, metadata)

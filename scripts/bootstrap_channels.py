@@ -23,10 +23,27 @@ from shared.models import Channel, Video
 
 # Today's real hardcoded per-channel constants, being moved into the DB -
 # see services/asset_gen/generator.py VOICE_ID, services/thumbnail_gen/
-# generator.py ACCENT_COLOR, services/uploader/generator.py CATEGORY_ID.
+# generator.py ACCENT_COLOR, services/uploader/generator.py CATEGORY_ID,
+# services/script_gen/generator.py's former TARGET_WORDS_MIN/MAX and
+# MIN_WORDS_HARD_FLOOR (measured from Mind Patterns' own TTS voice at
+# ~188 words/minute for its 7-9min target).
 MIND_PATTERNS_TTS_VOICE_ID = "SAz9YHcvj6GT2YYXdXww"
 MIND_PATTERNS_ACCENT_COLOR = "#C41E1E"
 MIND_PATTERNS_CATEGORY_ID = "27"
+MIND_PATTERNS_WORDS_MIN = 1300
+MIND_PATTERNS_WORDS_MAX = 1700
+MIND_PATTERNS_WORDS_FLOOR = 1034
+
+# Delta Ledger's targets come from its own market research
+# (data/strategy_report_2026-08-20.md §4.5/§5.2: 9-13min fits a new
+# specialist channel), not copied from Mind Patterns - estimated at the
+# same ~188 wpm pending this channel's own TTS voice choice (tts_voice_id
+# stays NULL here, see config/channels/delta_ledger/models.yaml).
+DELTA_LEDGER_ACCENT_COLOR = "#C41E1E"  # same "verdict split" red-accent system, report §3.4
+DELTA_LEDGER_CATEGORY_ID = "28"  # "Science & Technology"
+DELTA_LEDGER_WORDS_MIN = 1700
+DELTA_LEDGER_WORDS_MAX = 2450
+DELTA_LEDGER_WORDS_FLOOR = 1400
 
 
 async def main() -> None:
@@ -49,6 +66,9 @@ async def main() -> None:
         mind_patterns.youtube_category_id = MIND_PATTERNS_CATEGORY_ID
         mind_patterns.tts_voice_id = MIND_PATTERNS_TTS_VOICE_ID
         mind_patterns.thumbnail_accent_color = MIND_PATTERNS_ACCENT_COLOR
+        mind_patterns.script_target_words_min = MIND_PATTERNS_WORDS_MIN
+        mind_patterns.script_target_words_max = MIND_PATTERNS_WORDS_MAX
+        mind_patterns.script_min_words_hard_floor = MIND_PATTERNS_WORDS_FLOOR
 
         delta_ledger = (
             await session.execute(select(Channel).where(Channel.slug == "delta_ledger"))
@@ -59,8 +79,14 @@ async def main() -> None:
         delta_ledger.name = "Delta Ledger"
         delta_ledger.niche = "ai_tech_reality_check"
         delta_ledger.status = "placeholder"
-        # youtube_* credential fields stay NULL until the real channel +
-        # OAuth client exist - status flips to "active" at that point.
+        delta_ledger.youtube_category_id = DELTA_LEDGER_CATEGORY_ID
+        delta_ledger.thumbnail_accent_color = DELTA_LEDGER_ACCENT_COLOR
+        delta_ledger.script_target_words_min = DELTA_LEDGER_WORDS_MIN
+        delta_ledger.script_target_words_max = DELTA_LEDGER_WORDS_MAX
+        delta_ledger.script_min_words_hard_floor = DELTA_LEDGER_WORDS_FLOOR
+        # youtube_client_id/secret/refresh_token/playlist_id and
+        # tts_voice_id stay NULL until the real channel + OAuth client +
+        # voice choice exist - status flips to "active" at that point.
 
         await session.flush()  # need mind_patterns.id before the backfill UPDATE
 

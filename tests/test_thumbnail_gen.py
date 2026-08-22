@@ -21,7 +21,7 @@ def test_thumbnail_schema_shape():
 def test_system_prompt_has_thumbnail_rules():
     from services.thumbnail_gen.generator import _system_prompt
 
-    prompt = _system_prompt()
+    prompt = _system_prompt("mind_patterns")
     assert "2-4 words" in prompt
     assert "ALL CAPS" in prompt
 
@@ -38,7 +38,7 @@ def test_burn_text_produces_a_correctly_sized_jpeg():
     buf = BytesIO()
     base.save(buf, format="PNG")
 
-    result = burn_text(buf.getvalue(), "SHOCKING TRUTH")
+    result = burn_text(buf.getvalue(), "SHOCKING TRUTH", (196, 30, 30))
 
     out_img = Image.open(BytesIO(result))
     assert out_img.size == THUMBNAIL_SIZE

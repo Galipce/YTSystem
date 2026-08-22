@@ -11,14 +11,17 @@ from pathlib import Path
 import httpx
 from PIL import Image, ImageDraw, ImageFont
 
-from shared.db import claim_oldest_video, get_session
+from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 
 ROOT = Path(__file__).resolve().parents[2]
-PROMPT_PATH = ROOT / "prompts" / "thumbnail_gen" / "v1.md"
 MEDIA_ROOT = ROOT / "data" / "media"
+
+
+def _prompt_path(slug: str) -> Path:
+    return ROOT / "prompts" / "thumbnail_gen" / f"{slug}_v1.md"
 
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 THUMBNAIL_SIZE = (1280, 720)  # YouTube's recommended thumbnail resolution
@@ -34,12 +37,17 @@ LEFT_MARGIN = 60
 BOTTOM_MARGIN = 60
 BOX_PADDING = 24
 MAX_TEXT_WIDTH_FRAC = 0.75
-# Locked brand accent - same red across every thumbnail is the single
-# biggest driver of feed recognition per the same audit (every
-# high-performing channel measured used exactly one accent color,
-# channel-wide, never varying). Do not change this per-video.
-ACCENT_COLOR = (196, 30, 30)  # #C41E1E
 TEXT_COLOR = "white"
+
+
+def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
+    """channel.thumbnail_accent_color, e.g. "#C41E1E" - locked per channel
+    (not per-video) per the youtube-strategist audit: same accent color
+    across every thumbnail is the single biggest driver of feed
+    recognition, every high-performing channel measured used exactly one,
+    channel-wide, never varying."""
+    h = hex_color.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
 
 THUMBNAIL_SCHEMA = {
     "type": "object",
@@ -52,8 +60,8 @@ THUMBNAIL_SCHEMA = {
 }
 
 
-def _system_prompt() -> str:
-    return PROMPT_PATH.read_text(encoding="utf-8")
+def _system_prompt(slug: str) -> str:
+    return _prompt_path(slug).read_text(encoding="utf-8")
 
 
 async def _download(url: str) -> bytes:
@@ -74,7 +82,7 @@ def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> ImageFont
     return ImageFont.truetype(FONT_PATH, MIN_FONT_SIZE)
 
 
-def burn_text(image_bytes: bytes, text: str) -> bytes:
+def burn_text(image_bytes: bytes, text: str, accent_color: tuple[int, int, int]) -> bytes:
     img = Image.open(BytesIO(image_bytes)).convert("RGB").resize(THUMBNAIL_SIZE)
     draw = ImageDraw.Draw(img)
 
@@ -90,7 +98,7 @@ def burn_text(image_bytes: bytes, text: str) -> bytes:
     box_bottom = THUMBNAIL_SIZE[1] - BOTTOM_MARGIN
     box_top = box_bottom - text_h - 2 * BOX_PADDING - bbox[1]
     box_right = box_left + text_w + 2 * BOX_PADDING
-    draw.rectangle([box_left, box_top, box_right, box_bottom], fill=ACCENT_COLOR)
+    draw.rectangle([box_left, box_top, box_right, box_bottom], fill=accent_color)
 
     text_x = box_left + BOX_PADDING - bbox[0]
     text_y = box_top + BOX_PADDING - bbox[1]
@@ -109,19 +117,20 @@ async def run_thumbnail_gen() -> str | None:
         if video_id is None:
             return None
         video = await session.get(Video, video_id)
+        channel = await get_channel(session, video.channel_id)
 
         llm = LLMClient()
         concept = await llm.generate_json(
             prompt=f"Title: {video.title}\nConcept: {video.concept_anchor}\nBrief:\n{video.brief}",
             schema=THUMBNAIL_SCHEMA,
-            system=_system_prompt(),
+            system=_system_prompt(channel.slug),
             max_tokens=1024,
         )
 
         kie = KieClient()
         image_urls = await kie.generate_image(concept["image_prompt"], aspect_ratio="16:9", resolution="1K")
         image_bytes = await _download(image_urls[0])
-        final_bytes = burn_text(image_bytes, concept["thumbnail_text"].upper())
+        final_bytes = burn_text(image_bytes, concept["thumbnail_text"].upper(), _hex_to_rgb(channel.thumbnail_accent_color))
 
         video_dir = MEDIA_ROOT / str(video.id)
         video_dir.mkdir(parents=True, exist_ok=True)
