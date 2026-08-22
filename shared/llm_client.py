@@ -103,7 +103,15 @@ class LLMClient:
             messages=[{"role": "user", "content": prompt}],
         )
         text = "".join(block.text for block in response.content if block.type == "text")
-        return json.loads(text)
+        # strict=False: a routed/free model echoing back long narration
+        # text sometimes emits a literal unescaped control character
+        # (e.g. a raw newline inside a string value) instead of properly
+        # escaping it - found live 2026-08-23, asset_gen's scene
+        # breakdown (its "narration" fields echo multi-sentence script
+        # chunks back verbatim). Strict JSON rejects that outright;
+        # strict=False accepts literal control characters inside strings,
+        # which is the only thing this relaxes.
+        return json.loads(text, strict=False)
 
     async def _generate_json_routed(
         self, prompt: str, schema: dict, system: str | None, model: str, max_tokens: int
@@ -139,7 +147,7 @@ class LLMClient:
         )
         text = "".join(block.text for block in response.content if block.type == "text")
         match = _JSON_BLOCK_RE.search(text)
-        return json.loads(match.group(1) if match else text)
+        return json.loads(match.group(1) if match else text, strict=False)  # see generate_json's strict=False comment
 
     async def generate_json_vision(
         self,
@@ -187,7 +195,7 @@ class LLMClient:
             messages=[{"role": "user", "content": content}],
         )
         text = "".join(block.text for block in response.content if block.type == "text")
-        return json.loads(text)
+        return json.loads(text, strict=False)  # see generate_json's strict=False comment
 
     async def _generate_json_vision_routed(
         self, content: list[dict], schema: dict, system: str | None, model: str, max_tokens: int
@@ -214,4 +222,4 @@ class LLMClient:
         )
         text = "".join(block.text for block in response.content if block.type == "text")
         match = _JSON_BLOCK_RE.search(text)
-        return json.loads(match.group(1) if match else text)
+        return json.loads(match.group(1) if match else text, strict=False)  # see generate_json's strict=False comment
