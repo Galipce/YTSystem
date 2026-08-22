@@ -14,6 +14,7 @@ is exactly the pattern YouTube's 2026 inauthentic-content enforcement
 targets.
 """
 
+import asyncio
 import logging
 import uuid
 from pathlib import Path
@@ -158,6 +159,28 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
                 "asset_gen: relevance check errored (attempt %d/3): %s", attempt + 1, exc
             )
     return False, f"relevance check errored after 3 attempts: {last_exc}"
+
+
+async def _safe_synthesize(tts: TTSClient, text: str, voice_id: str) -> bytes:
+    """Unlike relevance checks, a scene's narration audio has no fallback
+    to fail closed onto - every scene needs its own audio, there's no
+    "skip it and move on" that makes sense. Found live 2026-08-23: an
+    unhandled transient ElevenLabs 401 crashed run_asset_gen outright,
+    discarding every scene's already-generated (Kie.ai-billed) visual
+    work from earlier in the same run. Bounded retry first; if it's
+    still failing after 3 attempts, let it raise - a real, persistent
+    outage should fail the job loudly (retried by the scheduler later),
+    not silently ship a video with missing audio."""
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        try:
+            return await tts.synthesize(text, voice_id=voice_id)
+        except Exception as exc:
+            last_exc = exc
+            logger.warning("asset_gen: TTS synthesis errored (attempt %d/3): %s", attempt + 1, exc)
+            if attempt < 2:
+                await asyncio.sleep(2)
+    raise last_exc
 
 
 async def _pick_stock_asset(
@@ -312,7 +335,7 @@ async def run_asset_gen() -> str | None:
                     "relevance_verified": False,
                 }
 
-        audio_bytes = await tts.synthesize(scene["narration"], voice_id=voice_id)
+        audio_bytes = await _safe_synthesize(tts, scene["narration"], voice_id)
         audio_name = f"scene_{i}.mp3"
         (video_dir / audio_name).write_bytes(audio_bytes)
 
@@ -327,7 +350,7 @@ async def run_asset_gen() -> str | None:
     # services/assembler for how the video-side keeps this seamless).
     if cta_line and scene_manifest:
         last_scene = scene_manifest[-1]
-        cta_audio_bytes = await tts.synthesize(cta_line, voice_id=voice_id)
+        cta_audio_bytes = await _safe_synthesize(tts, cta_line, voice_id)
         cta_audio_name = "cta.mp3"
         (video_dir / cta_audio_name).write_bytes(cta_audio_bytes)
         cta_scene = {
@@ -350,7 +373,7 @@ async def run_asset_gen() -> str | None:
     shorts_image_bytes = await _download(shorts_image_urls[0])
     (video_dir / "shorts.png").write_bytes(shorts_image_bytes)
 
-    shorts_audio_bytes = await tts.synthesize(shorts_segment, voice_id=voice_id)
+    shorts_audio_bytes = await _safe_synthesize(tts, shorts_segment, voice_id)
     (video_dir / "shorts.mp3").write_bytes(shorts_audio_bytes)
 
     stock_count = sum(1 for s in scene_manifest if s["source"] != "ai_generated")
