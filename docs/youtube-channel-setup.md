@@ -22,12 +22,12 @@ Manual steps (needs the owner's Google account — cannot be automated):
    take time.
 7. **Settings → Channel → Advanced settings**: set "Audience" to **not
    made for kids** (adult psychology content) and the correct country.
-8. **Customization → Basic info**: upload `assets/branding/profile.png`
+8. **Customization → Basic info**: upload `assets/branding/mind_patterns/profile.png`
    as the picture (manual — no API for this, see
-   `assets/branding/README.md`).
+   `assets/branding/mind_patterns/README.md`).
 9. Once the channel exists, confirm the OAuth token resolves to it
-   (`python -m scripts.apply_channel_branding` prints the channel ID
-   first) and run that script to apply the banner + watermark
+   (`python -m scripts.apply_channel_branding mind_patterns` prints the
+   channel ID first) and run that script to apply the banner + watermark
    automatically.
 
 Not part of channel creation, but next in line once uploads start:

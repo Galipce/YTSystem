@@ -1,11 +1,12 @@
-"""One-off setup script - run once, after the YouTube channel exists and
-YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN in .env are authenticated against
-the Google account that owns it.
+"""One-off setup script - run once per channel, after that channel's
+YouTube channel exists and the `channels` table row has real, working
+OAuth credentials (see scripts/bootstrap_channels.py).
 
-Applies the banner (assets/branding/banner.png, 2560x1440) and the video
-watermark (assets/branding/watermark.png) via the YouTube Data API.
+Applies the banner (assets/branding/<slug>/banner.png, 2560x1440) and
+the video watermark (assets/branding/<slug>/watermark.png) via the
+YouTube Data API.
 
-NOT covered here - the profile picture (assets/branding/profile.png)
+NOT covered here - the profile picture (assets/branding/<slug>/profile.png)
 isn't settable via the YouTube Data API at all; it's tied to the
 Google/Brand Account identity and must be uploaded manually via YouTube
 Studio (Customization > Basic info > Picture) or the Google Account
@@ -25,8 +26,14 @@ from shared.models import Channel
 from shared.youtube_client import YouTubeClient
 
 ROOT = Path(__file__).resolve().parents[1]
-BANNER_PATH = ROOT / "assets" / "branding" / "banner.png"
-WATERMARK_PATH = ROOT / "assets" / "branding" / "watermark.png"
+
+
+def _banner_path(slug: str) -> Path:
+    return ROOT / "assets" / "branding" / slug / "banner.png"
+
+
+def _watermark_path(slug: str) -> Path:
+    return ROOT / "assets" / "branding" / slug / "watermark.png"
 
 
 async def main() -> None:
@@ -39,11 +46,11 @@ async def main() -> None:
     channel_id = await client.get_my_channel_id()
     print(f"Channel ID: {channel_id}")
 
-    banner_url = await client.upload_channel_banner(BANNER_PATH.read_bytes())
+    banner_url = await client.upload_channel_banner(_banner_path(slug).read_bytes())
     await client.apply_channel_banner(channel_id, banner_url)
     print("Banner applied.")
 
-    await client.set_watermark(channel_id, WATERMARK_PATH.read_bytes())
+    await client.set_watermark(channel_id, _watermark_path(slug).read_bytes())
     print("Watermark applied.")
 
     print(
