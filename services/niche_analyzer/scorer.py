@@ -27,7 +27,7 @@ from pathlib import Path
 import yaml
 from sqlalchemy import insert, select
 
-from shared.db import get_session
+from shared.db import get_default_channel, get_session
 from shared.models import NicheScore, TrendSnapshot
 from shared.youtube_client import YouTubeClient
 
@@ -113,7 +113,9 @@ def _rpm_score(niche: str, geo: str, rpm_doc: dict) -> float:
 
 async def run_scoring() -> int:
     categories, geos, rpm_doc = _load_config()
-    client = YouTubeClient()
+    async with get_session() as session:
+        channel = await get_default_channel(session)
+    client = YouTubeClient(channel)
     rows = []
 
     for entry in categories:

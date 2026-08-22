@@ -1,14 +1,34 @@
 import json
+import uuid
 
 import pytest
 
 from shared.config import settings
+from shared.models import Channel
 from shared.youtube_client import UPLOAD_BASE, YouTubeClient
+
+
+def _real_channel() -> Channel:
+    """Not persisted - YouTubeClient only reads attributes off this, never
+    queries the DB with it. Sources today's real credentials straight from
+    settings so these two real-API tests keep exercising the actual
+    configured account, same as before the multi-channel migration."""
+    return Channel(
+        id=uuid.uuid4(),
+        slug="test",
+        name="test",
+        niche="test",
+        youtube_client_id=settings.youtube_client_id,
+        youtube_client_secret=settings.youtube_client_secret,
+        youtube_refresh_token=settings.youtube_refresh_token,
+        youtube_proxy_url=settings.youtube_proxy_url,
+        youtube_daily_quota_units=settings.youtube_daily_quota_units,
+    )
 
 
 @pytest.mark.asyncio
 async def test_get_trending_videos_real_call():
-    client = YouTubeClient()
+    client = YouTubeClient(_real_channel())
     try:
         videos = await client.get_trending_videos(region_code="US", max_results=2)
     except Exception as exc:
@@ -26,7 +46,7 @@ async def test_get_my_channel_id_real_call_or_expected_no_channel_error():
     either resolves it for real, or (e.g. a differently-scoped token in
     some other environment) hits the expected "no channel" error, never a
     silent failure."""
-    client = YouTubeClient()
+    client = YouTubeClient(_real_channel())
     try:
         channel_id = await client.get_my_channel_id()
         assert isinstance(channel_id, str) and channel_id

@@ -8,6 +8,7 @@ re-mint one per call.
 
 import json
 import logging
+from typing import TYPE_CHECKING
 
 import httpx
 from redis.asyncio import Redis
@@ -15,13 +16,15 @@ from redis.asyncio import Redis
 from shared.config import settings
 from shared.quota import YouTubeQuotaTracker
 
+if TYPE_CHECKING:
+    from shared.models import Channel
+
 logger = logging.getLogger(__name__)
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API_BASE = "https://www.googleapis.com/youtube/v3"
 UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3"
 ANALYTICS_BASE = "https://youtubeanalytics.googleapis.com/v2"
-ACCESS_TOKEN_KEY = "yt_access_token"
 
 # Approximate per-call costs, per YouTube Data API v3 quota docs.
 COST_VIDEOS_LIST = 1
@@ -33,15 +36,29 @@ COST_PLAYLIST_INSERT = 50
 
 
 class YouTubeClient:
-    def __init__(self, redis: Redis | None = None):
+    """`channel` supplies this client's own credentials/quota - each
+    channel is its own separate Google Cloud OAuth client/project, so
+    nothing here reads the process-wide `settings` singleton anymore
+    (found live 2026-08-22: that was fine for one channel, but a second
+    channel's cached access token / quota counter would otherwise collide
+    with the first's under a shared global redis key)."""
+
+    def __init__(self, channel: "Channel", redis: Redis | None = None):
+        self._channel_id = str(channel.id)
+        self._client_id = channel.youtube_client_id
+        self._client_secret = channel.youtube_client_secret
+        self._refresh_token = channel.youtube_refresh_token
+        self._token_key = f"yt_access_token:{channel.id}"
         self._redis = redis or Redis.from_url(settings.redis_url)
-        self._quota = YouTubeQuotaTracker(self._redis)
+        self._quota = YouTubeQuotaTracker(
+            self._redis, channel_id=self._channel_id, daily_quota_units=channel.youtube_daily_quota_units
+        )
         # Every httpx.AsyncClient() in this file is constructed with
         # proxy=self._proxy - None (direct connection) unless configured.
-        self._proxy = settings.youtube_proxy_url or None
+        self._proxy = channel.youtube_proxy_url or None
 
     async def _get_access_token(self) -> str:
-        cached = await self._redis.get(ACCESS_TOKEN_KEY)
+        cached = await self._redis.get(self._token_key)
         if cached:
             return cached.decode() if isinstance(cached, bytes) else cached
 
@@ -49,9 +66,9 @@ class YouTubeClient:
             resp = await client.post(
                 TOKEN_URL,
                 data={
-                    "client_id": settings.youtube_client_id,
-                    "client_secret": settings.youtube_client_secret,
-                    "refresh_token": settings.youtube_refresh_token,
+                    "client_id": self._client_id,
+                    "client_secret": self._client_secret,
+                    "refresh_token": self._refresh_token,
                     "grant_type": "refresh_token",
                 },
             )
@@ -60,7 +77,7 @@ class YouTubeClient:
 
         token = data["access_token"]
         ttl = max(int(data.get("expires_in", 3600)) - 60, 60)
-        await self._redis.set(ACCESS_TOKEN_KEY, token, ex=ttl)
+        await self._redis.set(self._token_key, token, ex=ttl)
         return token
 
     async def _get(self, path: str, params: dict, cost: int) -> dict:
@@ -73,7 +90,7 @@ class YouTubeClient:
                 headers={"Authorization": f"Bearer {token}"},
             )
         if resp.status_code == 401:
-            await self._redis.delete(ACCESS_TOKEN_KEY)
+            await self._redis.delete(self._token_key)
             token = await self._get_access_token()
             async with httpx.AsyncClient(timeout=15, proxy=self._proxy) as client:
                 resp = await client.get(
@@ -382,7 +399,7 @@ class YouTubeClient:
                 f"{ANALYTICS_BASE}/reports", params=params, headers={"Authorization": f"Bearer {token}"}
             )
         if resp.status_code == 401:
-            await self._redis.delete(ACCESS_TOKEN_KEY)
+            await self._redis.delete(self._token_key)
             token = await self._get_access_token()
             async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
                 resp = await client.get(

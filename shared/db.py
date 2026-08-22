@@ -54,3 +54,35 @@ async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressio
     await session.execute(update(Video).where(Video.id == video_id).values(updated_at=func.now()))
     await session.commit()
     return video_id
+
+
+async def get_default_channel(session: AsyncSession) -> "Channel":
+    """For services that are genuinely channel-agnostic in what they read/
+    write (niche_analyzer, trend_collector, competitor_scout's discovery
+    phase before PR2's per-channel rework lands) but still need *some*
+    channel's credentials to call the YouTube API at all. Picks the
+    longest-active channel - arbitrary but stable, and at today's n=1/2
+    scale there's no real fairness concern to solve here."""
+    from shared.models import Channel  # local import, same reason as claim_oldest_video's Video import
+
+    result = await session.execute(
+        select(Channel).where(Channel.status == "active").order_by(Channel.created_at.asc()).limit(1)
+    )
+    channel = result.scalar_one_or_none()
+    if channel is None:
+        raise RuntimeError("No active channel found in the channels table")
+    return channel
+
+
+async def get_channel(session: AsyncSession, channel_id: uuid.UUID) -> "Channel":
+    """Resolves a channel row - call once right after claim_oldest_video
+    (or wherever else a Video is loaded), before any channel-specific work
+    (YouTube API calls, config/prompt file selection). `YouTubeClient(channel)`
+    is the constructor call every caller then makes directly - no separate
+    factory wrapper needed on top of it."""
+    from shared.models import Channel  # local import, same reason as claim_oldest_video's Video import
+
+    channel = await session.get(Channel, channel_id)
+    if channel is None:
+        raise RuntimeError(f"channel_id={channel_id} has no channels row")
+    return channel

@@ -26,7 +26,7 @@ import httpx
 import yaml
 from sqlalchemy import insert
 
-from shared.db import get_session
+from shared.db import get_default_channel, get_session
 from shared.models import TrendSnapshot
 from shared.youtube_client import YouTubeClient
 
@@ -117,7 +117,9 @@ async def collect_youtube_autocomplete(niche_keywords: dict[str, list[str]], geo
 
 async def collect_youtube_trending(geos: list[str]) -> list[dict]:
     rows = []
-    client = YouTubeClient()
+    async with get_session() as session:
+        channel = await get_default_channel(session)
+    client = YouTubeClient(channel)
     for geo in geos:
         try:
             videos = await client.get_trending_videos(region_code=geo, max_results=25)

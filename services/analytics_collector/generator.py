@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from shared.db import get_session
+from shared.db import get_channel, get_session
 from shared.models import Video, VideoAnalytics, VideoState
 from shared.youtube_client import YouTubeClient
 
@@ -89,7 +89,6 @@ async def _collect_for(client: YouTubeClient, video: Video, youtube_video_id: st
 
 
 async def run_analytics_collector() -> int:
-    client = YouTubeClient()
     collected = 0
 
     async with get_session() as session:
@@ -102,9 +101,20 @@ async def run_analytics_collector() -> int:
         )
         videos = list(result.scalars().all())
 
-    for video in videos:
-        collected += await _collect_for(client, video, video.youtube_video_id, "long")
-        if video.shorts_youtube_video_id:
-            collected += await _collect_for(client, video, video.shorts_youtube_video_id, "shorts")
+    # One client per distinct channel, not one shared client for every
+    # video - found live 2026-08-22: the Analytics API's ids=channel==MINE
+    # filter means "whichever channel this OAuth token belongs to", so
+    # using channel A's token against channel B's video would have
+    # silently returned wrong-channel/empty data, not an error.
+    clients: dict[uuid.UUID, YouTubeClient] = {}
+    async with get_session() as session:
+        for video in videos:
+            if video.channel_id not in clients:
+                channel = await get_channel(session, video.channel_id)
+                clients[video.channel_id] = YouTubeClient(channel)
+            client = clients[video.channel_id]
+            collected += await _collect_for(client, video, video.youtube_video_id, "long")
+            if video.shorts_youtube_video_id:
+                collected += await _collect_for(client, video, video.shorts_youtube_video_id, "shorts")
 
     return collected

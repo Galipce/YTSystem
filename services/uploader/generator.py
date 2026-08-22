@@ -30,9 +30,8 @@ from pathlib import Path
 
 import yaml
 
-from shared.config import settings
-from shared.db import claim_oldest_video, get_session
-from shared.models import StateTransition, Video, VideoState
+from shared.db import claim_oldest_video, get_channel, get_session
+from shared.models import Channel, StateTransition, Video, VideoState
 from shared.youtube_client import YouTubeClient
 
 logger = logging.getLogger(__name__)
@@ -144,13 +143,15 @@ def _build_shorts_metadata(video: Video) -> dict:
     }
 
 
-async def _add_to_playlist(client: YouTubeClient, youtube_video_id: str, sub_niche: str | None = None) -> None:
+async def _add_to_playlist(
+    client: YouTubeClient, channel: Channel, youtube_video_id: str, sub_niche: str | None = None
+) -> None:
     """Adds to the catch-all "all episodes" playlist and, if the video has
     a matching entry in config/sub_niches.yaml, its sub-niche playlist too
     - a cold-start channel has no watch-history/session-extension signal
     otherwise (youtube-strategist channel audit, 2026-08-20 Stage 1 fix:
     the channel had exactly one playlist before this)."""
-    playlist_id = settings.youtube_playlist_id_all_episodes
+    playlist_id = channel.youtube_playlist_id_all_episodes
     if playlist_id:
         try:
             await client.add_video_to_playlist(youtube_video_id, playlist_id)
@@ -178,6 +179,7 @@ async def upload_video_by_id(video_id) -> str:
     it just uploads whatever's at video.video_path)."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
+        channel = await get_channel(session, video.channel_id)
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
         metadata = _build_metadata(video)
@@ -185,7 +187,7 @@ async def upload_video_by_id(video_id) -> str:
         from_state = video.state
         sub_niche = video.sub_niche
 
-    client = YouTubeClient()
+    client = YouTubeClient(channel)
     youtube_video_id = await client.upload_video(video_bytes, metadata)
 
     # Commit the real, now-irreversible upload before attempting
@@ -231,7 +233,7 @@ async def upload_video_by_id(video_id) -> str:
                 exc,
             )
 
-    await _add_to_playlist(client, youtube_video_id, sub_niche)
+    await _add_to_playlist(client, channel, youtube_video_id, sub_niche)
 
     return youtube_video_id
 
@@ -243,10 +245,11 @@ async def upload_shorts_by_id(video_id) -> str:
     order, or not at all."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
+        channel = await get_channel(session, video.channel_id)
         shorts_bytes = (MEDIA_ROOT / video.shorts_video_path).read_bytes()
         metadata = _build_shorts_metadata(video)
 
-    client = YouTubeClient()
+    client = YouTubeClient(channel)
     shorts_youtube_video_id = await client.upload_video(shorts_bytes, metadata)
 
     async with get_session() as session:
@@ -263,7 +266,7 @@ async def upload_shorts_by_id(video_id) -> str:
         )
         await session.commit()
 
-    await _add_to_playlist(client, shorts_youtube_video_id)
+    await _add_to_playlist(client, channel, shorts_youtube_video_id)
 
     return shorts_youtube_video_id
 

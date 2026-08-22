@@ -24,7 +24,7 @@ from pathlib import Path
 import yaml
 from sqlalchemy import func, select
 
-from shared.db import get_session
+from shared.db import get_default_channel, get_session
 from shared.models import CompetitorInsight
 from shared.vidpulse_client import VidPulseClient
 from shared.youtube_client import YouTubeClient
@@ -62,7 +62,9 @@ async def _discover_candidate() -> CompetitorInsight | None:
     query = " ".join(sub_niche["keywords"][:2])
     published_after = (datetime.now(timezone.utc) - timedelta(days=LOOKBACK_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-    client = YouTubeClient()
+    async with get_session() as session:
+        channel = await get_default_channel(session)
+    client = YouTubeClient(channel)
     results = await client.search_videos(
         query, max_results=SEARCH_MAX_RESULTS, order="viewCount", published_after=published_after
     )

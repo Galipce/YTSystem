@@ -11,12 +11,17 @@ Google/Brand Account identity and must be uploaded manually via YouTube
 Studio (Customization > Basic info > Picture) or the Google Account
 avatar settings.
 
-Run: python -m scripts.apply_channel_branding
+Run: python -m scripts.apply_channel_branding <channel-slug>
 """
 
 import asyncio
+import sys
 from pathlib import Path
 
+from sqlalchemy import select
+
+from shared.db import get_session
+from shared.models import Channel
 from shared.youtube_client import YouTubeClient
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +30,11 @@ WATERMARK_PATH = ROOT / "assets" / "branding" / "watermark.png"
 
 
 async def main() -> None:
-    client = YouTubeClient()
+    slug = sys.argv[1] if len(sys.argv) > 1 else "mind_patterns"
+    async with get_session() as session:
+        channel = (await session.execute(select(Channel).where(Channel.slug == slug))).scalar_one()
+
+    client = YouTubeClient(channel)
 
     channel_id = await client.get_my_channel_id()
     print(f"Channel ID: {channel_id}")

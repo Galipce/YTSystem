@@ -26,11 +26,47 @@ class VideoState(str, enum.Enum):
     ANALYZED = "ANALYZED"
 
 
+class Channel(Base):
+    """One YouTube channel this system produces for. Multi-channel support:
+    `slug` keys both the URL namespace (dashboard, config/channels/<slug>/)
+    and prompt file naming (prompts/<service>/<slug>_v1.md). Credentials
+    live here, in Postgres, rather than as more env vars - found live
+    2026-08-22 that Dokploy silently regenerates this app's .env on every
+    deploy, wiping any custom var not also added through its panel UI
+    (bit YOUTUBE_REFRESH_TOKEN twice in one session); Postgres is never
+    touched by a Dokploy deploy. Plaintext here matches today's plaintext
+    .env - not a regression, encryption-at-rest is a separate future item."""
+
+    __tablename__ = "channels"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    niche: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")  # "active" | "paused" | "placeholder"
+    youtube_channel_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # real UC... ID, display/links only
+    youtube_handle: Mapped[str | None] = mapped_column(String(64), nullable=True)  # "@mindpatternspsych", for about/privacy pages
+    youtube_client_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    youtube_client_secret: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    youtube_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    youtube_proxy_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    youtube_daily_quota_units: Mapped[int] = mapped_column(Integer, nullable=False, default=10000)
+    youtube_playlist_id_all_episodes: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    youtube_category_id: Mapped[str] = mapped_column(String(8), nullable=False, default="27")  # YouTube video category, e.g. "27" Education
+    tts_voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)  # ElevenLabs voice, per-channel tone
+    thumbnail_accent_color: Mapped[str | None] = mapped_column(String(7), nullable=True)  # hex, e.g. "#C41E1E"
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
 class Video(Base):
     __tablename__ = "videos"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    channel: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel: Mapped[str] = mapped_column(String(255), nullable=False)  # dead free-text label, superseded by channel_id - kept harmless for readability
+    channel_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("channels.id"), nullable=True, index=True)
     niche: Mapped[str] = mapped_column(String(255), nullable=False)
     state: Mapped[VideoState] = mapped_column(
         Enum(VideoState, name="video_state"), nullable=False, default=VideoState.IDEA
