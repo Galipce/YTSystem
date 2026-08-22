@@ -45,11 +45,22 @@
     <p class="subtitle">{{ total }} video{{ "" if total == 1 else "s" }} — click a row for players, metadata and YouTube upload</p>
   </header>
 
+  {% if channels|length > 1 %}
   <div class="toolbar">
     <div class="filter-pills">
-      <a class="pill {{ 'good active' if not state_filter else 'muted' }}" href="/videos">All</a>
+      <a class="pill {{ 'good active' if not channel_filter else 'muted' }}" href="/videos{{ '?state=' + state_filter if state_filter else '' }}">All channels</a>
+      {% for c in channels %}
+      <a class="pill {{ 'good active' if channel_filter == c.slug else 'muted' }}" href="/videos?channel={{ c.slug }}{{ '&state=' + state_filter if state_filter else '' }}">{{ c.name }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="toolbar">
+    <div class="filter-pills">
+      <a class="pill {{ 'good active' if not state_filter else 'muted' }}" href="/videos{{ '?channel=' + channel_filter if channel_filter else '' }}">All states</a>
       {% for s in all_states %}
-      <a class="pill {{ 'good active' if state_filter == s else 'muted' }}" href="/videos?state={{ s }}">{{ s.replace("_", " ") }}</a>
+      <a class="pill {{ 'good active' if state_filter == s else 'muted' }}" href="/videos?state={{ s }}{{ '&channel=' + channel_filter if channel_filter else '' }}">{{ s.replace("_", " ") }}</a>
       {% endfor %}
     </div>
   </div>
@@ -79,7 +90,7 @@
           </td>
           <td class="title-cell wrap">
             <span class="t">{{ v.title or "(untitled)" }}</span>
-            <span class="sub">{{ v.sub_niche or v.niche }}</span>
+            <span class="sub">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }}</span>
           </td>
           <td><span class="pill {{ {'PENDING_REVIEW': 'warn', 'APPROVED': 'warn', 'UPLOADED': 'good', 'PUBLISHED': 'good', 'ANALYZED': 'good', 'REJECTED': 'bad'}.get(v.state.value, 'muted') }}">{{ v.state.value.replace("_", " ") }}</span></td>
           <td class="score-cell">
@@ -98,19 +109,19 @@
       </tbody>
     </table>
     {% else %}
-    <p class="empty" style="padding: 1.25rem;">No videos{{ " in this state" if state_filter else "" }} yet.</p>
+    <p class="empty" style="padding: 1.25rem;">No videos{{ " in this state" if state_filter else "" }}{{ " for this channel" if channel_filter else "" }} yet.</p>
     {% endif %}
   </main>
 
   <div class="pager">
     {% if page > 1 %}
-    <a href="/videos?page={{ page - 1 }}{{ '&state=' + state_filter if state_filter else '' }}">&larr; Prev</a>
+    <a href="/videos?page={{ page - 1 }}{{ '&state=' + state_filter if state_filter else '' }}{{ '&channel=' + channel_filter if channel_filter else '' }}">&larr; Prev</a>
     {% else %}
     <span class="disabled">&larr; Prev</span>
     {% endif %}
     <span class="count">Page {{ page }}</span>
     {% if has_next %}
-    <a href="/videos?page={{ page + 1 }}{{ '&state=' + state_filter if state_filter else '' }}">Next &rarr;</a>
+    <a href="/videos?page={{ page + 1 }}{{ '&state=' + state_filter if state_filter else '' }}{{ '&channel=' + channel_filter if channel_filter else '' }}">Next &rarr;</a>
     {% else %}
     <span class="disabled">Next &rarr;</span>
     {% endif %}

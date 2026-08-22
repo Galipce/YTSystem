@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Delta Ledger's automation app is a single-operator production and management tool for the Delta Ledger YouTube channel: it scripts, assembles, reviews, uploads, and analyzes that channel's own videos.">
+  <meta property="og:title" content="Delta Ledger Automation">
+  <meta property="og:description" content="Delta Ledger's automation app is a single-operator production and management tool for the Delta Ledger YouTube channel: it scripts, assembles, reviews, uploads, and analyzes that channel's own videos.">
+  <title>Delta Ledger Automation</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Delta Ledger Automation",
+    "applicationCategory": "BusinessApplication",
+    "operatingSystem": "Web",
+    "description": "Delta Ledger's automation app is a single-operator production and management tool for the Delta Ledger YouTube channel: it scripts, assembles, reviews, uploads, and analyzes that channel's own videos."
+  }
+  </script>
+</head>
+<body>
+  <header>
+    <h1>Delta Ledger Automation</h1>
+    <p class="subtitle">Purpose: automating production and management of the Delta Ledger YouTube channel</p>
+    <p>
+      <a href="/" style="color:var(--series-1)">&larr; Dashboard</a>
+      &nbsp;&middot;&nbsp;
+      <a href="/privacy/delta_ledger" style="color:var(--series-1)">Privacy Policy &rarr;</a>
+    </p>
+  </header>
+
+  <main class="grid wide">
+    <section class="card" style="grid-column: 1 / -1; max-width: 780px;">
+      <h2>What this app does</h2>
+      <p>
+        This is the application name registered on this project's Google
+        OAuth consent screen for the <strong>Delta Ledger</strong> YouTube
+        channel, a technology/AI-economy explainer channel. Its purpose is
+        to let the channel's owner script, assemble, review, upload, and
+        analyze that channel's own videos through one connected pipeline
+        instead of manually repeating each step in YouTube Studio. It is
+        not a public product and has no other users besides the channel
+        owner. This is the same system that also operates the separate
+        <strong>Mind Patterns</strong> YouTube channel, with its own
+        <a href="/about" style="color:var(--series-1)">separate OAuth registration</a>
+        and its own credentials - the two channels' data is never mixed.
+      </p>
+
+      <h2>How it uses YouTube API Services</h2>
+      <p>This app requests the following OAuth scopes, each tied to one concrete feature:</p>
+      <ul>
+        <li>
+          <code>youtube</code> — channel branding management: uploading
+          the channel banner/profile image and watermark, updating the
+          channel description and tags.
+        </li>
+        <li>
+          <code>youtube.upload</code> — uploading the channel's own
+          produced videos (long-form and Shorts) after a human reviews
+          and approves them.
+        </li>
+        <li>
+          <code>youtube.force-ssl</code> — full read/write video
+          management: setting custom thumbnails, multi-language titles
+          and descriptions, and correcting metadata on already-uploaded
+          videos.
+        </li>
+        <li>
+          <code>yt-analytics.readonly</code> — reading the channel's own
+          post-publish performance metrics (views, retention, traffic
+          sources) to inform future content decisions.
+        </li>
+      </ul>
+      <p>
+        All data accessed belongs to the channel owner's own YouTube
+        channel. This application does not access, request, or process
+        data belonging to any other YouTube user, channel, or viewer.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        Developer contact:
+        <a href="mailto:galipbadem@gmail.com" style="color:var(--series-1)">galipbadem@gmail.com</a>
+      </p>
+    </section>
+  </main>
+</body>
+</html>

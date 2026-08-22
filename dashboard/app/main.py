@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_session
-from shared.models import NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
+from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 from services.uploader.generator import upload_shorts_by_id, upload_video_by_id
 
 LOOKBACK = timedelta(days=7)
@@ -62,6 +62,32 @@ async def privacy(request: Request):
     privacy policy for any app requesting sensitive scopes - see
     CLAUDE.md's OAuth verification notes."""
     return templates.TemplateResponse(request, "privacy.html", {})
+
+
+# Per-channel about/privacy pages for additional channels' own OAuth
+# verification - additive only, the bare /about and /privacy above stay
+# untouched (Google's already-approved verification for Mind Patterns
+# points at those exact URLs; changing them in place would break it).
+# Explicit dict, not a dynamic filename-from-URL, so an unknown slug 404s
+# instead of trying to load an arbitrary template path.
+_CHANNEL_ABOUT_TEMPLATES = {"delta_ledger": "about_delta_ledger.html"}
+_CHANNEL_PRIVACY_TEMPLATES = {"delta_ledger": "privacy_delta_ledger.html"}
+
+
+@app.get("/about/{slug}", response_class=HTMLResponse)
+async def about_channel(request: Request, slug: str):
+    template = _CHANNEL_ABOUT_TEMPLATES.get(slug)
+    if template is None:
+        return RedirectResponse("/about", status_code=303)
+    return templates.TemplateResponse(request, template, {})
+
+
+@app.get("/privacy/{slug}", response_class=HTMLResponse)
+async def privacy_channel(request: Request, slug: str):
+    template = _CHANNEL_PRIVACY_TEMPLATES.get(slug)
+    if template is None:
+        return RedirectResponse("/privacy", status_code=303)
+    return templates.TemplateResponse(request, template, {})
 
 
 STRATEGY_REPORTS_DIR = BASE_DIR.parents[1] / "data"
@@ -171,10 +197,15 @@ async def policy_updates(limit: int = 15):
 
 
 @app.get("/api/pipeline")
-async def pipeline():
-    """Video counts by state (M2 production pipeline)."""
+async def pipeline(channel: str | None = None):
+    """Video counts by state (M2 production pipeline). `channel` is a
+    channel slug - omit for the system-wide count (unchanged default
+    behavior for any existing caller)."""
     async with get_session() as session:
-        result = await session.execute(select(Video.state))
+        query = select(Video.state)
+        if channel:
+            query = query.join(Channel, Video.channel_id == Channel.id).where(Channel.slug == channel)
+        result = await session.execute(query)
         states = [row[0].value for row in result.all()]
     counts: dict[str, int] = {}
     for state in states:
@@ -183,10 +214,14 @@ async def pipeline():
 
 
 @app.get("/api/videos")
-async def videos(limit: int = 20):
-    """Recent pipeline videos, newest first."""
+async def videos(limit: int = 20, channel: str | None = None):
+    """Recent pipeline videos, newest first. `channel` is a channel slug -
+    omit for the system-wide list (unchanged default behavior)."""
     async with get_session() as session:
-        result = await session.execute(select(Video).order_by(Video.created_at.desc()).limit(limit))
+        query = select(Video).order_by(Video.created_at.desc())
+        if channel:
+            query = query.join(Channel, Video.channel_id == Channel.id).where(Channel.slug == channel)
+        result = await session.execute(query.limit(limit))
         rows = result.scalars().all()
     return [
         {
@@ -219,7 +254,7 @@ PAGE_SIZE = 25
 
 
 @app.get("/videos", response_class=HTMLResponse)
-async def videos_page(request: Request, state: str | None = None, page: int = 1):
+async def videos_page(request: Request, state: str | None = None, channel: str | None = None, page: int = 1):
     """Compact table, not full cards - this list only grows (4 new videos/
     day now that production runs every 6h), so it needs to stay scannable
     at any size rather than getting heavier per video. Per-video detail
@@ -229,10 +264,13 @@ async def videos_page(request: Request, state: str | None = None, page: int = 1)
         query = select(Video).order_by(Video.created_at.desc())
         if state:
             query = query.where(Video.state == VideoState(state))
+        if channel:
+            query = query.join(Channel, Video.channel_id == Channel.id).where(Channel.slug == channel)
         count_query = select(func.count()).select_from(query.subquery())
         total = (await session.execute(count_query)).scalar_one()
         result = await session.execute(query.offset((page - 1) * PAGE_SIZE).limit(PAGE_SIZE))
         rows = result.scalars().all()
+        channels = (await session.execute(select(Channel).order_by(Channel.name))).scalars().all()
     return templates.TemplateResponse(
         request,
         "videos.html",
@@ -240,6 +278,8 @@ async def videos_page(request: Request, state: str | None = None, page: int = 1)
             "videos": rows,
             "state_filter": state,
             "all_states": [s.value for s in VideoState],
+            "channels": channels,
+            "channel_filter": channel,
             "page": page,
             "has_next": page * PAGE_SIZE < total,
             "total": total,
@@ -253,6 +293,7 @@ async def video_detail_page(request: Request, video_id: str, msg: str | None = N
         video = await session.get(Video, uuid.UUID(video_id))
         if video is None:
             return RedirectResponse("/videos", status_code=303)
+        channel = await session.get(Channel, video.channel_id)
         result = await session.execute(
             select(StateTransition)
             .where(StateTransition.video_id == video.id)
@@ -275,7 +316,7 @@ async def video_detail_page(request: Request, video_id: str, msg: str | None = N
         prev_at = t.created_at
 
     return templates.TemplateResponse(
-        request, "video_detail.html", {"v": video, "msg": msg, "error": error, "timeline": timeline}
+        request, "video_detail.html", {"v": video, "channel": channel, "msg": msg, "error": error, "timeline": timeline}
     )
 
 
@@ -319,15 +360,19 @@ async def upload_shorts_now(video_id: str):
 
 
 @app.get("/review", response_class=HTMLResponse)
-async def review_page(request: Request):
+async def review_page(request: Request, channel: str | None = None):
     """Human review gate (CLAUDE.md: first 90 days, every video needs a
     one-click approve/reject+reason before it can be uploaded)."""
     async with get_session() as session:
-        result = await session.execute(
-            select(Video).where(Video.state == VideoState.PENDING_REVIEW).order_by(Video.created_at.asc())
-        )
+        query = select(Video).where(Video.state == VideoState.PENDING_REVIEW).order_by(Video.created_at.asc())
+        if channel:
+            query = query.join(Channel, Video.channel_id == Channel.id).where(Channel.slug == channel)
+        result = await session.execute(query)
         rows = result.scalars().all()
-    return templates.TemplateResponse(request, "review.html", {"videos": rows})
+        channels = (await session.execute(select(Channel).order_by(Channel.name))).scalars().all()
+    return templates.TemplateResponse(
+        request, "review.html", {"videos": rows, "channels": channels, "channel_filter": channel}
+    )
 
 
 @app.post("/review/{video_id}/approve")

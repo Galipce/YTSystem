@@ -88,7 +88,7 @@
       {% endif %}
 
       <span class="video-meta title">{{ v.title or "(untitled)" }}</span>
-      <div class="video-meta">{{ v.sub_niche or v.niche }}</div>
+      <div class="video-meta">{{ channel.name if channel else v.channel }} &middot; {{ v.sub_niche or v.niche }}</div>
 
       <div class="scores">
         {% if v.originality_score is not none %}<span class="score-pill {{ 'good' if v.originality_score >= 45 else 'warn' }}">originality {{ "%.0f"|format(v.originality_score) }}</span>{% endif %}

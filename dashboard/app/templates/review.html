@@ -21,6 +21,10 @@
     nav.top { margin-bottom: 1rem; }
     nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
     nav.top a:hover { text-decoration: underline; }
+    .filter-pills { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 1rem 0; }
+    .filter-pills a.pill { text-decoration: none; border: 1px solid transparent; }
+    .filter-pills a.pill.active { border-color: currentColor; }
+    .filter-pills a.pill:hover { filter: brightness(1.1); }
   </style>
 </head>
 <body>
@@ -30,12 +34,21 @@
     <p class="subtitle">Human review gate — every video needs one-click approve/reject before it can be uploaded (CLAUDE.md, first 90 days).</p>
   </header>
 
+  {% if channels|length > 1 %}
+  <div class="filter-pills">
+    <a class="pill {{ 'good active' if not channel_filter else 'muted' }}" href="/review">All channels</a>
+    {% for c in channels %}
+    <a class="pill {{ 'good active' if channel_filter == c.slug else 'muted' }}" href="/review?channel={{ c.slug }}">{{ c.name }}</a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
   <main class="grid wide">
     {% for v in videos %}
     <section class="card review-card">
       <h2>Pending review</h2>
       <span class="review-meta title">{{ v.title or "(untitled)" }}</span>
-      <div class="review-meta">{{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
+      <div class="review-meta">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
         {% if v.contains_synthetic_media %}<span class="pill muted">AI-generated content</span>{% endif %}
       </div>
 
@@ -72,7 +85,7 @@
       </div>
     </section>
     {% else %}
-    <p class="empty">Nothing waiting for review.</p>
+    <p class="empty">Nothing waiting for review{{ " for this channel" if channel_filter else "" }}.</p>
     {% endfor %}
   </main>
 </body>
