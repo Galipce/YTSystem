@@ -7,6 +7,7 @@ COPY dashboard/requirements.txt ./dashboard-requirements.txt
 RUN pip install --no-cache-dir -r requirements-common.txt -r dashboard-requirements.txt
 
 COPY shared/ ./shared/
+COPY config/ ./config/
 COPY prompts/ ./prompts/
 COPY alembic.ini ./
 COPY alembic/ ./alembic/

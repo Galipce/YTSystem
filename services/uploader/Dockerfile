@@ -7,6 +7,7 @@ COPY services/uploader/requirements.txt ./uploader-requirements.txt
 RUN pip install --no-cache-dir -r requirements-common.txt -r uploader-requirements.txt
 
 COPY shared/ ./shared/
+COPY config/ ./config/
 COPY services/__init__.py ./services/__init__.py
 COPY services/uploader/ ./services/uploader/
 
