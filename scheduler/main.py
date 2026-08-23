@@ -69,32 +69,58 @@ async def trigger_idea_gen(ctx) -> None:
         await enqueue("generate_idea", str(channel.id), queue_name="idea_gen")
 
 
+async def _trigger_per_channel(function_name: str, queue_name: str) -> None:
+    """Enqueues one job per active channel instead of a single job total.
+    Every content-production stage's job function takes no video_id - it
+    just claims whatever claim_oldest_video (shared/db.py) finds next,
+    which as of 2026-08-23 ranks fairly per channel via SKIP LOCKED. That
+    fairness never got a chance to matter as long as each cron tick only
+    ever enqueued ONE job: only one video (of however many channels had
+    one ready) got processed per tick, no matter how many channels'
+    worth of backlog was sitting there. Over-enqueuing is harmless -
+    claim_oldest_video just returns None for a job with nothing left to
+    claim.
+
+    Found for real 2026-08-23: asset_gen's cron only fires 4x/day, a hard
+    ceiling of ~4 videos/day regardless of channel count, while idea_gen
+    produces one new video per channel every 6h - a 2nd channel already
+    pushed real demand past that ceiling, and Delta Ledger's first-ever
+    video sat unprocessed for hours as a direct result. This doesn't
+    touch job_timeout or the underlying per-scene retry slowness - it's
+    orthogonal throughput (how many videos get worked on at once), not
+    latency (how long one video takes)."""
+    async with get_session() as session:
+        channels = await _active_channels(session)
+    for _ in range(max(len(channels), 1)):
+        await enqueue(function_name, queue_name=queue_name)
+
+
 async def trigger_script_gen(ctx) -> None:
-    await enqueue("generate_script", queue_name="script_gen")
+    await _trigger_per_channel("generate_script", "script_gen")
 
 
 async def trigger_originality_gate(ctx) -> None:
-    await enqueue("check_originality", queue_name="originality_gate")
+    await _trigger_per_channel("check_originality", "originality_gate")
 
 
 async def trigger_asset_gen(ctx) -> None:
-    await enqueue("generate_assets", queue_name="asset_gen")
+    await _trigger_per_channel("generate_assets", "asset_gen")
 
 
 async def trigger_assembler(ctx) -> None:
-    await enqueue("assemble_video", queue_name="assembler")
+    await _trigger_per_channel("assemble_video", "assembler")
 
 
 async def trigger_thumbnail_gen(ctx) -> None:
-    await enqueue("generate_thumbnail", queue_name="thumbnail_gen")
+    await _trigger_per_channel("generate_thumbnail", "thumbnail_gen")
 
 
 async def trigger_quality_gate(ctx) -> None:
-    await enqueue("check_quality", queue_name="quality_gate")
+    await _trigger_per_channel("check_quality", "quality_gate")
 
 
 async def trigger_metadata_gen(ctx) -> None:
-    await enqueue("generate_metadata", queue_name="metadata_gen")
+    await _trigger_per_channel("generate_metadata", "metadata_gen")
 
 
 async def trigger_uploader(ctx) -> None:
