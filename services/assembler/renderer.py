@@ -23,6 +23,7 @@ from pathlib import Path
 
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
+from shared.queue import enqueue
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
@@ -379,4 +380,11 @@ async def run_assembler() -> str | None:
             )
         )
         await session.commit()
+    # Chained immediately - see script_gen's identical comment for why
+    # (2026-08-23). Both fire here: thumbnail_gen and quality_gate each
+    # trigger off ASSEMBLED independently (metadata_gen needs both of
+    # their outputs, see scheduler/main.py's STALE_CHECKS), not a
+    # sequential pair.
+    await enqueue("generate_thumbnail", queue_name="thumbnail_gen")
+    await enqueue("check_quality", queue_name="quality_gate")
     return str(video_id)

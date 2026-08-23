@@ -13,6 +13,7 @@ from sqlalchemy import select
 
 from shared.db import get_channel, get_session
 from shared.llm_client import LLMClient
+from shared.queue import enqueue
 from shared.models import (
     CompetitorInsight,
     PerformanceLesson,
@@ -234,4 +235,10 @@ async def run_idea_gen(channel_id: uuid.UUID) -> str:
         )
         await session.commit()
 
+    # Chained immediately - see script_gen's identical comment for why
+    # (2026-08-23). idea_gen itself deliberately stays on its own 6h
+    # per-channel cron (that cadence is the intended content pace, not a
+    # bottleneck to route around) - only the stages AFTER it should react
+    # immediately instead of waiting for their own next tick.
+    await enqueue("generate_script", queue_name="script_gen")
     return str(video_id)

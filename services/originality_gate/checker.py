@@ -24,6 +24,7 @@ from sqlalchemy import select
 
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
+from shared.queue import enqueue
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,10 @@ async def run_originality_gate() -> dict | None:
         )
         await session.commit()
 
+        if passed:
+            # Chained immediately - see script_gen's identical comment for
+            # why (2026-08-23).
+            await enqueue("generate_assets", queue_name="asset_gen")
         return {
             "video_id": str(video.id),
             "originality_score": originality_score,

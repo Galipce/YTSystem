@@ -11,6 +11,7 @@ from sqlalchemy import select
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
+from shared.queue import enqueue
 
 logger = logging.getLogger(__name__)
 
@@ -177,4 +178,10 @@ async def run_script_gen() -> str | None:
             )
         )
         await session.commit()
-        return str(video.id)
+    # Chained immediately, not left to originality_gate's own cron tick -
+    # without this a video could sit SCRIPTED for hours even with a
+    # completely idle originality_gate worker (found for real 2026-08-23,
+    # same underlying gap across every stage: fixed per-stage cron cadence
+    # doesn't know when the PREVIOUS stage just handed it fresh work).
+    await enqueue("check_originality", queue_name="originality_gate")
+    return str(video.id)

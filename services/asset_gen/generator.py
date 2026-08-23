@@ -26,6 +26,7 @@ from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.pixabay_client import PixabayClient
+from shared.queue import enqueue
 from shared.tts_client import TTSClient
 
 logger = logging.getLogger(__name__)
@@ -399,4 +400,7 @@ async def run_asset_gen() -> str | None:
             )
         )
         await session.commit()
+    # Chained immediately - see script_gen's identical comment for why
+    # (2026-08-23).
+    await enqueue("assemble_video", queue_name="assembler")
     return str(video_id)

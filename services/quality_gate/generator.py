@@ -18,6 +18,7 @@ from pathlib import Path
 
 from shared.config import settings
 from shared.db import claim_oldest_video, get_session
+from shared.queue import enqueue
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.vidpulse_client import VidPulseClient
@@ -167,6 +168,11 @@ async def run_quality_gate() -> dict | None:
         )
         await session.commit()
 
+    if passed:
+        # Chained immediately - see script_gen's identical comment for
+        # why (2026-08-23). Harmless if thumbnail_gen hasn't finished
+        # yet: metadata_gen's own claim condition needs both outputs set.
+        await enqueue("generate_metadata", queue_name="metadata_gen")
     return {
         "video_id": str(video.id),
         "pulse_score": pulse_score,
