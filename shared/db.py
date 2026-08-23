@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -57,6 +58,26 @@ async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressio
     (see the FOR UPDATE SKIP LOCKED paragraph above) - it's not meant to
     cap how many channels/videos are actually eligible.
 
+    CLAIM_GRACE_SECONDS excludes anything claimed in roughly the last
+    2 minutes from the candidate ranking entirely - required now that
+    per-channel fan-out (scheduler/main.py's _trigger_per_channel,
+    2026-08-23) can enqueue several jobs for the same stage within the
+    same second. Video.state doesn't change until a job's eventual
+    final write, which for a slow stage is minutes to hours away, so a
+    second job dispatched moments after the first would otherwise see
+    the just-claimed video as still fully matching `*conditions` and
+    happily re-claim it the instant the first job's brief FOR UPDATE
+    lock released (that lock was deliberately never held across the
+    caller's slow work - see the docstring above and generator.py's own
+    "no DB session/transaction open" comment - so it was never actually
+    protecting against this). Found for real 2026-08-23: two
+    concurrently-enqueued generate_assets jobs, one claimed a video, the
+    second sat for minutes doing nothing observable - almost certainly
+    re-claiming (and about to duplicate-process) the same row before
+    this fix. A small false-negative window on a *genuinely* fresh,
+    never-claimed video (delaying its first claim by up to
+    CLAIM_GRACE_SECONDS) is an acceptable trade for not double-processing.
+
     Caller must import Video itself (avoids a shared.db <-> shared.models
     import cycle) and pass conditions exactly like `.where(*conditions)`;
     commits immediately so the row lock is held only for this pick, not
@@ -64,10 +85,12 @@ async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressio
     """
     from shared.models import Video  # local import: shared.models imports shared.db's Base
 
+    CLAIM_GRACE_SECONDS = 120
+    claim_cutoff = datetime.now(timezone.utc) - timedelta(seconds=CLAIM_GRACE_SECONDS)
     channel_rank = func.row_number().over(partition_by=Video.channel_id, order_by=Video.created_at.asc())
     ranked = (
         select(Video.id, channel_rank.label("channel_rank"))
-        .where(*conditions)
+        .where(*conditions, Video.updated_at < claim_cutoff)
         .order_by(channel_rank.asc(), Video.created_at.asc())
         .limit(20)
         .subquery()
