@@ -95,6 +95,14 @@ class Settings(BaseSettings):
     # official YouTube-published number, treat as a heuristic, not gospel.
     ai_visual_ratio_max: float = 0.5
 
+    # scheduler.self_heal_pipeline: ops alert when a video gets
+    # re-triggered repeatedly with zero progress (a real bug, not a
+    # transient failure - see STALE_ALERT_THRESHOLD). Reuses the sibling
+    # YTMomoBobo project's Telegram bot rather than standing up a new
+    # one - that pipeline is paused, the bot was sitting idle.
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+
     @property
     def database_url(self) -> str:
         return (

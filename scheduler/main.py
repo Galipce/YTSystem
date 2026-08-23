@@ -13,11 +13,12 @@ from datetime import datetime, timedelta, timezone
 import redis.asyncio as redis
 from arq import cron
 from arq.connections import RedisSettings
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel, StateTransition, Video, VideoState
+from shared.notify import notify_telegram
 from shared.queue import enqueue
 
 logger = logging.getLogger(__name__)
@@ -142,6 +143,17 @@ STALE_CHECKS = [
 
 
 IDEA_GEN_STALE_MINUTES = 6 * 60 + 30  # 6h cadence + slack for one slow/missed tick
+
+# self_heal_pipeline's staleness re-trigger exists to survive a missed
+# cron tick or one transient failure - it was never meant to paper over a
+# *deterministic* bug that fails the same way every single time (found
+# for real 2026-08-23: Delta Ledger's channel had no tts_voice_id
+# configured, so every asset_gen attempt 404'd identically, and
+# self_heal just kept dutifully re-triggering it for hours with nobody
+# aware anything was wrong). 3 consecutive re-triggers with zero state
+# progress is a strong enough signal to page a human instead of retrying
+# forever in silence.
+STALE_ALERT_THRESHOLD = 3
 
 # originality_gate blocks (not silently passes) a script whose illustrative
 # example is too close to a recent one - by design, see services/
@@ -283,20 +295,42 @@ async def self_heal_pipeline(ctx) -> None:
             if extra_where is not None:
                 conditions.append(extra_where())
             result = await session.execute(
-                select(Video.id, Video.updated_at).where(*conditions).order_by(Video.created_at.asc()).limit(1)
+                select(Video.id, Video.updated_at, Video.stale_retrigger_count, Video.stale_retrigger_state)
+                .where(*conditions)
+                .order_by(Video.created_at.asc())
+                .limit(1)
             )
             row = result.first()
             if row is None:
                 continue
-            video_id, updated_at = row
+            video_id, updated_at, retrigger_count, retrigger_state = row
             if updated_at < now - timedelta(minutes=stale_minutes):
+                # A state change resets the count naturally: retrigger_state
+                # still holds whatever state this row was LAST found stale
+                # in, so it won't match `state` here once the video has
+                # actually moved on to a new stage.
+                new_count = retrigger_count + 1 if retrigger_state == state else 1
+                await session.execute(
+                    update(Video)
+                    .where(Video.id == video_id)
+                    .values(stale_retrigger_count=new_count, stale_retrigger_state=state)
+                )
+                await session.commit()
                 logger.info(
-                    "self_heal: %s stuck in %s longer than %dmin, re-triggering %s",
+                    "self_heal: %s stuck in %s longer than %dmin (retrigger #%d), re-triggering %s",
                     video_id,
                     state.value,
                     stale_minutes,
+                    new_count,
                     function_name,
                 )
+                if new_count >= STALE_ALERT_THRESHOLD:
+                    await notify_telegram(
+                        f"YTSystem self-heal: video {video_id} stuck in {state.value} for "
+                        f"{new_count} consecutive retries ({function_name}). This is past "
+                        f"the point where a transient failure explains it - likely a real "
+                        f"bug (e.g. missing channel config), check the {function_name} logs."
+                    )
                 await enqueue(function_name, queue_name=queue_name)
 
         await _retry_blocked_script(session, now)

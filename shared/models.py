@@ -86,6 +86,8 @@ class Video(Base):
     cta_line: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: spoken like/comment/subscribe closing beat, narrated over the extended final scene (see services/assembler)
     originality_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # originality_gate: 0-100, higher = more distinct from recent scripts
     script_retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # scheduler.self_heal_pipeline: how many times a blocked script has been auto-rewritten, see MAX_SCRIPT_RETRIES
+    stale_retrigger_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)  # scheduler.self_heal_pipeline: consecutive re-triggers at stale_retrigger_state with zero progress, see STALE_ALERT_THRESHOLD
+    stale_retrigger_state: Mapped[VideoState | None] = mapped_column(Enum(VideoState, name="video_state"), nullable=True)  # which state stale_retrigger_count is counting - a state change resets the count instead of carrying it over from a prior stage
     assets_manifest: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # asset_gen: scene narration/image/audio file map, see services/asset_gen
     video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
     shorts_video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/

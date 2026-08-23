@@ -37,6 +37,26 @@ async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressio
     moment work actually began, so it won't mistake a slow-but-healthy
     in-flight job for a stuck one and re-trigger it.
 
+    Channel-fair since 2026-08-23: ranks each channel's own eligible
+    videos oldest-first, then picks by that per-channel rank across
+    channels - every channel's 1st-in-line video outranks any other
+    channel's 2nd-in-line one, created_at only breaks ties within the
+    same rank. Plain oldest-overall ordering let a channel with a deeper
+    backlog silently starve a newer/quieter channel indefinitely - found
+    for real: Delta Ledger's first-ever video sat behind 3 older Mind
+    Patterns videos in asset_gen for hours, purely because Mind Patterns
+    happened to have produced more backlog first, nothing to do with
+    Delta Ledger's video itself being any less ready.
+
+    Postgres won't allow FOR UPDATE together with a window-function query
+    (needed for the per-channel rank), so this is two steps: rank
+    candidates first with a plain SELECT (no lock), then try to lock them
+    in rank order, falling through to the next candidate if a concurrent
+    claimer already grabbed the one in front. candidate_limit is
+    generous relative to the rare burst-concurrency this guards against
+    (see the FOR UPDATE SKIP LOCKED paragraph above) - it's not meant to
+    cap how many channels/videos are actually eligible.
+
     Caller must import Video itself (avoids a shared.db <-> shared.models
     import cycle) and pass conditions exactly like `.where(*conditions)`;
     commits immediately so the row lock is held only for this pick, not
@@ -44,16 +64,24 @@ async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressio
     """
     from shared.models import Video  # local import: shared.models imports shared.db's Base
 
-    result = await session.execute(
-        select(Video.id).where(*conditions).order_by(Video.created_at.asc()).limit(1).with_for_update(skip_locked=True)
+    channel_rank = func.row_number().over(partition_by=Video.channel_id, order_by=Video.created_at.asc())
+    ranked = (
+        select(Video.id, channel_rank.label("channel_rank"))
+        .where(*conditions)
+        .order_by(channel_rank.asc(), Video.created_at.asc())
+        .limit(20)
+        .subquery()
     )
-    row = result.first()
-    if row is None:
-        return None
-    video_id = row[0]
-    await session.execute(update(Video).where(Video.id == video_id).values(updated_at=func.now()))
-    await session.commit()
-    return video_id
+    candidate_ids = (await session.execute(select(ranked.c.id))).scalars().all()
+
+    for video_id in candidate_ids:
+        result = await session.execute(select(Video.id).where(Video.id == video_id).with_for_update(skip_locked=True))
+        if result.first() is None:
+            continue  # a concurrent claimer already has this one - try the next-ranked candidate
+        await session.execute(update(Video).where(Video.id == video_id).values(updated_at=func.now()))
+        await session.commit()
+        return video_id
+    return None
 
 
 async def get_default_channel(session: AsyncSession) -> "Channel":
