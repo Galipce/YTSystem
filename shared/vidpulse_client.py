@@ -16,6 +16,14 @@ from shared.config import settings
 logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = {"done", "failed"}
+# A single transient network blip on one poll (found live 2026-08-23:
+# httpx.ConnectTimeout on one /v1/analyses/{id} GET) must not fail the
+# whole wait - this is a 30-90 minute polling loop, and quality_gate has
+# no outer retry of its own, so losing all the elapsed real analysis
+# time to one bad poll is a bad trade. Still gives up after this many
+# CONSECUTIVE poll failures, so a genuinely dead VidPulse doesn't hang
+# the full timeout_s pointlessly.
+MAX_CONSECUTIVE_POLL_ERRORS = 5
 
 
 class VidPulseClient:
@@ -57,10 +65,22 @@ class VidPulseClient:
         has taken 30-40 real minutes for a ~3-minute video on this VPS -
         this polls patiently rather than assuming a fast turnaround."""
         elapsed = 0
+        consecutive_errors = 0
         while elapsed < timeout_s:
-            analysis = await self.get_analysis(analysis_id)
-            if analysis["status"] in TERMINAL_STATUSES:
-                return analysis
+            try:
+                analysis = await self.get_analysis(analysis_id)
+            except httpx.HTTPError as exc:
+                consecutive_errors += 1
+                logger.warning(
+                    "vidpulse: poll for analysis %s errored (%d/%d consecutive): %s",
+                    analysis_id, consecutive_errors, MAX_CONSECUTIVE_POLL_ERRORS, exc,
+                )
+                if consecutive_errors >= MAX_CONSECUTIVE_POLL_ERRORS:
+                    raise
+            else:
+                consecutive_errors = 0
+                if analysis["status"] in TERMINAL_STATUSES:
+                    return analysis
             await asyncio.sleep(poll_interval_s)
             elapsed += poll_interval_s
         raise TimeoutError(f"VidPulse analysis {analysis_id} still not done after {timeout_s}s")
