@@ -237,9 +237,26 @@ async def _extract_frame(clip_path: Path, out_path: Path) -> None:
 
 
 async def _concat(clip_paths: list[Path], out_path: Path) -> None:
+    """Video stays a stream copy (`-c:v copy`) - every clip is already a
+    consistent {FPS}fps encode (see _render_video_clip's docstring on why
+    that consistency matters for concat), so copying it through is safe
+    and free. Audio is NOT copied, though: found for real 2026-08-25 on a
+    published video - audio played fine, then silently cut out around
+    1:54. Root cause is a well-known ffmpeg concat-demuxer pitfall - each
+    scene clip is its OWN independent AAC encode (see _render_clip /
+    _render_video_clip), and AAC carries per-stream encoder priming/
+    padding metadata that doesn't compose when raw-copied end to end;
+    stitching 15-25 of these via `-c copy` accumulates timestamp drift
+    until playback (YouTube's own transcode in this case) breaks partway
+    through. Re-encoding just the audio here collapses it back into one
+    genuinely continuous AAC stream with no internal seams, eliminating
+    the drift - video is untouched so this costs only a cheap audio pass,
+    not a full re-render."""
     filelist = out_path.parent / f"{out_path.stem}_filelist.txt"
     filelist.write_text("".join(f"file '{p}'\n" for p in clip_paths), encoding="utf-8")
-    await _run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(filelist), "-c", "copy", str(out_path)])
+    await _run(
+        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(filelist), "-c:v", "copy", "-c:a", "aac", str(out_path)]
+    )
 
 
 async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float) -> None:
@@ -350,15 +367,30 @@ async def run_assembler() -> str | None:
     final_path = video_dir / "video.mp4"
     await _normalize_loudness(final_path_raw, final_path)
 
+    # Per-scene, mirroring the long-form loop above - NOT one static image
+    # held over the whole Shorts duration (found for real, 2026-08-25: a
+    # single unchanging photo under narration for an entire Shorts cut is
+    # a dead giveaway of templated production; see asset_gen's identical
+    # comment for the incident this traces back to).
+    shorts_scenes = manifest["shorts"]["scenes"]
+    shorts_clip_paths = []
+    for i, shorts_scene in enumerate(shorts_scenes):
+        shorts_clip_path = video_dir / f"shorts_clip_{i}.mp4"
+        await _render_clip(
+            video_dir / shorts_scene["image"],
+            video_dir / shorts_scene["audio"],
+            shorts_clip_path,
+            SHORTS_WIDTH,
+            SHORTS_HEIGHT,
+            hook_text=title if i == 0 else None,
+        )
+        shorts_clip_paths.append(shorts_clip_path)
+
     shorts_path_raw = video_dir / "shorts_raw.mp4"
-    await _render_clip(
-        video_dir / manifest["shorts"]["image"],
-        video_dir / manifest["shorts"]["audio"],
-        shorts_path_raw,
-        SHORTS_WIDTH,
-        SHORTS_HEIGHT,
-        hook_text=title,
-    )
+    if len(shorts_clip_paths) == 1:
+        shorts_path_raw = shorts_clip_paths[0]
+    else:
+        await _concat(shorts_clip_paths, shorts_path_raw)
     shorts_path = video_dir / "shorts.mp4"
     await _normalize_loudness(shorts_path_raw, shorts_path)
 

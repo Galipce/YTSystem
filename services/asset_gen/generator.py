@@ -58,9 +58,20 @@ SCENE_SCHEMA = {
                 "additionalProperties": False,
             },
         },
-        "shorts_image_prompt": {"type": "string"},
+        "shorts_scenes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "narration": {"type": "string"},
+                    "image_prompt": {"type": "string"},
+                },
+                "required": ["narration", "image_prompt"],
+                "additionalProperties": False,
+            },
+        },
     },
-    "required": ["scenes", "shorts_image_prompt"],
+    "required": ["scenes", "shorts_scenes"],
     "additionalProperties": False,
 }
 
@@ -370,17 +381,30 @@ async def run_asset_gen() -> str | None:
                 cta_scene[key] = last_scene[key]
         scene_manifest.append(cta_scene)
 
-    # Shorts cut stays AI-generated only - stock rarely matches a
-    # specific narrative beat well enough at a 9:16 crop to be worth
-    # the extra relevance-check round trips for one asset.
-    shorts_image_urls = await kie.generate_image(
-        breakdown["shorts_image_prompt"], aspect_ratio="9:16", resolution="1K"
-    )
-    shorts_image_bytes = await _download(shorts_image_urls[0])
-    (video_dir / "shorts.png").write_bytes(shorts_image_bytes)
+    # Shorts cut gets its own per-scene image+audio, mirroring the
+    # long-form loop above - NOT one static image over the whole segment
+    # (found for real, 2026-08-25: narration over a single unchanging
+    # photo for the entire Shorts duration is a dead giveaway of
+    # templated/lazy production, and both the video and its live public
+    # upload were pulled over it). Stays AI-generated only - stock rarely
+    # matches a specific narrative beat well enough at a 9:16 crop to be
+    # worth the extra relevance-check round trips for a handful of assets.
+    shorts_scene_manifest = []
+    for i, shorts_scene in enumerate(breakdown["shorts_scenes"]):
+        shorts_image_urls = await kie.generate_image(
+            shorts_scene["image_prompt"], aspect_ratio="9:16", resolution="1K"
+        )
+        shorts_image_bytes = await _download(shorts_image_urls[0])
+        shorts_image_name = f"shorts_{i}.png"
+        (video_dir / shorts_image_name).write_bytes(shorts_image_bytes)
 
-    shorts_audio_bytes = await _safe_synthesize(tts, shorts_segment, voice_id)
-    (video_dir / "shorts.mp3").write_bytes(shorts_audio_bytes)
+        shorts_audio_bytes = await _safe_synthesize(tts, shorts_scene["narration"], voice_id)
+        shorts_audio_name = f"shorts_{i}.mp3"
+        (video_dir / shorts_audio_name).write_bytes(shorts_audio_bytes)
+
+        shorts_scene_manifest.append(
+            {"narration": shorts_scene["narration"], "image": shorts_image_name, "audio": shorts_audio_name}
+        )
 
     stock_count = sum(1 for s in scene_manifest if s["source"] != "ai_generated")
 
@@ -389,7 +413,7 @@ async def run_asset_gen() -> str | None:
         fresh_video.assets_manifest = {
             "scenes": scene_manifest,
             "has_cta_scene": bool(cta_line and scene_manifest),  # last scene in the list above is the cta_line one
-            "shorts": {"image": "shorts.png", "audio": "shorts.mp3"},
+            "shorts": {"scenes": shorts_scene_manifest},
         }
         fresh_video.state = VideoState.ASSETS_READY
         session.add(

@@ -66,10 +66,16 @@ YouTube's 2026 inauthentic-content enforcement targets).
   every scene is exactly the "template-derived" pattern the Inauthentic
   Content Policy flags) — but variation must never come at the cost of
   the image matching its narration.
-- Also produce one `shorts_image_prompt`: a single image for the
-  `shorts_segment` excerpt, same visual rules, composed for a vertical
-  (9:16) frame. (Stock search is not attempted for the Shorts image —
-  AI generation only, see `services/asset_gen/generator.py`.)
+- Also break the `shorts_segment` excerpt into its own `shorts_scenes`
+  list, same discipline as `scenes` above: **verbatim, non-overlapping,
+  complete** narration slices (concatenating them must reproduce
+  `shorts_segment` exactly), a **new scene every 1-2 sentences**, each
+  with its own `image_prompt` (same visual rules, composed for a vertical
+  9:16 frame). A Shorts cut narrated over one unchanging photo for its
+  whole duration reads as templated, lazy production — treat this exactly
+  like the long-form `scenes` breakdown, just shorter. (Stock search is
+  not attempted for Shorts images — AI generation only, see
+  `services/asset_gen/generator.py`.)
 - **`stock_search_query`**: a short (2-4 word), literal, keyword-style
   phrase describing the concrete real-world subject of the scene — what
   you'd type into a stock-footage search box, not a scene description.
@@ -88,4 +94,4 @@ YouTube's 2026 inauthentic-content enforcement targets).
 ## Output
 
 `scenes`: ordered list of `{narration, image_prompt, stock_search_query}`.
-`shorts_image_prompt`: one image prompt for the Shorts cut.
+`shorts_scenes`: ordered list of `{narration, image_prompt}` for the Shorts cut.
