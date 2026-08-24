@@ -60,10 +60,17 @@ class VidPulseClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def wait_for_analysis(self, analysis_id: str, poll_interval_s: int = 30, timeout_s: int = 5400) -> dict:
+    async def wait_for_analysis(self, analysis_id: str, poll_interval_s: int = 30, timeout_s: int = 9300) -> dict:
         """VidPulse's real ASR/scene-detection pipeline is CPU-bound and
         has taken 30-40 real minutes for a ~3-minute video on this VPS -
-        this polls patiently rather than assuming a fast turnaround."""
+        this polls patiently rather than assuming a fast turnaround.
+
+        9300 (was 5400, bumped 2026-08-25 alongside VidPulse's own
+        job_timeout and quality_gate's - see services/pipeline/jobs.py's
+        WorkerSettings comment on the sibling VidPulse repo): kept ~300s
+        above VidPulse's own 9000s job_timeout so VidPulse's side reports
+        a clean "failed" status before this polling loop gives up on its
+        own, same margin as before, just scaled up."""
         elapsed = 0
         consecutive_errors = 0
         while elapsed < timeout_s:
