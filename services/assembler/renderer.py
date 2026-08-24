@@ -282,7 +282,9 @@ async def _normalize_loudness(in_path: Path, out_path: Path) -> None:
 
 async def run_assembler() -> str | None:
     async with get_session() as session:
-        video_id = await claim_oldest_video(session, Video.state == VideoState.ASSETS_READY)
+        # grace_seconds=6000 (100min) - see asset_gen's identical comment
+        # / claim_oldest_video's docstring.
+        video_id = await claim_oldest_video(session, Video.state == VideoState.ASSETS_READY, grace_seconds=6000)
         if video_id is None:
             return None
         video = await session.get(Video, video_id)

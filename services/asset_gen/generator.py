@@ -250,7 +250,12 @@ async def _pick_stock_asset(
 
 async def run_asset_gen() -> str | None:
     async with get_session() as session:
-        video_id = await claim_oldest_video(session, Video.state == VideoState.ORIGINALITY_PASSED)
+        # grace_seconds=6000 (100min, matches this stage's own
+        # STALE_CHECKS stale_minutes in scheduler/main.py) - a real run
+        # can legitimately take well over an hour, see
+        # claim_oldest_video's docstring for why the 120s default isn't
+        # enough here.
+        video_id = await claim_oldest_video(session, Video.state == VideoState.ORIGINALITY_PASSED, grace_seconds=6000)
         if video_id is None:
             return None
         video = await session.get(Video, video_id)

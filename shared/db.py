@@ -25,7 +25,9 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressionArgument) -> uuid.UUID | None:
+async def claim_oldest_video(
+    session: AsyncSession, *conditions: ColumnExpressionArgument, grace_seconds: int = 120
+) -> uuid.UUID | None:
     """Every pipeline stage picks its "oldest eligible video" the same
     way; this makes that pick atomic instead of a plain SELECT. Found for
     real: firing a stage's trigger more than once in quick succession
@@ -58,25 +60,41 @@ async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressio
     (see the FOR UPDATE SKIP LOCKED paragraph above) - it's not meant to
     cap how many channels/videos are actually eligible.
 
-    CLAIM_GRACE_SECONDS excludes anything claimed in roughly the last
-    2 minutes from the candidate ranking entirely - required now that
-    per-channel fan-out (scheduler/main.py's _trigger_per_channel,
-    2026-08-23) can enqueue several jobs for the same stage within the
-    same second. Video.state doesn't change until a job's eventual
-    final write, which for a slow stage is minutes to hours away, so a
-    second job dispatched moments after the first would otherwise see
-    the just-claimed video as still fully matching `*conditions` and
-    happily re-claim it the instant the first job's brief FOR UPDATE
-    lock released (that lock was deliberately never held across the
-    caller's slow work - see the docstring above and generator.py's own
-    "no DB session/transaction open" comment - so it was never actually
-    protecting against this). Found for real 2026-08-23: two
-    concurrently-enqueued generate_assets jobs, one claimed a video, the
-    second sat for minutes doing nothing observable - almost certainly
-    re-claiming (and about to duplicate-process) the same row before
-    this fix. A small false-negative window on a *genuinely* fresh,
-    never-claimed video (delaying its first claim by up to
-    CLAIM_GRACE_SECONDS) is an acceptable trade for not double-processing.
+    grace_seconds excludes anything claimed within that window from the
+    candidate ranking entirely - required now that per-channel fan-out
+    (scheduler/main.py's _trigger_per_channel, 2026-08-23) can enqueue
+    several jobs for the same stage within the same second. Video.state
+    doesn't change until a job's eventual final write, which for a slow
+    stage is minutes to hours away, so a second job dispatched moments
+    after the first would otherwise see the just-claimed video as still
+    fully matching `*conditions` and happily re-claim it the instant the
+    first job's brief FOR UPDATE lock released (that lock was
+    deliberately never held across the caller's slow work - see the
+    docstring above and generator.py's own "no DB session/transaction
+    open" comment - so it was never actually protecting against this).
+
+    Found for real 2026-08-23 with the default 120s: two concurrently-
+    enqueued generate_assets jobs, one claimed a video, the second sat
+    for minutes doing nothing observable - a duplicate claim caught in
+    time. But 120s is only long enough to cover a *burst* of near-
+    simultaneous dispatches, not a slow stage's whole real runtime -
+    found AGAIN for real 2026-08-24: a manually-dispatched quality_gate
+    job re-claimed a video ~18 minutes into another quality_gate job's
+    still-running attempt on the exact same row, because 120s had long
+    since elapsed. Callers on a slow stage (asset_gen, assembler,
+    quality_gate - anything that can legitimately run tens of minutes to
+    hours) MUST pass a grace_seconds matching that stage's own realistic
+    duration - reuse the same stale_minutes value already defined for
+    that stage in scheduler/main.py's STALE_CHECKS (converted to
+    seconds), don't invent a new number. The 120s default stays fine for
+    fast stages (script_gen, originality_gate, thumbnail_gen,
+    metadata_gen) where it was never the wrong number, only for the slow
+    ones. A false-negative window on a genuinely fresh, never-claimed
+    video (delaying its first claim by up to grace_seconds) is an
+    acceptable trade for not double-processing - that's why this stays
+    well under each stage's own self_heal staleness threshold rather
+    than matching it exactly, so self_heal is still the one deciding
+    "this is actually stuck", not this grace window.
 
     Caller must import Video itself (avoids a shared.db <-> shared.models
     import cycle) and pass conditions exactly like `.where(*conditions)`;
@@ -85,8 +103,7 @@ async def claim_oldest_video(session: AsyncSession, *conditions: ColumnExpressio
     """
     from shared.models import Video  # local import: shared.models imports shared.db's Base
 
-    CLAIM_GRACE_SECONDS = 120
-    claim_cutoff = datetime.now(timezone.utc) - timedelta(seconds=CLAIM_GRACE_SECONDS)
+    claim_cutoff = datetime.now(timezone.utc) - timedelta(seconds=grace_seconds)
     channel_rank = func.row_number().over(partition_by=Video.channel_id, order_by=Video.created_at.asc())
     ranked = (
         select(Video.id, channel_rank.label("channel_rank"))

@@ -112,8 +112,14 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
 
 async def run_quality_gate() -> dict | None:
     async with get_session() as session:
+        # grace_seconds=6000 (100min) - see asset_gen's identical comment
+        # / claim_oldest_video's docstring. This is the stage that
+        # actually caught the bug live: a manually-dispatched second job
+        # re-claimed a video ~18 minutes into another job's still-running
+        # VidPulse analysis on the same row, well past the old 120s
+        # default.
         video_id = await claim_oldest_video(
-            session, Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None)
+            session, Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None), grace_seconds=6000
         )
         if video_id is None:
             return None
