@@ -235,6 +235,34 @@ class YouTubeClient:
             )
         resp.raise_for_status()
 
+    async def apply_channel_keywords(self, channel_id: str, keywords: str) -> None:
+        """channels.update replaces the whole brandingSettings part it's
+        given - same merge-first pattern as apply_channel_banner (see that
+        method's docstring for why). `keywords` is YouTube's own
+        space-separated format with multi-word phrases quoted, e.g.
+        '"business news" AI economics "chip industry"' - not a list, a
+        single string, capped around 500 characters total (enforced by
+        Google, not validated here)."""
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            get_resp = await client.get(
+                f"{API_BASE}/channels",
+                params={"part": "brandingSettings", "id": channel_id},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            get_resp.raise_for_status()
+            items = get_resp.json().get("items", [])
+            branding_settings = items[0]["brandingSettings"] if items else {}
+            branding_settings.setdefault("channel", {})["keywords"] = keywords
+
+            resp = await client.put(
+                f"{API_BASE}/channels",
+                params={"part": "brandingSettings"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={"id": channel_id, "brandingSettings": branding_settings},
+            )
+        resp.raise_for_status()
+
     async def set_watermark(self, channel_id: str, image_bytes: bytes, content_type: str = "image/png") -> None:
         """One-time channel branding setup - the watermark shown on hover
         over every uploaded video. Unlike channelBanners.insert (plain
