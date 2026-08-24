@@ -13,7 +13,7 @@ from sqlalchemy import select
 
 from shared.db import get_channel, get_session
 from shared.llm_client import LLMClient
-from shared.queue import enqueue
+from shared.queue import enqueue_up_to
 from shared.models import (
     CompetitorInsight,
     PerformanceLesson,
@@ -240,5 +240,8 @@ async def run_idea_gen(channel_id: uuid.UUID) -> str:
     # per-channel cron (that cadence is the intended content pace, not a
     # bottleneck to route around) - only the stages AFTER it should react
     # immediately instead of waiting for their own next tick.
-    await enqueue("generate_script", queue_name="script_gen")
+    # enqueue_up_to (2026-08-24): sweeps up any other IDEA backlog too,
+    # not just this one video - see shared/queue.py's docstring. LLM-only
+    # work, not CPU-bound, so a higher cap is safe.
+    await enqueue_up_to("generate_script", "script_gen", 4, Video.state == VideoState.IDEA)
     return str(video_id)

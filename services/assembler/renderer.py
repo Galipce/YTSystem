@@ -23,7 +23,7 @@ from pathlib import Path
 
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
-from shared.queue import enqueue
+from shared.queue import enqueue_up_to
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
@@ -384,7 +384,13 @@ async def run_assembler() -> str | None:
     # (2026-08-23). Both fire here: thumbnail_gen and quality_gate each
     # trigger off ASSEMBLED independently (metadata_gen needs both of
     # their outputs, see scheduler/main.py's STALE_CHECKS), not a
-    # sequential pair.
-    await enqueue("generate_thumbnail", queue_name="thumbnail_gen")
-    await enqueue("check_quality", queue_name="quality_gate")
+    # sequential pair. enqueue_up_to (2026-08-24): sweeps up backlog too
+    # - see shared/queue.py's docstring. thumbnail_gen (Kie.ai + Pillow)
+    # is cheap, higher cap; quality_gate triggers VidPulse's own
+    # CPU-bound analysis on an already-oversubscribed shared VPS, so it
+    # stays capped low like assembler itself.
+    await enqueue_up_to(
+        "generate_thumbnail", "thumbnail_gen", 3, Video.state == VideoState.ASSEMBLED, Video.thumbnail_path.is_(None)
+    )
+    await enqueue_up_to("check_quality", "quality_gate", 2, Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None))
     return str(video_id)

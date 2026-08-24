@@ -11,7 +11,7 @@ from sqlalchemy import select
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
-from shared.queue import enqueue
+from shared.queue import enqueue_up_to
 
 logger = logging.getLogger(__name__)
 
@@ -183,5 +183,10 @@ async def run_script_gen() -> str | None:
     # completely idle originality_gate worker (found for real 2026-08-23,
     # same underlying gap across every stage: fixed per-stage cron cadence
     # doesn't know when the PREVIOUS stage just handed it fresh work).
-    await enqueue("check_originality", queue_name="originality_gate")
+    # enqueue_up_to (2026-08-24): sweeps up backlog too - see
+    # shared/queue.py's docstring. The embedding model is CPU-only but
+    # small, so a moderate cap.
+    await enqueue_up_to(
+        "check_originality", "originality_gate", 3, Video.state == VideoState.SCRIPTED, Video.originality_score.is_(None)
+    )
     return str(video.id)

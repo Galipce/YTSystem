@@ -26,7 +26,7 @@ from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.pixabay_client import PixabayClient
-from shared.queue import enqueue
+from shared.queue import enqueue_up_to
 from shared.tts_client import TTSClient
 
 logger = logging.getLogger(__name__)
@@ -401,6 +401,9 @@ async def run_asset_gen() -> str | None:
         )
         await session.commit()
     # Chained immediately - see script_gen's identical comment for why
-    # (2026-08-23).
-    await enqueue("assemble_video", queue_name="assembler")
+    # (2026-08-23). enqueue_up_to (2026-08-24): sweeps up backlog too -
+    # see shared/queue.py's docstring. assembler is ffmpeg (CPU-heavy) on
+    # a shared, already-oversubscribed VPS, so this cap stays low even
+    # though asset_gen's own work here is cheap.
+    await enqueue_up_to("assemble_video", "assembler", 2, Video.state == VideoState.ASSETS_READY)
     return str(video_id)

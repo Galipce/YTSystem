@@ -24,7 +24,7 @@ from sqlalchemy import select
 
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
-from shared.queue import enqueue
+from shared.queue import enqueue_up_to
 
 logger = logging.getLogger(__name__)
 
@@ -127,8 +127,11 @@ async def run_originality_gate() -> dict | None:
 
         if passed:
             # Chained immediately - see script_gen's identical comment for
-            # why (2026-08-23).
-            await enqueue("generate_assets", queue_name="asset_gen")
+            # why (2026-08-23). enqueue_up_to (2026-08-24): sweeps up
+            # backlog too - see shared/queue.py's docstring. asset_gen is
+            # mostly outbound API calls (Pixabay/Kie.ai/ElevenLabs/vision),
+            # not local CPU, so a higher cap is safe.
+            await enqueue_up_to("generate_assets", "asset_gen", 4, Video.state == VideoState.ORIGINALITY_PASSED)
         return {
             "video_id": str(video.id),
             "originality_score": originality_score,

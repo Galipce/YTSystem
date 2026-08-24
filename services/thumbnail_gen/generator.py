@@ -15,7 +15,7 @@ from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
-from shared.queue import enqueue
+from shared.queue import enqueue_up_to
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
@@ -153,5 +153,15 @@ async def run_thumbnail_gen() -> str | None:
     # metadata_gen's own claim condition needs BOTH thumbnail_path and
     # vidpulse_score set (scheduler/main.py's STALE_CHECKS), so this is a
     # no-op until quality_gate's own chained enqueue also fires.
-    await enqueue("generate_metadata", queue_name="metadata_gen")
+    # enqueue_up_to (2026-08-24): sweeps up backlog too - see
+    # shared/queue.py's docstring. metadata_gen is LLM-only, light.
+    await enqueue_up_to(
+        "generate_metadata",
+        "metadata_gen",
+        3,
+        Video.state == VideoState.ASSEMBLED,
+        Video.thumbnail_path.is_not(None),
+        Video.vidpulse_score.is_not(None),
+        Video.metadata_description.is_(None),
+    )
     return str(video.id)
