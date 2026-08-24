@@ -57,3 +57,42 @@ async def enqueue_up_to(function_name: str, queue_name: str, max_concurrent: int
     for _ in range(dispatched):
         await enqueue(function_name, queue_name=queue_name)
     return dispatched
+
+
+async def trigger_idea_gen_if_room(channel_id, max_in_flight: int = 5) -> bool:
+    """Generates a new idea for this channel only if it has fewer than
+    max_in_flight videos still actively in production. Without this,
+    idea_gen's 6h cron kept creating a new video per channel regardless
+    of how backed up that channel's own pipeline already was - found
+    live 2026-08-24: one channel had accumulated 32 REJECTED + a dozen
+    more sitting mid-pipeline while still getting a fresh idea every 6h,
+    burning LLM budget on ideas that would just sit unworked for a long
+    time.
+
+    "In production" deliberately excludes PENDING_REVIEW/APPROVED/
+    UPLOADED/PUBLISHED/ANALYZED/REJECTED - those states are no longer
+    consuming this channel's automated-production capacity (a human has
+    it, or it's dead), so they free a slot. Called from two event points
+    (metadata_gen reaching PENDING_REVIEW, quality_gate rejecting) so a
+    freed slot gets refilled immediately rather than waiting for the
+    next 6h cron tick, which stays in place as the cadence ceiling/
+    backstop, same reasoning as every other stage's chained trigger.
+    """
+    from shared.db import get_session
+    from shared.models import Video, VideoState
+
+    in_flight_states = [
+        VideoState.IDEA,
+        VideoState.SCRIPTED,
+        VideoState.ORIGINALITY_PASSED,
+        VideoState.ASSETS_READY,
+        VideoState.ASSEMBLED,
+    ]
+    async with get_session() as session:
+        count = await session.scalar(
+            select(func.count()).select_from(Video).where(Video.channel_id == channel_id, Video.state.in_(in_flight_states))
+        )
+    if (count or 0) >= max_in_flight:
+        return False
+    await enqueue("generate_idea", str(channel_id), queue_name="idea_gen")
+    return True

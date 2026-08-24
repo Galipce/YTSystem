@@ -18,7 +18,7 @@ from pathlib import Path
 
 from shared.config import settings
 from shared.db import claim_oldest_video, get_session
-from shared.queue import enqueue_up_to
+from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.vidpulse_client import VidPulseClient
@@ -183,6 +183,12 @@ async def run_quality_gate() -> dict | None:
             Video.vidpulse_score.is_not(None),
             Video.metadata_description.is_(None),
         )
+    else:
+        # This video just died (REJECTED) and left the channel's
+        # active-production count without ever reaching PENDING_REVIEW -
+        # see trigger_idea_gen_if_room's docstring. Refill the freed slot
+        # right away instead of waiting for idea_gen's own 6h cron tick.
+        await trigger_idea_gen_if_room(video.channel_id)
     return {
         "video_id": str(video.id),
         "pulse_score": pulse_score,

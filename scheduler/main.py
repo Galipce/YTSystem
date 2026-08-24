@@ -19,7 +19,7 @@ from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
-from shared.queue import enqueue
+from shared.queue import enqueue, trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +63,17 @@ async def trigger_report_build(ctx) -> None:
 
 
 async def trigger_idea_gen(ctx) -> None:
+    """6h-per-channel cadence ceiling, not the only trigger anymore -
+    metadata_gen and quality_gate also call trigger_idea_gen_if_room
+    directly the moment a slot frees up (video reaches PENDING_REVIEW or
+    gets REJECTED), see shared/queue.py's docstring. This cron catches
+    anything that immediate path missed (a crashed job, a channel that's
+    had room the whole 6h) - same backstop role every other stage's cron
+    plays alongside its own chaining."""
     async with get_session() as session:
         channels = await _active_channels(session)
     for channel in channels:
-        await enqueue("generate_idea", str(channel.id), queue_name="idea_gen")
+        await trigger_idea_gen_if_room(channel.id)
 
 
 async def _trigger_per_channel(function_name: str, queue_name: str) -> None:
@@ -314,7 +321,7 @@ async def self_heal_pipeline(ctx) -> None:
                     IDEA_GEN_STALE_MINUTES,
                     latest_created_at,
                 )
-                await enqueue("generate_idea", str(channel.id), queue_name="idea_gen")
+                await trigger_idea_gen_if_room(channel.id)
 
         for state, extra_where, queue_name, function_name, stale_minutes in STALE_CHECKS:
             conditions = [Video.state == state]

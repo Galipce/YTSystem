@@ -23,6 +23,7 @@ from sqlalchemy import select
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
+from shared.queue import trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -321,4 +322,8 @@ async def run_metadata_gen() -> str | None:
             )
         )
         await session.commit()
-        return str(video.id)
+    # This video just left the channel's active-production count (see
+    # trigger_idea_gen_if_room's docstring) - refill the freed slot right
+    # away instead of waiting for idea_gen's own 6h cron tick.
+    await trigger_idea_gen_if_room(video.channel_id)
+    return str(video.id)
