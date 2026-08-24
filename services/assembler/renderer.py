@@ -392,5 +392,10 @@ async def run_assembler() -> str | None:
     await enqueue_up_to(
         "generate_thumbnail", "thumbnail_gen", 3, Video.state == VideoState.ASSEMBLED, Video.thumbnail_path.is_(None)
     )
-    await enqueue_up_to("check_quality", "quality_gate", 2, Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None))
+    # Capped at 1, not 2 - found live 2026-08-24: 2 concurrent quality_gate
+    # jobs pushed VidPulse's own worker to ~424% CPU (each analysis is
+    # itself CPU-bound), on a shared VPS where load average was already
+    # ~15-22 from other tenants before this. Nothing failed, everything
+    # just got slower - but 1 is the safer default here.
+    await enqueue_up_to("check_quality", "quality_gate", 1, Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None))
     return str(video_id)
