@@ -138,6 +138,7 @@ async def run_thumbnail_gen() -> str | None:
         (video_dir / "thumbnail.jpg").write_bytes(final_bytes)
 
         video.thumbnail_path = f"{video.id}/thumbnail.jpg"
+        video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         session.add(
             StateTransition(
                 id=uuid.uuid4(),

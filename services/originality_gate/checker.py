@@ -103,6 +103,7 @@ async def run_originality_gate() -> dict | None:
         passed = max_similarity <= SIMILARITY_REJECT_THRESHOLD
 
         video.originality_score = originality_score
+        video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         if passed:
             video.state = VideoState.ORIGINALITY_PASSED
         # else: state stays SCRIPTED, but originality_score is now set, so

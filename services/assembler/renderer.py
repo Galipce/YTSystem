@@ -410,6 +410,7 @@ async def run_assembler() -> str | None:
         fresh_video.shorts_video_path = f"{video_id}/shorts.mp4"
         fresh_video.ai_visual_ratio = ai_visual_ratio
         fresh_video.state = VideoState.ASSEMBLED
+        fresh_video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         session.add(
             StateTransition(
                 id=uuid.uuid4(),

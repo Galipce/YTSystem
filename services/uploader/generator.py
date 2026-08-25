@@ -237,6 +237,7 @@ async def upload_video_by_id(video_id) -> str:
         video.uploaded_at = datetime.now(timezone.utc)
         video.scheduled_publish_at = publish_at_dt
         video.state = VideoState.UPLOADED
+        video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         session.add(
             StateTransition(
                 id=uuid.uuid4(),

@@ -416,6 +416,7 @@ async def run_asset_gen() -> str | None:
             "shorts": {"scenes": shorts_scene_manifest},
         }
         fresh_video.state = VideoState.ASSETS_READY
+        fresh_video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         session.add(
             StateTransition(
                 id=uuid.uuid4(),

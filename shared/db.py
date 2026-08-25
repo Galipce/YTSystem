@@ -73,6 +73,23 @@ async def claim_oldest_video(
     docstring above and generator.py's own "no DB session/transaction
     open" comment - so it was never actually protecting against this).
 
+    Ranked and excluded against Video.claimed_at, NOT Video.updated_at
+    (that was the original 2026-08-23 design, changed 2026-08-25 after
+    finding it broke the very immediate-chaining it was meant to
+    coexist with - see Video.claimed_at's own docstring in shared/
+    models.py for the full incident). updated_at gets bumped by onupdate
+    on every ordinary write, including a stage's own final "I'm done"
+    commit - using it here meant that commit's own updated_at bump
+    looked, to the very next stage's immediate claim, identical to "a
+    same-stage claim just happened, might still be in flight," so every
+    chain trigger silently no-op'd on its first attempt regardless of
+    stage speed. claimed_at is different: nothing but this function's
+    own claim-grant UPDATE ever sets it, and a stage clears it back to
+    None in the same commit that advances the video - so a freshly
+    finished row reads as unclaimed immediately, while a row a job
+    actually crashed on (never reaching that clearing write) still
+    falls back to this same grace_seconds timeout as before.
+
     Found for real 2026-08-23 with the default 120s: two concurrently-
     enqueued generate_assets jobs, one claimed a video, the second sat
     for minutes doing nothing observable - a duplicate claim caught in
@@ -107,7 +124,7 @@ async def claim_oldest_video(
     channel_rank = func.row_number().over(partition_by=Video.channel_id, order_by=Video.created_at.asc())
     ranked = (
         select(Video.id, channel_rank.label("channel_rank"))
-        .where(*conditions, Video.updated_at < claim_cutoff)
+        .where(*conditions, (Video.claimed_at.is_(None)) | (Video.claimed_at < claim_cutoff))
         .order_by(channel_rank.asc(), Video.created_at.asc())
         .limit(20)
         .subquery()
@@ -118,7 +135,7 @@ async def claim_oldest_video(
         result = await session.execute(select(Video.id).where(Video.id == video_id).with_for_update(skip_locked=True))
         if result.first() is None:
             continue  # a concurrent claimer already has this one - try the next-ranked candidate
-        await session.execute(update(Video).where(Video.id == video_id).values(updated_at=func.now()))
+        await session.execute(update(Video).where(Video.id == video_id).values(updated_at=func.now(), claimed_at=func.now()))
         await session.commit()
         return video_id
     return None

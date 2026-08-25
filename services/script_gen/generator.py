@@ -168,6 +168,7 @@ async def run_script_gen() -> str | None:
         video.shorts_segment = result_json["shorts_segment"]
         video.cta_line = result_json["cta_line"]
         video.state = VideoState.SCRIPTED
+        video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         session.add(
             StateTransition(
                 id=uuid.uuid4(),

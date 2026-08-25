@@ -154,6 +154,7 @@ async def run_quality_gate() -> dict | None:
         fresh_video.vidpulse_score = pulse_score
         fresh_video.vidpulse_report_url = analysis["report_url"]
         fresh_video.edit_coherence_passed = coherence_passed
+        fresh_video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         if not passed:
             fresh_video.state = VideoState.REJECTED
 

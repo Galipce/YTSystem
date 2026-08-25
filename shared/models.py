@@ -111,6 +111,25 @@ class Video(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # claim_oldest_video's own claim marker (shared/db.py) - deliberately
+    # separate from updated_at, which onupdate bumps on EVERY write
+    # including a stage's own final "I'm done" commit. Found for real
+    # 2026-08-25: that overlap made every event-driven chain trigger
+    # (enqueue_up_to firing the instant a stage finishes) instantly no-op
+    # on its first attempt, because the finishing stage's own commit had
+    # just bumped updated_at, which claim_oldest_video's grace_seconds
+    # window then read as "someone might still be working on this" -
+    # for originality_gate -> asset_gen specifically (grace_seconds=6000)
+    # this meant every video sat for ~100 real minutes before asset_gen
+    # could ever actually claim it, no matter how "immediate" the trigger
+    # was. A stage now clears this to None in the same commit that
+    # advances the video, so the very next stage's immediate claim sees
+    # an unclaimed row right away; only claim_oldest_video itself ever
+    # sets it (on grant), so a row a job crashed on (never reaching its
+    # own success write) still falls back to the existing grace_seconds
+    # timeout - same self-healing behavior as before, just no longer
+    # confused with ordinary business writes.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     transitions: Mapped[list["StateTransition"]] = relationship(
         back_populates="video", order_by="StateTransition.created_at"

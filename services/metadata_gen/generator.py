@@ -307,6 +307,7 @@ async def run_metadata_gen() -> str | None:
         # METADATA_READY a separate resting state that needs its own
         # trigger to advance.
         video.state = VideoState.PENDING_REVIEW
+        video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
 
         session.add(
             StateTransition(
