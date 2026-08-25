@@ -23,3 +23,18 @@ class WorkerSettings:
     # ~300s above the polling ceiling so a real failure there still
     # surfaces cleanly instead of this arq timeout racing it.
     job_timeout = 9600
+    # Found live 2026-08-25: arq's default max_jobs=10 let up to 10
+    # check_quality jobs run truly concurrently inside this ONE
+    # container, on top of whatever enqueue_up_to's own application-
+    # level cap dispatched - a day of repeated redeploy interruptions
+    # left a pile of arq's own auto-retries (try=2, try=3...) queued
+    # alongside fresh manual dispatches, and arq happily ran all of them
+    # at once. Each one submits its own VidPulse analysis, so 10
+    # simultaneous submissions starved each other for VidPulse's CPU
+    # badly enough that every single one blew past even the generous
+    # 9300s polling ceiling and failed - a self-inflicted pile-up, not a
+    # capacity problem with any one video. max_jobs=1 makes this
+    # container genuinely run one check_quality job at a time
+    # regardless of how many are queued/retrying, so VidPulse only ever
+    # sees one submission from this service at once.
+    max_jobs = 1
