@@ -49,6 +49,24 @@ DEFAULT_MODEL = settings.anthropic_text_model or "claude-opus-4-8"
 # decision - see shared/config.py's anthropic_vision_model comment for
 # why this is safe now, unlike the earlier "always direct" design).
 DEFAULT_VISION_MODEL = settings.anthropic_vision_model or "claude-haiku-4-5-20251001"
+# quality_gate's edit-coherence check specifically (asset_gen's relevance
+# check does NOT use this - it only ever sends one image per call, so it
+# was never affected). Found live 2026-08-25, after already swapping
+# DEFAULT_VISION_MODEL from the 11b to the 90b variant of the same NIM-
+# hosted model expecting that to fix it: the "at most 1 image" rejection
+# came back identical on the bigger model too, meaning it's a serving-
+# config limit (`--limit-mm-per-prompt`) on how NVIDIA NIM has THIS
+# model deployed, not something a bigger model or a different model
+# picked from the same catalog would ever get past. The edit-coherence
+# check's whole point is judging several frames together as one
+# sequence (see prompts/quality_gate/edit_coherence_v1.md) - that's not
+# replaceable with several single-image calls without losing the actual
+# signal, so the real fix is routing this ONE call (once per video, not
+# the ~150/video the relevance check makes) around the proxy entirely,
+# straight to real Anthropic, which has no such limit. A real Anthropic
+# model name, not a NIM catalog path - see force_direct on
+# generate_json_vision.
+DIRECT_VISION_MODEL = "claude-haiku-4-5-20251001"
 
 
 class LLMClient:
@@ -66,6 +84,14 @@ class LLMClient:
         self._client = AsyncAnthropic(
             api_key=api_key or (settings.anthropic_proxy_api_key if self._routed else settings.anthropic_api_key),
             base_url=settings.anthropic_base_url or "https://api.anthropic.com",
+        )
+        # Separate client, always real Anthropic regardless of self._routed
+        # - see generate_json_vision's force_direct param / DIRECT_VISION_
+        # MODEL's comment. Built eagerly (not lazily) since it's cheap and
+        # avoids ever branching construction on a per-call flag.
+        self._direct_client = AsyncAnthropic(
+            api_key=api_key or settings.anthropic_api_key,
+            base_url="https://api.anthropic.com",
         )
 
     async def generate(
@@ -189,6 +215,7 @@ class LLMClient:
         system: str | None = None,
         model: str = DEFAULT_VISION_MODEL,
         max_tokens: int = 1024,
+        force_direct: bool = False,
     ) -> dict:
         """Same contract as generate_json, plus one or more images. `images`
         is a list of (raw_bytes, media_type) pairs, e.g. (png_bytes,
@@ -202,7 +229,16 @@ class LLMClient:
         candidate was failing closed on that 400, silently forcing 100%
         AI-generated fallback and, worse, burning the retry budget badly
         enough that asset_gen jobs blew past job_timeout and never reached
-        ASSETS_READY."""
+        ASSETS_READY.
+
+        force_direct=True bypasses self._routed entirely and always uses
+        self._direct_client (real Anthropic, `model` must be a real
+        Anthropic name - see DIRECT_VISION_MODEL) - for quality_gate's
+        edit-coherence check specifically, which sends multiple images in
+        one call and hits a hard NIM serving-side "at most 1 image" limit
+        no model swap on that route gets past (see DIRECT_VISION_MODEL's
+        comment). Leave False for single-image callers like asset_gen's
+        relevance check, which the routed/free path handles fine."""
         content = [
             {
                 "type": "image",
@@ -215,6 +251,17 @@ class LLMClient:
             for image_bytes, media_type in images
         ]
         content.append({"type": "text", "text": prompt})
+
+        if force_direct:
+            response = await self._direct_client.messages.create(
+                model=model,
+                max_tokens=max_tokens,
+                system=system or "",
+                output_config={"format": {"type": "json_schema", "schema": schema}},
+                messages=[{"role": "user", "content": content}],
+            )
+            text = "".join(block.text for block in response.content if block.type == "text")
+            return json.loads(text, strict=False)  # see generate_json's strict=False comment
 
         if self._routed:
             return await self._generate_json_vision_routed(content, schema, system, model, max_tokens)
