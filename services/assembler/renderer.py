@@ -372,7 +372,17 @@ async def run_assembler() -> str | None:
     # single unchanging photo under narration for an entire Shorts cut is
     # a dead giveaway of templated production; see asset_gen's identical
     # comment for the incident this traces back to).
-    shorts_scenes = manifest["shorts"]["scenes"]
+    #
+    # Backward-compatible with the old single-image manifest shape
+    # (`{"image": ..., "audio": ...}`, no "scenes" key) - found for real
+    # right after this landed: a video already sitting in ASSETS_READY
+    # from before this fix crashed here with a KeyError, throwing away
+    # ~56 minutes of already-completed long-form rendering that ran
+    # earlier in this same call. Every NEW assets_manifest from asset_gen
+    # already uses the "scenes" shape; this fallback only exists for
+    # manifests generated before that change.
+    shorts_manifest = manifest["shorts"]
+    shorts_scenes = shorts_manifest["scenes"] if "scenes" in shorts_manifest else [shorts_manifest]
     shorts_clip_paths = []
     for i, shorts_scene in enumerate(shorts_scenes):
         shorts_clip_path = video_dir / f"shorts_clip_{i}.mp4"
