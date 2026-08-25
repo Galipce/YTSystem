@@ -32,7 +32,11 @@ CTA_PATH = ROOT / "assets" / "cta.mp4"
 # quality_gate's edit-coherence check samples this many evenly-spaced
 # scenes' frames rather than every scene - keeps the vision-LLM call's
 # image count (and cost) bounded regardless of a 15-25 scene script.
-COHERENCE_FRAME_COUNT = 8
+# 6, not 8 (found live 2026-08-25): the only free NIM model confirmed
+# to genuinely accept multiple images (nvidia/nemotron-nano-12b-v2-vl -
+# see shared/config.py's anthropic_vision_model comment) handled 3, 6,
+# and 7 images fine in live testing but failed inconsistently at 8.
+COHERENCE_FRAME_COUNT = 6
 
 FPS = 30
 ZOOM_RATE = 0.0008

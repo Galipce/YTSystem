@@ -79,14 +79,16 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
     # headroom for a multi-frame judgment call's longer reasoning.
     #
     # Tried routing this one call direct to real Anthropic 2026-08-25
-    # (bypasses NIM's "at most 1 image" serving limit entirely, since
-    # this check genuinely needs several images in one call) - reverted
-    # immediately: hit "credit balance too low" on the real Anthropic
-    # account, and the explicit decision here is free/NIM models only,
-    # not a paid Anthropic key. Needs a genuinely free NIM vision model
-    # that accepts multiple images per request (still being researched)
-    # - until then this keeps hitting the same NIM "at most 1 image"
-    # rejection every time and gracefully skips below.
+    # (bypasses the "at most 1 image" limit the routed llama-3.2 models
+    # hit) - reverted immediately: hit "credit balance too low" on the
+    # real Anthropic account, and the explicit decision here is free/NIM
+    # models only, not a paid Anthropic key. DEFAULT_VISION_MODEL now
+    # points at nvidia/nemotron-nano-12b-v2-vl instead (shared/
+    # config.py's anthropic_vision_model comment has the full story of
+    # what was tried and why this is the one that actually works),
+    # paired with assembler's COHERENCE_FRAME_COUNT drop to 6 - that
+    # model is genuinely multi-image-capable but was found flaky at 8
+    # images specifically, which the retry below still exists to absorb.
     #
     # Bounded retry + fail-open, not fail-closed - found live (2026-08-21):
     # the routed vision provider (NVIDIA NIM, free tier) went down hard for

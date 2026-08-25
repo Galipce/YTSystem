@@ -64,19 +64,30 @@ class Settings(BaseSettings):
     # fenced-json-block prompting generate_json uses once the *schema
     # itself* stopped being sent - earlier vision tests that still passed
     # output_config all failed to honor it, same as the text-only case.
-    # Found 2026-08-24: nemotron and the smaller meta/llama-3.2-11b-
-    # vision-instruct both hard-reject any request with >1 image ("At
-    # most 1 image(s) may be provided") - both asset_gen's relevance
-    # check and quality_gate's edit-coherence check send more than one,
-    # so this default now points at the 90b variant of the same model
-    # (confirmed available in NVIDIA NIM's catalog, 8x the params),
-    # which accepts multi-image requests. This is the value that
-    # actually needs to reach the container - if ANTHROPIC_VISION_MODEL
-    # is also set in the deploy environment (Dokploy resets that from
-    # its own panel-stored config on every deploy, independent of this
-    # file - found live 2026-08-25 reverting this exact fix twice), that
-    # env var wins over this default and must be updated there too.
-    anthropic_vision_model: str = "anthropic/nvidia_nim/meta/llama-3.2-90b-vision-instruct"
+    # Found 2026-08-24/25, in order: meta/llama-3.2-11b-vision-instruct
+    # hard-rejects any request with >1 image ("At most 1 image(s) may be
+    # provided"); swapping to the 90b variant of the SAME model (8x the
+    # params) hit the identical rejection - it's a NIM serving-config
+    # limit on how that model family is deployed, not something a
+    # bigger model in the same family gets past. Tried routing around it
+    # via real Anthropic (force_direct) - reverted, the account has no
+    # credit and the explicit decision is free/NIM models only, not a
+    # paid key for this - queried the proxy's own /v1/models catalog
+    # (only ~9 of NVIDIA's public NIM vision models are actually mirrored
+    # here - most promising candidates from a broader NIM catalog search,
+    # e.g. Llama 4 Scout/Maverick, Qwen3.6/3.5, nvidia/vila, either 404
+    # or 410 through THIS proxy specifically) and live-tested every one
+    # that was: nvidia/nemotron-nano-12b-v2-vl is the only one that
+    # genuinely accepts multiple images - confirmed live with real
+    # coherence frames at 3, 6, and 7 images; inconsistent (not a hard
+    # wall) at 8, hence pairing this with quality_gate's own
+    # COHERENCE_FRAME_COUNT drop to 6. This is the value that actually
+    # needs to reach the container - if ANTHROPIC_VISION_MODEL is also
+    # set in the deploy environment (Dokploy resets that from its own
+    # panel-stored config on every deploy, independent of this file -
+    # found live 2026-08-25, repeatedly), that env var wins over this
+    # default and must be updated there too.
+    anthropic_vision_model: str = "anthropic/nvidia_nim/nvidia/nemotron-nano-12b-v2-vl"
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
     pixabay_api_key: str = ""
