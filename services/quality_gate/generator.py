@@ -19,7 +19,7 @@ from pathlib import Path
 from shared.config import settings
 from shared.db import claim_oldest_video, get_session
 from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
-from shared.llm_client import DIRECT_VISION_MODEL, LLMClient
+from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.vidpulse_client import VidPulseClient
 
@@ -78,14 +78,15 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
     # relevance check) to sometimes truncate mid-JSON-string; 1024 gives
     # headroom for a multi-frame judgment call's longer reasoning.
     #
-    # force_direct=True (2026-08-25): this call sends multiple images at
-    # once (unlike asset_gen's relevance check, one image per call) and
-    # NVIDIA NIM's serving config hard-caps every model tried on that
-    # route at 1 image, a swap from the 11b to the 90b variant of the
-    # same model didn't get past it either - see DIRECT_VISION_MODEL's
-    # comment in shared/llm_client.py. Routes straight to real Anthropic
-    # instead, which has no such limit; costs a real API call but only
-    # once per video, not the ~150/video the relevance check makes.
+    # Tried routing this one call direct to real Anthropic 2026-08-25
+    # (bypasses NIM's "at most 1 image" serving limit entirely, since
+    # this check genuinely needs several images in one call) - reverted
+    # immediately: hit "credit balance too low" on the real Anthropic
+    # account, and the explicit decision here is free/NIM models only,
+    # not a paid Anthropic key. Needs a genuinely free NIM vision model
+    # that accepts multiple images per request (still being researched)
+    # - until then this keeps hitting the same NIM "at most 1 image"
+    # rejection every time and gracefully skips below.
     #
     # Bounded retry + fail-open, not fail-closed - found live (2026-08-21):
     # the routed vision provider (NVIDIA NIM, free tier) went down hard for
@@ -94,9 +95,8 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
     # this check can't use, one times out past 90s even on 2 images) and
     # silently stalled the entire ASSEMBLED backlog with zero visibility -
     # nothing else in the pipeline depends on this specific call, but every
-    # video behind it does. force_direct should make this moot going
-    # forward, but the retry/fail-open stays as a backstop for a genuine
-    # Anthropic-side outage too.
+    # video behind it does. A provider outage should degrade this one
+    # (real, but not the only) quality gate, not halt the channel.
     for attempt in range(3):
         try:
             result = await llm.generate_json_vision(
@@ -105,8 +105,6 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
                 schema=COHERENCE_SCHEMA,
                 system=_coherence_system_prompt(),
                 max_tokens=1024,
-                model=DIRECT_VISION_MODEL,
-                force_direct=True,
             )
             return result["passes"], result["reason"]
         except Exception as exc:
