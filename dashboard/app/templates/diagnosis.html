@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ channel.name }} Teşhisi — YTSystem</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --paper: #eeede7; --paper-raised: #f7f6f1; --ink: #1c1e1a; --ink-soft: #53564e; --ink-faint: #8b8d83;
+    --line: #d9d7cc; --line-strong: #c3c1b3; --accent: #2f6f5e; --accent-soft: #dce8e2; --accent-ink: #1d4a3d;
+    --bad: #ae4328; --bad-soft: #f2e0d8; --warn: #93701f; --warn-soft: #efe7d0; --good: #3d6b3f; --good-soft: #dfe8dc;
+    --grid: #00000012; --shadow: 0 1px 2px rgba(28,30,26,0.06), 0 8px 24px -12px rgba(28,30,26,0.18); --focus: #2f6f5e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #16181a; --paper-raised: #1e2124; --ink: #ece9e1; --ink-soft: #b3b0a6; --ink-faint: #74766f;
+      --line: #33362f; --line-strong: #454840; --accent: #59b39a; --accent-soft: #1f2f2a; --accent-ink: #8fd4bd;
+      --bad: #e08462; --bad-soft: #2f2420; --warn: #d3ac5c; --warn-soft: #2c2718; --good: #83b384; --good-soft: #212a20;
+      --grid: #ffffff10; --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px -16px rgba(0,0,0,0.6);
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #16181a; --paper-raised: #1e2124; --ink: #ece9e1; --ink-soft: #b3b0a6; --ink-faint: #74766f;
+    --line: #33362f; --line-strong: #454840; --accent: #59b39a; --accent-soft: #1f2f2a; --accent-ink: #8fd4bd;
+    --bad: #e08462; --bad-soft: #2f2420; --warn: #d3ac5c; --warn-soft: #2c2718; --good: #83b384; --good-soft: #212a20;
+    --grid: #ffffff10; --shadow: 0 1px 2px rgba(0,0,0,0.4), 0 12px 32px -16px rgba(0,0,0,0.6);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font-family: "Public Sans", ui-sans-serif, system-ui, sans-serif; font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent-ink); }
+  a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  h1, h2, h3 { font-family: "Fraunces", ui-serif, Georgia, serif; font-weight: 600; text-wrap: balance; color: var(--ink); letter-spacing: -0.01em; }
+  .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 32px; }
+  .col { max-width: 700px; }
+  nav.top { border-bottom: 1px solid var(--line); background: var(--paper-raised); }
+  nav.top .wrap { display: flex; gap: 18px; align-items: center; padding: 14px 32px; font-size: 0.86rem; }
+  nav.top a { color: var(--ink-soft); text-decoration: none; }
+  nav.top a:hover, nav.top a.current { color: var(--accent-ink); font-weight: 600; }
+  nav.top .brand { font-weight: 700; color: var(--ink); margin-right: 6px; }
+  header.masthead { border-bottom: 1px solid var(--line); padding: 48px 0 36px; background: linear-gradient(var(--grid), var(--grid)) 0 0 / 100% 1px repeat-y, var(--paper); }
+  .kicker { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-ink); display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .kicker::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  h1.title { font-size: clamp(2rem, 4.2vw, 2.9rem); line-height: 1.08; margin: 0 0 20px; max-width: 16ch; }
+  .verdict { font-size: 1.06rem; color: var(--ink-soft); max-width: 62ch; margin: 0 0 30px; }
+  .verdict strong { color: var(--ink); font-weight: 600; }
+  .vitals { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--paper-raised); box-shadow: var(--shadow); }
+  .vital { padding: 16px 18px; border-right: 1px solid var(--line); }
+  .vital:last-child { border-right: none; }
+  .vital .num { font-family: "IBM Plex Mono", monospace; font-size: 1.4rem; font-weight: 600; line-height: 1; }
+  .vital .label { margin-top: 6px; font-size: 0.76rem; color: var(--ink-faint); text-transform: uppercase; letter-spacing: 0.06em; }
+  main { padding: 0 0 100px; }
+  section { padding: 52px 0; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: none; }
+  .section-head { margin-bottom: 26px; }
+  .stage-label { font-family: "IBM Plex Mono", monospace; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-faint); display: block; margin-bottom: 10px; }
+  h2 { font-size: 1.55rem; margin: 0 0 6px; }
+  .section-dek { color: var(--ink-soft); max-width: 62ch; font-size: 1rem; }
+  p { margin: 0 0 16px; }
+  .clean-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .clean-item { background: var(--paper-raised); padding: 16px 18px; display: flex; gap: 12px; align-items: flex-start; }
+  .clean-item.bad .mark { background: var(--bad-soft); color: var(--bad); }
+  .clean-item .mark { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--good-soft); color: var(--good); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; margin-top: 1px; }
+  .clean-item .t { font-weight: 600; font-size: 0.94rem; }
+  .clean-item .d { font-size: 0.86rem; color: var(--ink-soft); margin-top: 2px; }
+  .finding { display: grid; grid-template-columns: 168px 1fr; gap: 28px; padding: 28px 0; border-top: 1px solid var(--line); }
+  .finding:first-of-type { border-top: none; padding-top: 0; }
+  .finding-tag { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; padding: 5px 10px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; height: fit-content; }
+  .finding-tag.bad { background: var(--bad-soft); color: var(--bad); }
+  .finding-tag.warn { background: var(--warn-soft); color: var(--warn); }
+  .finding-tag.good { background: var(--good-soft); color: var(--good); }
+  .finding h3 { font-size: 1.24rem; margin: 0 0 10px; }
+  .finding .body { color: var(--ink-soft); max-width: 64ch; }
+  .finding .body strong { color: var(--ink); font-weight: 600; }
+  .evidence { margin-top: 14px; background: var(--paper-raised); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; font-size: 0.88rem; color: var(--ink-soft); }
+  .evidence .k { font-family: "IBM Plex Mono", monospace; color: var(--accent-ink); font-size: 0.8rem; display: block; margin-bottom: 4px; }
+  .chart-panel { background: var(--paper-raised); border: 1px solid var(--line); border-radius: 12px; padding: 26px 26px 18px; box-shadow: var(--shadow); }
+  .chart-caption { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .chart-caption .title { font-weight: 600; font-size: 1rem; }
+  .chart-caption .sub { font-size: 0.82rem; color: var(--ink-faint); font-family: "IBM Plex Mono", monospace; }
+  svg.retention { width: 100%; height: auto; display: block; }
+  .grid-line { stroke: var(--line); stroke-width: 1; }
+  .axis-label { fill: var(--ink-faint); font-family: "IBM Plex Mono", monospace; font-size: 12px; }
+  .curve-line { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+  .curve-fill { fill: var(--accent); opacity: 0.14; }
+  .traffic-list { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+  .traffic-row { display: grid; grid-template-columns: 150px 1fr 60px; align-items: center; gap: 12px; font-size: 0.88rem; }
+  .traffic-row .name { color: var(--ink-soft); }
+  .traffic-row .bar-track { background: var(--line); border-radius: 4px; height: 10px; overflow: hidden; }
+  .traffic-row .bar-fill { height: 100%; background: var(--accent); border-radius: 4px; }
+  .traffic-row .val { font-family: "IBM Plex Mono", monospace; text-align: right; }
+  .callout { display: flex; gap: 16px; background: var(--warn-soft); border: 1px solid var(--line-strong); border-radius: 10px; padding: 18px 20px; }
+  .callout .icon { flex: none; font-family: "IBM Plex Mono", monospace; font-weight: 700; color: var(--warn); font-size: 1.1rem; }
+  .callout .txt { font-size: 0.92rem; color: var(--ink-soft); }
+  .callout .txt strong { color: var(--ink); }
+  .ledger { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--paper-raised); }
+  .ledger-row { display: grid; grid-template-columns: 1.1fr 1.3fr 1.6fr; gap: 24px; padding: 20px 22px; border-top: 1px solid var(--line); }
+  .ledger-row:first-child { border-top: none; }
+  .ledger-row .col-h { font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 6px; display: block; }
+  .ledger-row .symptom { font-weight: 600; }
+  .ledger-head { display: grid; grid-template-columns: 1.1fr 1.3fr 1.6fr; gap: 24px; padding: 14px 22px; background: var(--accent-soft); font-family: "IBM Plex Mono", monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-ink); }
+  .fix-list { margin: 0; padding-left: 18px; color: var(--ink-soft); font-size: 0.9rem; }
+  .fix-list li { margin-bottom: 4px; }
+  footer { padding: 36px 0 60px; color: var(--ink-faint); font-size: 0.8rem; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--line); padding-top: 18px; }
+  .empty-note { color: var(--ink-faint); font-size: 0.9rem; font-style: italic; }
+  @media (max-width: 760px) {
+    .vitals { grid-template-columns: repeat(2, 1fr); }
+    .finding { grid-template-columns: 1fr; gap: 10px; }
+    .ledger-row, .ledger-head { grid-template-columns: 1fr; gap: 10px; }
+    .ledger-head { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="top">
+  <div class="wrap">
+    <span class="brand">YTSystem</span>
+    <a href="/">Dashboard</a>
+    <a href="/videos">Pipeline</a>
+    <a href="/review">Review</a>
+    <a href="/channels/{{ channel.slug }}/diagnosis" class="current">Teşhis</a>
+  </div>
+</nav>
+
+<header class="masthead">
+  <div class="wrap">
+    <span class="kicker">Kanal Adli Analizi &middot; {{ channel.name }}</span>
+    <h1 class="title">Neden izlenmiyoruz?</h1>
+    <p class="verdict">
+      {% if best_analytics and best_analytics.views and best_analytics.views > 50 %}
+      Kanal cezalı ya da gizli değil — <strong>algoritma en az bir videoyu gerçekten test etti ve gerçek bir izleyici kitlesine gösterdi.</strong>
+      {% else %}
+      Son 7 günde hiçbir video algoritmadan büyük bir test almamış — bu ayarlarda değil, dağıtımın kendisinde bir sorun olduğunu gösteriyor.
+      {% endif %}
+      Aşağıdaki her rakam YouTube Data API ve Analytics API'den bu sayfa her açıldığında yeniden çekiliyor.
+    </p>
+    <div class="vitals">
+      <div class="vital"><div class="num mono">{{ channel_stats.videoCount if channel_stats else "—" }}</div><div class="label">yayınlanan video</div></div>
+      <div class="vital"><div class="num mono">{{ "{:,}".format(channel_stats.viewCount|int) if channel_stats else "—" }}</div><div class="label">toplam izlenme</div></div>
+      <div class="vital"><div class="num mono">{{ channel_stats.subscriberCount if channel_stats else "—" }}</div><div class="label">abone</div></div>
+      <div class="vital"><div class="num mono">{{ days_live if days_live is not none else "—" }}</div><div class="label">gündür yayında</div></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+
+    <section id="ruled-out">
+      <div class="section-head col">
+        <span class="stage-label">Önce elediklerimiz</span>
+        <h2>Kanal ayarları — canlı kontrol</h2>
+        <p class="section-dek">Rehberin "tek yanlış tik" listesi, bu sayfa her açıldığında YouTube API'den yeniden doğrulanır.</p>
+      </div>
+      {% if channel_status %}
+      <div class="clean-grid">
+        <div class="clean-item {{ 'bad' if channel_status.madeForKids else '' }}">
+          <span class="mark">{{ "✕" if channel_status.madeForKids else "✓" }}</span>
+          <div><div class="t">Çocuklara özel {{ "işaretli — SORUN" if channel_status.madeForKids else "değil" }}</div><div class="d">madeForKids: {{ channel_status.madeForKids }}</div></div>
+        </div>
+        <div class="clean-item {{ '' if channel_status.privacyStatus == 'public' else 'bad' }}">
+          <span class="mark">{{ "✓" if channel_status.privacyStatus == 'public' else "✕" }}</span>
+          <div><div class="t">Görünürlük: {{ channel_status.privacyStatus }}</div><div class="d">public olmalı</div></div>
+        </div>
+        <div class="clean-item {{ '' if channel_status.longUploadsStatus == 'allowed' else 'bad' }}">
+          <span class="mark">{{ "✓" if channel_status.longUploadsStatus == 'allowed' else "✕" }}</span>
+          <div><div class="t">Uzun video yükleme: {{ channel_status.longUploadsStatus }}</div><div class="d">telefon doğrulamasına bağlı</div></div>
+        </div>
+        <div class="clean-item {{ '' if channel_status.isLinked else 'bad' }}">
+          <span class="mark">{{ "✓" if channel_status.isLinked else "✕" }}</span>
+          <div><div class="t">Hesap bağlı: {{ channel_status.isLinked }}</div><div class="d">isLinked</div></div>
+        </div>
+      </div>
+      {% else %}
+      <p class="empty-note">Canlı kanal durumu şu an çekilemedi (token/izin sorunu olabilir) — bu bölüm atlandı, aşağıdaki analiz bundan etkilenmiyor.</p>
+      {% endif %}
+    </section>
+
+    <section id="finding-longform">
+      <div class="section-head col">
+        <span class="stage-label">Bulgu &middot; Gösterim</span>
+        <h2>Uzun video &middot; Shorts karşılaştırması (son 7 gün)</h2>
+      </div>
+      <div class="finding">
+        <span class="finding-tag {{ 'bad' if long_views_total < shorts_views_total else 'good' }}">● Canlı veri</span>
+        <div>
+          <h3>Uzun: {{ long_views_count }} video, toplam {{ long_views_total }} izlenme &middot; Shorts: {{ shorts_views_count }} video, toplam {{ shorts_views_total }} izlenme</h3>
+          <div class="body">
+            <p>YouTube'un genel Analytics API'si <span class="mono">impressions</span> metriğini desteklemiyor (aşağıdaki kutuya bak),
+            o yüzden gerçek gösterim sayısını API'den çekemiyoruz. Ama izlenme farkının kendisi zaten yön gösteriyor: Shorts akışı en
+            azından bazı videoları rastgele bir test kitlesine sunuyor, uzun formatta bu denli net bir sinyal görünmüyor.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    {% if best_video and best_curve_points %}
+    <section id="finding-retention">
+      <div class="section-head col">
+        <span class="stage-label">Bulgu &middot; İzleme (tutma)</span>
+        <h2>En çok izlenen videonun tutma eğrisi</h2>
+        <p class="section-dek">"{{ best_video.title }}" ({{ best_analytics.kind }}, {{ best_analytics.views }} izlenme) — kanalın algoritmadan gerçek test aldığını kanıtlayan tek örnek.</p>
+      </div>
+      <div class="chart-panel">
+        <div class="chart-caption">
+          <span class="title">İzleyici tutma eğrisi</span>
+          <span class="sub">audienceWatchRatio × elapsedVideoTimeRatio</span>
+        </div>
+        <svg class="retention" viewBox="0 0 {{ chart_w }} {{ chart_h }}" role="img" aria-label="İzleyici tutma eğrisi">
+          <line class="grid-line" x1="50" y1="20" x2="{{ chart_w - 50 }}" y2="20"/>
+          <line class="grid-line" x1="50" y1="95" x2="{{ chart_w - 50 }}" y2="95"/>
+          <line class="grid-line" x1="50" y1="170" x2="{{ chart_w - 50 }}" y2="170"/>
+          <line class="grid-line" x1="50" y1="245" x2="{{ chart_w - 50 }}" y2="245"/>
+          <line class="grid-line" x1="50" y1="320" x2="{{ chart_w - 50 }}" y2="320" stroke="var(--line-strong)"/>
+          <text class="axis-label" x="8" y="24">100%</text>
+          <text class="axis-label" x="16" y="99">75%</text>
+          <text class="axis-label" x="16" y="174">50%</text>
+          <text class="axis-label" x="16" y="249">25%</text>
+          <text class="axis-label" x="20" y="324">0%</text>
+          <polygon class="curve-fill" points="50,320 {{ best_curve_points }} {{ chart_w - 50 }},320"/>
+          <polyline class="curve-line" points="{{ best_curve_points }}"/>
+        </svg>
+      </div>
+
+      {% if best_traffic %}
+      <div class="traffic-list col">
+        {% for row in best_traffic %}
+        <div class="traffic-row">
+          <span class="name">{{ row.insightTrafficSourceType }}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:{{ (row.views / best_traffic[0].views * 100)|round(1) }}%"></div></div>
+          <span class="val mono">{{ row.views }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </section>
+    {% endif %}
+
+    <section id="blindspot">
+      <div class="col">
+        <div class="callout">
+          <span class="icon">!</span>
+          <div class="txt">
+            <strong>Kör nokta:</strong> YouTube Analytics API'nin genel (public) sürümü <span class="mono">impressions</span> ve
+            <span class="mono">impressionsClickThroughRate</span> metriklerini hiç desteklemiyor — istek attığımızda
+            <span class="mono">"Unknown identifier (impressions)"</span> hatasıyla döner. Bu otomasyonun bir hatası değil,
+            bu veri sadece <strong>YouTube Studio → İçerik → Analiz</strong> ekranında var. Gerçek gösterim ve CTR sayısını
+            görmek için oraya bakılmalı.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cadence">
+      <div class="section-head col">
+        <span class="stage-label">Otomasyon denetimi</span>
+        <h2>Yükleme sıklığı</h2>
+        <p class="section-dek">Yeni kanalda tek günlük hacim artışı hafif spam/kalıp sinyali riski taşır (rehber Bölüm 5.8).</p>
+      </div>
+      <div class="traffic-list col">
+        {% for d, count in upload_histogram[-14:] %}
+        <div class="traffic-row">
+          <span class="name mono">{{ d.isoformat() }}</span>
+          <div class="bar-track"><div class="bar-fill" style="width:{{ (count / 4 * 100)|round(1) }}%; background: {{ 'var(--bad)' if count >= 3 else 'var(--accent)' }}"></div></div>
+          <span class="val mono">{{ count }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Kaynak: YouTube Data API v3 + Analytics API, bu sayfa her yüklendiğinde canlı çekilir.</span>
+    <span>Referans: <span class="mono">.claude/agents/youtube-kanal-teshis-rehberi.md</span></span>
+  </div>
+</footer>
+</body>
+</html>

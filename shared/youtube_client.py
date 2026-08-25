@@ -144,6 +144,16 @@ class YouTubeClient:
         )
         return data.get("items", [])
 
+    async def get_my_channel_status(self) -> dict | None:
+        """status part (privacyStatus, isLinked, longUploadsStatus,
+        madeForKids, isChannelMonetizationEnabled) for the authenticated
+        channel - dashboard/app/diagnosis.py's "ruled out" checklist, the
+        settings a single wrong toggle can make an otherwise-fine channel
+        invisible for (CLAUDE.md's own diagnosis guide, section 2)."""
+        data = await self._get("channels", {"part": "status", "mine": "true"}, COST_CHANNELS_LIST)
+        items = data.get("items", [])
+        return items[0]["status"] if items else None
+
     async def get_video_snippet(self, video_id: str) -> dict:
         """videos.list(part=snippet) for one video - update_video_snippet
         requires the FULL snippet object on every call (YouTube rejects a

@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
+from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_session
 from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
@@ -41,6 +42,7 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 app.include_router(vidpulse_router)
+app.include_router(diagnosis_router)
 
 
 @app.get("/health")
