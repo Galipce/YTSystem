@@ -3,11 +3,15 @@ CLAUDE.md section 6 — model choice lives in config/models.yaml, callers
 never construct requests by hand.
 """
 
+import asyncio
 import base64
 import json
+import logging
 import re
 
 from anthropic import AsyncAnthropic
+
+logger = logging.getLogger(__name__)
 
 from shared.config import settings
 
@@ -90,6 +94,34 @@ class LLMClient:
         model: str = DEFAULT_MODEL,
         max_tokens: int = 2048,
         effort: str = "high",
+    ) -> dict:
+        # Bounded retry - found live 2026-08-25: asset_gen's scene
+        # breakdown (this exact call, unwrapped) hit a malformed/
+        # truncated JSON response from the routed proxy and crashed
+        # run_asset_gen outright, discarding the job with no DB write at
+        # all - to anyone looking at the dashboard afterward this reads
+        # as "nothing happened, no log," because a crash before any
+        # commit leaves no StateTransition behind. Every OTHER external
+        # call in this pipeline already learned this lesson individually
+        # (_safe_synthesize, _safe_check_relevance, quality_gate's own
+        # coherence retry) - fixing it once here covers every caller of
+        # generate_json (idea_gen, script_gen, originality_gate,
+        # asset_gen, thumbnail_gen, metadata_gen, platform_watcher,
+        # performance_analyzer) instead of requiring each one to
+        # separately remember to wrap it.
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                return await self._generate_json_once(prompt, schema, system, model, max_tokens, effort)
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("llm_client: generate_json failed (attempt %d/3): %s", attempt + 1, exc)
+                if attempt < 2:
+                    await asyncio.sleep(2)
+        raise last_exc
+
+    async def _generate_json_once(
+        self, prompt: str, schema: dict, system: str | None, model: str, max_tokens: int, effort: str
     ) -> dict:
         if self._routed:
             return await self._generate_json_routed(prompt, schema, system, model, max_tokens)
