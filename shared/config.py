@@ -64,7 +64,19 @@ class Settings(BaseSettings):
     # fenced-json-block prompting generate_json uses once the *schema
     # itself* stopped being sent - earlier vision tests that still passed
     # output_config all failed to honor it, same as the text-only case.
-    anthropic_vision_model: str = "claude-haiku-4-5-20251001"
+    # Found 2026-08-24: nemotron and the smaller meta/llama-3.2-11b-
+    # vision-instruct both hard-reject any request with >1 image ("At
+    # most 1 image(s) may be provided") - both asset_gen's relevance
+    # check and quality_gate's edit-coherence check send more than one,
+    # so this default now points at the 90b variant of the same model
+    # (confirmed available in NVIDIA NIM's catalog, 8x the params),
+    # which accepts multi-image requests. This is the value that
+    # actually needs to reach the container - if ANTHROPIC_VISION_MODEL
+    # is also set in the deploy environment (Dokploy resets that from
+    # its own panel-stored config on every deploy, independent of this
+    # file - found live 2026-08-25 reverting this exact fix twice), that
+    # env var wins over this default and must be updated there too.
+    anthropic_vision_model: str = "anthropic/nvidia_nim/meta/llama-3.2-90b-vision-instruct"
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
     pixabay_api_key: str = ""
