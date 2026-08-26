@@ -14,6 +14,7 @@ açıkça bir kör nokta olarak işaretliyor, sessizce atlamıyor.
 import logging
 from collections import Counter, defaultdict
 from datetime import date
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -35,6 +36,14 @@ router = APIRouter()
 # own math (see _retention_svg_points) only has to be written once.
 CHART_LEFT, CHART_TOP = 50, 20
 CHART_W, CHART_H = 930, 300
+
+# Two titles at or above this ratio (difflib.SequenceMatcher, 0-1) are
+# flagged as a template-risk pair - rough calibration: two genuinely
+# distinct titles in this channel's own style ("Why You Double Down on
+# a Failing Plan" vs "Why Your Brain Sounds the Alarm Before You Can
+# Think") sit well under 0.4; a title that only swapped the topic noun
+# in an otherwise-identical frame sits well over 0.6.
+TITLE_SIMILARITY_THRESHOLD = 0.6
 
 
 def _retention_svg_points(curve: list[dict]) -> str:
@@ -72,6 +81,27 @@ async def _best_video_analytics(session, channel_id) -> tuple[VideoAnalytics, Vi
     return row
 
 
+def _title_similarity_pairs(titles: list[tuple[str, str]]) -> list[dict]:
+    """Pairwise lexical similarity across every (video_id, title) pair -
+    the automated version of the diagnosis guide's manual "kalıp testi"
+    (section 6.2: lay the last 10 titles side by side, would a stranger
+    call these bot-made?). difflib.SequenceMatcher, not an embedding
+    model: this is a template-repetition check, which cares about
+    surface-level phrase reuse ("X Psychology: Why Y") more than
+    semantic closeness, and it's stdlib-only - no new heavy ML
+    dependency in the dashboard's own image for one diagnostic panel
+    (services/originality_gate already carries sentence-transformers
+    for its own, different job: scoring a new *script* against recent
+    ones, not titles against each other)."""
+    pairs = []
+    for i in range(len(titles)):
+        for j in range(i + 1, len(titles)):
+            ratio = SequenceMatcher(None, titles[i][1], titles[j][1]).ratio()
+            if ratio >= TITLE_SIMILARITY_THRESHOLD:
+                pairs.append({"a": titles[i][1], "b": titles[j][1], "ratio": ratio})
+    return sorted(pairs, key=lambda p: -p["ratio"])
+
+
 @router.get("/channels/{slug}/diagnosis", response_class=HTMLResponse)
 async def channel_diagnosis(request: Request, slug: str):
     async with get_session() as session:
@@ -91,13 +121,57 @@ async def channel_diagnosis(request: Request, slug: str):
 
         best = await _best_video_analytics(session, channel.id)
 
-        upload_result = await session.execute(
-            select(Video.uploaded_at).where(Video.channel_id == channel.id, Video.uploaded_at.is_not(None))
+        # Per-video table - every 7d row, not just the single best one,
+        # so "why did THIS one do better" is answerable by scanning a
+        # table instead of only ever seeing the single outlier charted.
+        table_result = await session.execute(
+            select(VideoAnalytics, Video.title)
+            .join(Video, VideoAnalytics.video_id == Video.id)
+            .where(Video.channel_id == channel.id, VideoAnalytics.window == "7d", VideoAnalytics.views.is_not(None))
+            .order_by(VideoAnalytics.views.desc())
         )
-        upload_dates = [row[0].date() for row in upload_result.all()]
+        analytics_table = [
+            {
+                "title": title,
+                "kind": va.kind,
+                "views": va.views,
+                "avg_pct": va.average_view_percentage,
+                "avg_duration_s": va.average_view_duration_s,
+            }
+            for va, title in table_result.all()
+        ]
+
+        # Upload cadence - each Video row can carry TWO separate real
+        # YouTube uploads (long-form + Shorts, via youtube_video_id /
+        # shorts_youtube_video_id), but only one uploaded_at timestamp.
+        # Counting one histogram entry per ROW undercounts against the
+        # channel's real videoCount - found live 2026-08-26 comparing
+        # this page's own two numbers against each other. Both IDs get
+        # attributed to the same uploaded_at date (the only timestamp
+        # actually stored), which is an approximation for the Shorts
+        # side but keeps the total count honest.
+        upload_result = await session.execute(
+            select(Video.uploaded_at, Video.youtube_video_id, Video.shorts_youtube_video_id).where(
+                Video.channel_id == channel.id, Video.uploaded_at.is_not(None)
+            )
+        )
+        upload_dates: list[date] = []
+        for uploaded_at, yt_id, shorts_yt_id in upload_result.all():
+            d = uploaded_at.date()
+            if yt_id:
+                upload_dates.append(d)
+            if shorts_yt_id:
+                upload_dates.append(d)
+
+        # Title-similarity ("kalıp testi") over every published title.
+        title_result = await session.execute(
+            select(Video.id, Video.title).where(Video.channel_id == channel.id, Video.title.is_not(None))
+        )
+        titles = [(str(vid), t) for vid, t in title_result.all()]
 
     long_views = views_by_kind.get("long", [])
     shorts_views = views_by_kind.get("shorts", [])
+    similar_title_pairs = _title_similarity_pairs(titles)
 
     # Live channel stats - one cheap channels.list call (COST_CHANNELS_LIST
     # unit), same pattern services/quality_gate etc. already use via
@@ -105,6 +179,7 @@ async def channel_diagnosis(request: Request, slug: str):
     # shouldn't take the whole diagnosis page down, just that one panel.
     channel_stats = None
     channel_status = None
+    client = None
     try:
         client = YouTubeClient(channel)
         yt_channel_id = channel.youtube_channel_id or await client.get_my_channel_id()
@@ -116,18 +191,36 @@ async def channel_diagnosis(request: Request, slug: str):
         logger.warning("channel_diagnosis: live channel stats/status fetch failed for %s: %s", slug, exc)
 
     days_live = (date.today() - min(upload_dates)).days if upload_dates else None
-
     upload_histogram = sorted(Counter(upload_dates).items())
 
     best_curve_points = None
     best_video = None
     best_analytics = None
     best_traffic = []
+    best_country = []
+    best_duration_s = None
+    best_dropoff_s = None
     if best is not None:
         best_analytics, best_video = best
         best_traffic = sorted(best_analytics.traffic_sources or [], key=lambda r: -r.get("views", 0))
         if best_analytics.retention_curve:
             best_curve_points = _retention_svg_points(best_analytics.retention_curve)
+
+        best_yt_id = (
+            best_video.youtube_video_id if best_analytics.kind == "long" else best_video.shorts_youtube_video_id
+        )
+        if client is not None and best_yt_id:
+            try:
+                durations = await client.get_video_durations([best_yt_id])
+                best_duration_s = durations.get(best_yt_id)
+                if best_duration_s and best_analytics.average_view_percentage is not None:
+                    best_dropoff_s = round(best_duration_s * best_analytics.average_view_percentage / 100)
+            except Exception as exc:
+                logger.warning("channel_diagnosis: duration fetch failed for %s: %s", best_yt_id, exc)
+            try:
+                best_country = await client.get_video_country_views(best_yt_id, "2020-01-01", date.today().isoformat())
+            except Exception as exc:
+                logger.warning("channel_diagnosis: country breakdown failed for %s: %s", best_yt_id, exc)
 
     return templates.TemplateResponse(
         request,
@@ -145,7 +238,13 @@ async def channel_diagnosis(request: Request, slug: str):
             "best_video": best_video,
             "best_analytics": best_analytics,
             "best_traffic": best_traffic,
+            "best_country": best_country,
+            "best_duration_s": best_duration_s,
+            "best_dropoff_s": best_dropoff_s,
             "best_curve_points": best_curve_points,
+            "analytics_table": analytics_table,
+            "similar_title_pairs": similar_title_pairs,
+            "title_similarity_threshold_pct": round(TITLE_SIMILARITY_THRESHOLD * 100),
             "chart_w": CHART_W + CHART_LEFT + 50,
             "chart_h": CHART_H + CHART_TOP + 60,
         },

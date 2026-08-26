@@ -63,6 +63,15 @@ YouTube's 2026 inauthentic-content enforcement targets).
   whole duration reads as templated, lazy production — treat this exactly
   like the long-form `scenes` breakdown, just shorter. (Stock search is
   not attempted for Shorts images — AI generation only.)
+  **If `shorts_segment` carries its own miniature pivot/reversal beat,
+  that sentence needs its own distinct scene and image, same as the
+  Pivot line rule above** — found live 2026-08-26 on a sibling channel's
+  real published Shorts (still on the old single-image format): retention
+  held near 100% through the opening, then bled out almost exactly at the
+  sentence where the narration turned from setup into its actual claim,
+  on a 62-second video. A Shorts has far less runway than a long-form
+  video to recover from an unmarked structural turn passing over an
+  unchanging image.
 - **`stock_search_query`**: a short (2-4 word), literal, keyword-style
   phrase describing the concrete real-world subject of the scene — a
   company name, an industry term, a recognizable object/setting (data

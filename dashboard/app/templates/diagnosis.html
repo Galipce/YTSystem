@@ -204,12 +204,18 @@
       <div class="section-head col">
         <span class="stage-label">Bulgu &middot; İzleme (tutma)</span>
         <h2>En çok izlenen videonun tutma eğrisi</h2>
-        <p class="section-dek">"{{ best_video.title }}" ({{ best_analytics.kind }}, {{ best_analytics.views }} izlenme) — kanalın algoritmadan gerçek test aldığını kanıtlayan tek örnek.</p>
+        <p class="section-dek">"{{ best_video.title }}" ({{ best_analytics.kind }}, {{ best_analytics.views }} izlenme{% if best_duration_s %}, {{ best_duration_s }} saniye{% endif %}) — kanalın algoritmadan gerçek test aldığını kanıtlayan tek örnek.</p>
       </div>
+      {% if best_dropoff_s %}
+      <div class="evidence col" style="margin-bottom:16px">
+        <span class="k">ORTALAMA İZLEYİCİ DÜŞÜŞÜ</span>
+        Ortalama izleyici <strong class="mono">{{ best_dropoff_s }}. saniyede</strong> ayrılıyor ({{ best_duration_s }} saniyelik videonun %{{ best_analytics.average_view_percentage|round(1) }}'i).
+      </div>
+      {% endif %}
       <div class="chart-panel">
         <div class="chart-caption">
           <span class="title">İzleyici tutma eğrisi</span>
-          <span class="sub">audienceWatchRatio × elapsedVideoTimeRatio</span>
+          <span class="sub">audienceWatchRatio × elapsedVideoTimeRatio{% if best_duration_s %} &middot; toplam {{ best_duration_s }}s{% endif %}</span>
         </div>
         <svg class="retention" viewBox="0 0 {{ chart_w }} {{ chart_h }}" role="img" aria-label="İzleyici tutma eğrisi">
           <line class="grid-line" x1="50" y1="20" x2="{{ chart_w - 50 }}" y2="20"/>
@@ -227,17 +233,70 @@
         </svg>
       </div>
 
-      {% if best_traffic %}
-      <div class="traffic-list col">
-        {% for row in best_traffic %}
-        <div class="traffic-row">
-          <span class="name">{{ row.insightTrafficSourceType }}</span>
-          <div class="bar-track"><div class="bar-fill" style="width:{{ (row.views / best_traffic[0].views * 100)|round(1) }}%"></div></div>
-          <span class="val mono">{{ row.views }}</span>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 28px; margin-top: 20px;">
+        {% if best_traffic %}
+        <div>
+          <div class="chart-caption"><span class="title" style="font-size:0.92rem">Trafik kaynağı</span></div>
+          <div class="traffic-list">
+            {% for row in best_traffic %}
+            <div class="traffic-row">
+              <span class="name">{{ row.insightTrafficSourceType }}</span>
+              <div class="bar-track"><div class="bar-fill" style="width:{{ (row.views / best_traffic[0].views * 100)|round(1) }}%"></div></div>
+              <span class="val mono">{{ row.views }}</span>
+            </div>
+            {% endfor %}
+          </div>
         </div>
-        {% endfor %}
+        {% endif %}
+        {% if best_country %}
+        <div>
+          <div class="chart-caption"><span class="title" style="font-size:0.92rem">Ülke kırılımı (test kitlesi)</span></div>
+          <div class="traffic-list">
+            {% for row in best_country[:6] %}
+            <div class="traffic-row">
+              <span class="name">{{ row.country }}</span>
+              <div class="bar-track"><div class="bar-fill" style="width:{{ (row.views / best_country[0].views * 100)|round(1) if best_country[0].views else 0 }}%"></div></div>
+              <span class="val mono">{{ row.views }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
       </div>
-      {% endif %}
+    </section>
+    {% endif %}
+
+    {% if analytics_table %}
+    <section id="table">
+      <div class="section-head col">
+        <span class="stage-label">Tüm videolar &middot; son 7 gün</span>
+        <h2>Video bazlı tablo</h2>
+        <p class="section-dek">Sadece en iyi videoya değil, hepsine bakınca "bu neden farklıydı" sorusu cevaplanabilir.</p>
+      </div>
+      <div style="overflow-x:auto">
+        <table style="width:100%; border-collapse:collapse; font-size:0.88rem;">
+          <thead>
+            <tr style="border-bottom:1px solid var(--line-strong)">
+              <th style="text-align:left; padding:8px 10px; color:var(--ink-faint); font-family:'IBM Plex Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">Video</th>
+              <th style="text-align:left; padding:8px 10px; color:var(--ink-faint); font-family:'IBM Plex Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">Tür</th>
+              <th style="text-align:right; padding:8px 10px; color:var(--ink-faint); font-family:'IBM Plex Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">İzlenme</th>
+              <th style="text-align:right; padding:8px 10px; color:var(--ink-faint); font-family:'IBM Plex Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">Ort. izlenme %</th>
+              <th style="text-align:right; padding:8px 10px; color:var(--ink-faint); font-family:'IBM Plex Mono',monospace; font-size:11px; text-transform:uppercase; letter-spacing:0.06em;">Ort. süre (s)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in analytics_table %}
+            <tr style="border-bottom:1px solid var(--line)">
+              <td style="padding:8px 10px; max-width:360px;">{{ row.title }}</td>
+              <td style="padding:8px 10px; color:var(--ink-soft)">{{ row.kind }}</td>
+              <td style="padding:8px 10px; text-align:right" class="mono">{{ row.views }}</td>
+              <td style="padding:8px 10px; text-align:right" class="mono">{{ row.avg_pct|round(1) if row.avg_pct is not none else "—" }}</td>
+              <td style="padding:8px 10px; text-align:right" class="mono">{{ row.avg_duration_s|round(0)|int if row.avg_duration_s is not none else "—" }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </section>
     {% endif %}
 
@@ -260,7 +319,7 @@
       <div class="section-head col">
         <span class="stage-label">Otomasyon denetimi</span>
         <h2>Yükleme sıklığı</h2>
-        <p class="section-dek">Yeni kanalda tek günlük hacim artışı hafif spam/kalıp sinyali riski taşır (rehber Bölüm 5.8).</p>
+        <p class="section-dek">Uzun + Shorts, ayrı yükleme olarak sayılıyor (kanal istatistiğindeki gerçek video sayısıyla eşleşsin diye). Yeni kanalda tek günlük hacim artışı hafif spam/kalıp sinyali riski taşır (rehber Bölüm 5.8).</p>
       </div>
       <div class="traffic-list col">
         {% for d, count in upload_histogram[-14:] %}
@@ -271,6 +330,29 @@
         </div>
         {% endfor %}
       </div>
+    </section>
+
+    <section id="titles">
+      <div class="section-head col">
+        <span class="stage-label">Otomasyon denetimi &middot; otomatik kalıp testi</span>
+        <h2>Başlık benzerliği</h2>
+        <p class="section-dek">Rehberin manuel "son 10 başlığı yan yana koy" testinin otomatik hâli — her başlık çifti karşılaştırılır (difflib, lexical benzerlik).</p>
+      </div>
+      {% if similar_title_pairs %}
+      <div class="clean-grid">
+        {% for p in similar_title_pairs[:8] %}
+        <div class="clean-item bad">
+          <span class="mark" style="width:34px; font-size:10.5px;">%{{ (p.ratio * 100)|round }}</span>
+          <div>
+            <div class="t">{{ p.a }}</div>
+            <div class="d">≈ {{ p.b }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="empty-note">Eşik değerin (%{{ title_similarity_threshold_pct }}) üzerinde benzer başlık çifti bulunamadı — kalıp riski düşük.</p>
+      {% endif %}
     </section>
 
   </div>

@@ -76,6 +76,17 @@ YouTube's 2026 inauthentic-content enforcement targets).
   like the long-form `scenes` breakdown, just shorter. (Stock search is
   not attempted for Shorts images — AI generation only, see
   `services/asset_gen/generator.py`.)
+  **The concrete-scenario-to-abstract-framing rule above applies here
+  with extra force, not less** — found live 2026-08-26 on a real
+  published Shorts (still on the old single-image format, before this
+  per-scene breakdown existed): retention held near 100% through the
+  vivid opening scenario, then bled out almost exactly at the sentence
+  where the hook pivots into naming the concept ("here's what nobody
+  tells you... it's stage one of three") — average watch time landed
+  right at that pivot, on a 62s video. A Shorts has far less runway than
+  a long-form video to recover from an unmarked scenario-to-concept
+  shift; that pivot sentence must start a new scene with a genuinely
+  different image, every time, no exceptions.
 - **`stock_search_query`**: a short (2-4 word), literal, keyword-style
   phrase describing the concrete real-world subject of the scene — what
   you'd type into a stock-footage search box, not a scene description.

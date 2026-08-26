@@ -8,6 +8,7 @@ re-mint one per call.
 
 import json
 import logging
+import re
 from typing import TYPE_CHECKING
 
 import httpx
@@ -27,6 +28,20 @@ UPLOAD_BASE = "https://www.googleapis.com/upload/youtube/v3"
 ANALYTICS_BASE = "https://youtubeanalytics.googleapis.com/v2"
 
 # Approximate per-call costs, per YouTube Data API v3 quota docs.
+_ISO8601_DURATION_RE = re.compile(r"PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?")
+
+
+def _parse_iso8601_duration(duration: str) -> int:
+    """"PT1M2S" -> 62. YouTube's contentDetails.duration is always this
+    shape (H/M/S components, any subset present) - never fractional
+    seconds for a published video."""
+    match = _ISO8601_DURATION_RE.match(duration)
+    if not match:
+        return 0
+    hours, minutes, seconds = (int(g) if g else 0 for g in match.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
 COST_VIDEOS_LIST = 1
 COST_SEARCH_LIST = 100
 COST_CHANNELS_LIST = 1
@@ -192,6 +207,31 @@ class YouTubeClient:
             COST_VIDEOS_LIST,
         )
         return data.get("items", [])
+
+    async def get_video_durations(self, video_ids: list[str]) -> dict[str, int]:
+        """{video_id: duration_seconds} via contentDetails.duration
+        (ISO 8601, e.g. "PT1M2S") - dashboard/app/diagnosis.py needs real
+        seconds to place a retention-curve drop-off on a timeline instead
+        of just a runtime fraction. Batches up to 50 IDs per call like
+        the other videos.list callers here."""
+        if not video_ids:
+            return {}
+        durations: dict[str, int] = {}
+        for i in range(0, len(video_ids), 50):
+            batch = video_ids[i : i + 50]
+            data = await self._get("videos", {"part": "contentDetails", "id": ",".join(batch)}, COST_VIDEOS_LIST)
+            for item in data.get("items", []):
+                durations[item["id"]] = _parse_iso8601_duration(item["contentDetails"]["duration"])
+        return durations
+
+    async def get_video_country_views(self, video_id: str, start_date: str, end_date: str) -> list[dict]:
+        """views by country for one video - dashboard/app/diagnosis.py's
+        "is this test audience even in a language-appropriate country"
+        check (found live 2026-08-26: a channel's audio was English but
+        its declared country was Turkey - the test audience's real
+        country tells you whether that mismatch is actually in play for
+        a given video, rather than guessing from the channel setting)."""
+        return await self._report_rows("views", video_id, start_date, end_date, dimensions="country", sort="-views")
 
     async def get_my_channel_id(self) -> str:
         """Resolves the channel ID owned by the authenticated account -
