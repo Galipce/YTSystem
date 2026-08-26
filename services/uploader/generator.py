@@ -64,34 +64,59 @@ def _sub_niche_playlist_ids(slug: str) -> dict[str, str]:
 
 PRIVACY_STATUS = "private"
 
-# US market prime-time evening slot (per-video decision, 2026-08-23) -
-# both channels' audience is US-focused (config/niches.yaml, idea_gen's
-# NICHE framing), and 7pm Eastern is the most-populous-timezone approx-
-# imation of "evening" for a channel with no per-viewer geo breakdown yet
-# (config/geo-schedule.yaml is still an unpopulated placeholder). Uses
-# America/New_York (not a fixed UTC offset) so this stays correct across
-# the EST/EDT transition instead of silently drifting an hour twice a year.
+# US market prime-time slot, per channel/niche (2026-08-23, revised
+# 2026-08-26) - both channels' audience is US-focused (config/niches.yaml,
+# idea_gen's NICHE framing), but "prime time" isn't one hour for every
+# niche: Mind Patterns (psychology/self-help) is an unwind-at-night
+# watch, so it keeps the original 7pm ET evening slot; Delta Ledger
+# (business/tech news, historical-parallel framing) is a
+# check-before/during-work read, closer to how people actually consume
+# business news - 7am ET instead. Neither is backed by this channel's own
+# watch-time data yet (config/geo-schedule.yaml is still an unpopulated
+# placeholder, brand new channels don't have enough history) - these are
+# reasoned first-pass defaults per CLAUDE.md section 5.3's intent, meant
+# to be replaced once real per-channel Analytics data accumulates, not
+# left as a permanent guess. Uses America/New_York (not a fixed UTC
+# offset) so this stays correct across the EST/EDT transition instead of
+# silently drifting an hour twice a year.
 PUBLISH_TIMEZONE = ZoneInfo("America/New_York")
-PUBLISH_HOUR_LOCAL = 19  # 7:00 PM
+DEFAULT_PUBLISH_HOUR_LOCAL = 19  # 7:00 PM - fallback for any channel not listed below
+PUBLISH_HOUR_LOCAL_BY_SLUG = {
+    "mind_patterns": 19,  # 7:00 PM - evening unwind watch
+    "delta_ledger": 7,  # 7:00 AM - before/during-work business-news read
+}
 
 
-async def _next_publish_at(session, channel_id: uuid.UUID, column) -> datetime:
-    """Each channel keeps its own daily 7pm-ET publish queue, long-form
-    and Shorts tracked separately (`column` is Video.scheduled_publish_at
-    or Video.shorts_scheduled_publish_at) - every upload takes the next
-    day after whichever slot this channel/kind has already claimed
-    furthest out, so uploads queue up one-per-day instead of colliding on
-    "now + a few hours" (the previous behavior, before a real daily
-    cadence existed). With no prior upload yet for this channel/kind,
-    falls back to the nearest upcoming 7pm ET (today's if it hasn't
-    passed, otherwise tomorrow's)."""
-    latest = await session.scalar(select(func.max(column)).where(Video.channel_id == channel_id))
+async def _next_publish_at(session, channel: Channel, column) -> datetime:
+    """Each channel keeps its own daily publish queue at its own niche-
+    appropriate hour (PUBLISH_HOUR_LOCAL_BY_SLUG), long-form and Shorts
+    tracked separately (`column` is Video.scheduled_publish_at or
+    Video.shorts_scheduled_publish_at) - every upload takes the next day
+    after whichever slot this channel/kind has already claimed furthest
+    out, so uploads queue up one-per-day instead of colliding on "now +
+    a few hours" (the previous behavior, before a real daily cadence
+    existed).
+
+    Always re-anchored to be strictly after the actual current moment,
+    not just "the day after the last slot" - found live 2026-08-26: a
+    video approved+uploaded ~15+ hours after its PENDING_REVIEW (a slow
+    human-review-plus-pipeline-retry night, not unusual) computed a
+    "next slot" that was already in the past by the time the real upload
+    API call ran, and YouTube's own behavior for a publishAt already in
+    the past is to just publish immediately - silently skipping the
+    scheduling entirely instead of erroring. Advancing day-by-day until
+    the target is genuinely ahead of now closes that gap regardless of
+    how long approval took."""
+    publish_hour = PUBLISH_HOUR_LOCAL_BY_SLUG.get(channel.slug, DEFAULT_PUBLISH_HOUR_LOCAL)
+    now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
+    latest = await session.scalar(select(func.max(column)).where(Video.channel_id == channel.id))
     if latest is not None:
         next_date = latest.astimezone(PUBLISH_TIMEZONE).date() + timedelta(days=1)
     else:
-        now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
-        next_date = now_local.date() if now_local.hour < PUBLISH_HOUR_LOCAL else now_local.date() + timedelta(days=1)
-    target_local = datetime(next_date.year, next_date.month, next_date.day, PUBLISH_HOUR_LOCAL, 0, tzinfo=PUBLISH_TIMEZONE)
+        next_date = now_local.date() if now_local.hour < publish_hour else now_local.date() + timedelta(days=1)
+    target_local = datetime(next_date.year, next_date.month, next_date.day, publish_hour, 0, tzinfo=PUBLISH_TIMEZONE)
+    while target_local <= now_local:
+        target_local += timedelta(days=1)
     return target_local.astimezone(timezone.utc)
 
 
@@ -214,7 +239,7 @@ async def upload_video_by_id(video_id) -> str:
     async with get_session() as session:
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
-        publish_at_dt = await _next_publish_at(session, video.channel_id, Video.scheduled_publish_at)
+        publish_at_dt = await _next_publish_at(session, channel, Video.scheduled_publish_at)
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
         metadata = _build_metadata(video, channel, _format_publish_at(publish_at_dt))
@@ -286,7 +311,7 @@ async def upload_shorts_by_id(video_id) -> str:
     async with get_session() as session:
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
-        publish_at_dt = await _next_publish_at(session, video.channel_id, Video.shorts_scheduled_publish_at)
+        publish_at_dt = await _next_publish_at(session, channel, Video.shorts_scheduled_publish_at)
         shorts_bytes = (MEDIA_ROOT / video.shorts_video_path).read_bytes()
         metadata = _build_shorts_metadata(video, channel, _format_publish_at(publish_at_dt))
 
