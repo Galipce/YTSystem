@@ -385,7 +385,16 @@ class WorkerSettings:
         cron(trigger_competitor_scout, hour={2}, minute={0}),
         cron(trigger_trend_collection, hour={3}, minute={0}),
         cron(trigger_platform_watch, hour={3, 15}, minute={15}),
-        cron(trigger_niche_analysis, hour={4}, minute={0}),
+        # Weekly (Mondays), not daily - explicit user direction 2026-08-26
+        # after this job was traced as the reason a real Shorts upload was
+        # refused. It burns ~3,600 units per run (36 search.list calls at
+        # 100 each: 6 categories x 6 geos), over a third of one channel's
+        # entire 10,000/day budget, and it charges all of it to
+        # get_default_channel - the oldest channel, Mind Patterns - which
+        # is channel-agnostic research eating one specific channel's
+        # upload budget. Niche scores move on a scale of weeks anyway;
+        # daily recomputation was buying churn, not signal.
+        cron(trigger_niche_analysis, weekday={0}, hour={4}, minute={0}),
         cron(trigger_report_build, weekday={0}, hour={5}, minute={0}),
         # Production chain now runs every 6 hours (4 videos/day starts)
         # instead of once daily - each stage keeps the same offset
