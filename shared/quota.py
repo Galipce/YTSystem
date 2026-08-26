@@ -9,12 +9,25 @@ checking the cache before calling the API at all, and for calling
 """
 
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 from redis.asyncio import Redis
 
 from shared.config import settings
 
 _KEY_PREFIX = "yt_quota"
+
+# YouTube resets each project's daily quota at midnight PACIFIC, not UTC
+# (Google Cloud console reports quota usage on that same Pacific day
+# boundary). Keying this counter by UTC date instead - the original
+# implementation - drifts out of sync for the 7-8 hours between 00:00
+# UTC and midnight PT: our counter rolls over to a fresh 10,000 while
+# YouTube is still counting the previous quota day, so the guard waves
+# through calls that YouTube itself then rejects with a real 403
+# quotaExceeded. Found 2026-08-26 (21:28 UTC / 14:28 PDT), 2.5 hours
+# before that window opened. America/Los_Angeles, not a fixed -7/-8
+# offset, so this stays correct across the PST/PDT transition.
+_QUOTA_TIMEZONE = ZoneInfo("America/Los_Angeles")
 
 
 class QuotaExceeded(Exception):
@@ -35,7 +48,9 @@ class YouTubeQuotaTracker:
         self._daily_quota_units = daily_quota_units
 
     def _today_key(self) -> str:
-        return f"{_KEY_PREFIX}:{self._channel_id}:{datetime.now(timezone.utc):%Y-%m-%d}"
+        """Pacific date, not UTC - see _QUOTA_TIMEZONE's comment."""
+        pacific_now = datetime.now(timezone.utc).astimezone(_QUOTA_TIMEZONE)
+        return f"{_KEY_PREFIX}:{self._channel_id}:{pacific_now:%Y-%m-%d}"
 
     async def remaining(self) -> int:
         used = await self._redis.get(self._today_key())
