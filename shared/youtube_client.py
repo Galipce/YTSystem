@@ -313,6 +313,42 @@ class YouTubeClient:
             )
         resp.raise_for_status()
 
+    async def apply_channel_country(self, channel_id: str, country: str) -> None:
+        """Same merge-first pattern as apply_channel_keywords - found
+        live 2026-08-26 (dashboard/app/diagnosis.py's audit): Delta
+        Ledger's declared country was TR despite fully English,
+        US-business-news content, a real signal mismatch worth fixing
+        directly rather than leaving as a stale default from channel
+        creation. `country` is a 2-letter ISO code (e.g. "US").
+
+        Writes brandingSettings.channel.country, NOT snippet.country -
+        found live: channels.update rejects part=snippet outright
+        ("ERROR_PART_UNEXPECTED"), even though country is readable under
+        snippet in a GET. brandingSettings is the only writable part
+        that actually carries this field (channels.update's own
+        supported-parts list: brandingSettings, status, localizations,
+        contentOwnerDetails, invideoPromotion - snippet isn't among
+        them)."""
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            get_resp = await client.get(
+                f"{API_BASE}/channels",
+                params={"part": "brandingSettings", "id": channel_id},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            get_resp.raise_for_status()
+            items = get_resp.json().get("items", [])
+            branding_settings = items[0]["brandingSettings"] if items else {}
+            branding_settings.setdefault("channel", {})["country"] = country
+
+            resp = await client.put(
+                f"{API_BASE}/channels",
+                params={"part": "brandingSettings"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={"id": channel_id, "brandingSettings": branding_settings},
+            )
+        resp.raise_for_status()
+
     async def set_watermark(self, channel_id: str, image_bytes: bytes, content_type: str = "image/png") -> None:
         """One-time channel branding setup - the watermark shown on hover
         over every uploaded video. Unlike channelBanners.insert (plain
