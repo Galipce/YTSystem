@@ -1,1 +1,6 @@
-# No extra deps beyond requirements-common.txt (pyyaml, httpx already there).
+# yt-dlp replaces this service's YouTube Data API search.list calls -
+# see scorer.py's _youtube_signals docstring. Those cost 100 units each
+# and were consuming ~3,600 units/run out of a channel's 10,000/day,
+# which in production actually blocked a real upload (2026-08-26).
+# yt-dlp scrapes public search results at zero API quota.
+yt-dlp>=2026.7.4
