@@ -1,9 +1,11 @@
 from arq.connections import RedisSettings
 
 from shared.config import settings
+from shared.job_alert import stage_alert
 from services.quality_gate.generator import run_quality_gate
 
 
+@stage_alert("quality_gate")
 async def check_quality(ctx) -> dict | None:
     return await run_quality_gate()
 

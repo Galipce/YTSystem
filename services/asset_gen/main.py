@@ -1,9 +1,11 @@
 from arq.connections import RedisSettings
 
 from shared.config import settings
+from shared.job_alert import stage_alert
 from services.asset_gen.generator import run_asset_gen
 
 
+@stage_alert("asset_gen")
 async def generate_assets(ctx) -> str | None:
     return await run_asset_gen()
 

@@ -137,6 +137,14 @@ async def claim_oldest_video(
             continue  # a concurrent claimer already has this one - try the next-ranked candidate
         await session.execute(update(Video).where(Video.id == video_id).values(updated_at=func.now(), claimed_at=func.now()))
         await session.commit()
+        # Record it for shared/job_alert.py, so a stage that fails later
+        # can name the video in its Telegram alert without every
+        # generator having to thread the id through by hand. Local
+        # import: shared.job_alert imports shared.db back for its own
+        # lookup.
+        from shared.job_alert import current_video_id
+
+        current_video_id.set(video_id)
         return video_id
     return None
 

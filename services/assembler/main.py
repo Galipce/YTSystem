@@ -1,9 +1,11 @@
 from arq.connections import RedisSettings
 
 from shared.config import settings
+from shared.job_alert import stage_alert
 from services.assembler.renderer import run_assembler
 
 
+@stage_alert("assembler")
 async def assemble_video(ctx) -> str | None:
     return await run_assembler()
 

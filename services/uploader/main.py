@@ -1,9 +1,11 @@
 from arq.connections import RedisSettings
 
 from shared.config import settings
+from shared.job_alert import stage_alert
 from services.uploader.generator import run_uploader
 
 
+@stage_alert("uploader")
 async def upload_video(ctx) -> str | None:
     return await run_uploader()
 
