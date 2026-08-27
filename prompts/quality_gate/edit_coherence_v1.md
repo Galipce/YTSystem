@@ -9,6 +9,12 @@ with the narration line playing at that moment. Judge whether the edit,
 taken as a whole, hangs together as one coherent video — not whether any
 single frame is individually good.
 
+The frames arrive as **one contact-sheet image**: a grid of tiles read
+left to right, top to bottom, each labelled "Frame N" in its top-left
+corner. That grid is a layout for your convenience, not the video —
+judge the frames it contains, and never treat the tiling, the labels or
+the black background as part of the edit.
+
 ## What passes
 
 - Each frame's visual genuinely relates to its paired narration.

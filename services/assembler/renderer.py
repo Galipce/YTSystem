@@ -18,6 +18,7 @@ scene's exact rendered duration.
 
 import asyncio
 import os
+import shutil
 import textwrap
 import uuid
 from pathlib import Path
@@ -51,6 +52,32 @@ COHERENCE_FRAME_COUNT = 6
 # cores at 1080p30) plus the rest of the pipeline. Renders take longer;
 # that is the correct trade for batch work against a live service.
 FFMPEG_THREADS = os.getenv("ASSEMBLER_FFMPEG_THREADS", "2")
+
+# Capping threads bounds how much CPU one render *asks* for; it does not
+# decide who wins when the box is oversubscribed anyway. On 2026-08-28
+# this container (218%), the Petrichor livestream (211%) and VidPulse's
+# worker (206%) ran at once on 6 cores - load average 27 - and the
+# livestream is the one that cannot wait: YouTube marked its inbound
+# stream "bad" and the broadcast would not go live at all.
+#
+# nice makes the trade explicit rather than leaving it to whoever grabs
+# the core first. A render finishing later costs nothing; a 24/7 stream
+# degrading costs the channel. Only the Linux containers run this - the
+# prefix is dropped where nice does not exist so local dev on Windows
+# and macOS is unaffected.
+FFMPEG_NICE = os.getenv("ASSEMBLER_FFMPEG_NICE", "15")
+_NICE_PREFIX = ["nice", "-n", FFMPEG_NICE] if shutil.which("nice") else []
+
+
+# Every ffmpeg invocation starts with this, so none can skip the nice
+# prefix or the thread cap. Spread it (*_FFMPEG_HEAD) inside a command
+# list, or call _ffmpeg(...) for the short single-line ones.
+_FFMPEG_HEAD = [*_NICE_PREFIX, "ffmpeg", "-y", "-threads", FFMPEG_THREADS]
+
+
+def _ffmpeg(*args: str) -> list[str]:
+    return [*_FFMPEG_HEAD, *args]
+
 
 FPS = 30
 ZOOM_RATE = 0.0008
@@ -182,7 +209,7 @@ async def _render_clip(
 
     await _run(
         [
-            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
+            *_FFMPEG_HEAD,
             "-loop", "1", "-framerate", str(FPS), "-i", str(image_path),
             "-i", str(audio_path),
             "-filter_complex", filter_complex,
@@ -236,7 +263,7 @@ async def _render_video_clip(
 
     await _run(
         [
-            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
+            *_FFMPEG_HEAD,
             "-stream_loop", "-1", "-i", str(video_path),
             "-i", str(audio_path),
             "-filter_complex", filter_complex,
@@ -250,7 +277,7 @@ async def _render_video_clip(
 
 async def _extract_frame(clip_path: Path, out_path: Path) -> None:
     await _run(
-        ["ffmpeg", "-y", "-threads", FFMPEG_THREADS, "-i", str(clip_path), "-vframes", "1", "-q:v", "3", str(out_path)]
+        _ffmpeg("-i", str(clip_path), "-vframes", "1", "-q:v", "3", str(out_path))
     )
 
 
@@ -273,7 +300,7 @@ async def _concat(clip_paths: list[Path], out_path: Path) -> None:
     filelist = out_path.parent / f"{out_path.stem}_filelist.txt"
     filelist.write_text("".join(f"file '{p}'\n" for p in clip_paths), encoding="utf-8")
     await _run(
-        ["ffmpeg", "-y", "-threads", FFMPEG_THREADS, "-f", "concat", "-safe", "0", "-i", str(filelist), "-c:v", "copy", "-c:a", "aac", str(out_path)]
+        _ffmpeg("-f", "concat", "-safe", "0", "-i", str(filelist), "-c:v", "copy", "-c:a", "aac", str(out_path))
     )
 
 
@@ -292,7 +319,7 @@ async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float
     )
     await _run(
         [
-            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
+            *_FFMPEG_HEAD,
             "-i", str(base_path),
             "-itsoffset", str(start), "-i", str(CTA_PATH),
             "-filter_complex", filter_complex,
@@ -306,7 +333,7 @@ async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float
 async def _normalize_loudness(in_path: Path, out_path: Path) -> None:
     await _run(
         [
-            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
+            *_FFMPEG_HEAD,
             "-i", str(in_path),
             "-af", f"loudnorm=I={LOUDNORM_TARGET_I}:TP={LOUDNORM_TARGET_TP}:LRA={LOUDNORM_TARGET_LRA}",
             "-c:v", "copy",

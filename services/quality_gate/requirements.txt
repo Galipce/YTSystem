@@ -1,1 +1,6 @@
 # httpx + redis + sqlalchemy already in requirements-common.txt.
+
+# Composes the sampled coherence frames into a single labelled contact
+# sheet - see _contact_sheet() in generator.py for why one image beats
+# N images here.
+pillow==11.*

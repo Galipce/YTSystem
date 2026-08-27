@@ -12,6 +12,7 @@ unedited AI-generated visuals rather than real stock), and an
 edit-coherence vision-LLM check over assembler's sampled frames.
 """
 
+import io
 import logging
 import uuid
 from pathlib import Path
@@ -44,6 +45,49 @@ def _coherence_system_prompt() -> str:
     return COHERENCE_PROMPT_PATH.read_text(encoding="utf-8")
 
 
+def _contact_sheet(frame_paths: list[Path]) -> bytes:
+    """Lays the sampled frames out on one labelled grid image.
+
+    This check needs to compare frames *against each other*, which used to
+    mean sending them as N separate images - and that made it hostage to
+    whichever free vision model was alive that week. The multi-image model
+    it was built around (nemotron-nano-12b-v2-vl) reached EOL on
+    2026-08-26, and its replacement rejects the call outright with "At
+    most 1 image(s) may be provided in one prompt", so every video since
+    burned 3 attempts and shipped with this gate disabled.
+
+    One composed image sidesteps the whole class of failure: it is a
+    single image to every model, multi-image-capable or not, while the
+    model still sees all the frames side by side - which is the
+    comparison this check is actually about. The tiles are numbered so
+    the "Frame N" narration lines still line up.
+    """
+    from PIL import Image, ImageDraw
+
+    TILE_W, LABEL_H, COLS = 480, 28, 3
+
+    tiles = []
+    for path in frame_paths:
+        img = Image.open(path).convert("RGB")
+        img = img.resize((TILE_W, round(img.height * TILE_W / img.width)))
+        tiles.append(img)
+
+    tile_h = max(t.height for t in tiles)
+    rows = (len(tiles) + COLS - 1) // COLS
+    sheet = Image.new("RGB", (TILE_W * COLS, (tile_h + LABEL_H) * rows), "black")
+    draw = ImageDraw.Draw(sheet)
+
+    for i, tile in enumerate(tiles):
+        x = (i % COLS) * TILE_W
+        y = (i // COLS) * (tile_h + LABEL_H)
+        draw.text((x + 8, y + 7), f"Frame {i + 1}", fill="white")
+        sheet.paste(tile, (x, y + LABEL_H))
+
+    buf = io.BytesIO()
+    sheet.save(buf, format="JPEG", quality=85)
+    return buf.getvalue()
+
+
 def _evaluate(pulse_score: float, hook_score: float, ai_visual_ratio: float | None) -> tuple[bool, str | None]:
     """Independent bars, any one failing blocks the video - see
     docs/adr/0015 (pulse_score/hook_score) and docs/adr/0019
@@ -65,13 +109,14 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
         return True, "no coherence frames available (assembler predates this check) - skipped"
 
     scenes = assets_manifest["scenes"]
-    images = []
     narration_lines = []
-    for frame_path in frame_paths:
+    for i, frame_path in enumerate(frame_paths, start=1):
         scene_index = int(frame_path.stem.split("_")[1])
         narration = scenes[scene_index]["narration"] if scene_index < len(scenes) else "(shorts/closing segment)"
-        images.append((frame_path.read_bytes(), "image/jpeg"))
-        narration_lines.append(f"Frame {len(images)}: \"{narration}\"")
+        narration_lines.append(f"Frame {i}: \"{narration}\"")
+
+    # One labelled grid rather than N images - see _contact_sheet().
+    images = [(_contact_sheet(frame_paths), "image/jpeg")]
 
     llm = LLMClient()
     # max_tokens=512 was found (for real, in asset_gen's identical-shaped
@@ -82,13 +127,14 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
     # (bypasses the "at most 1 image" limit the routed llama-3.2 models
     # hit) - reverted immediately: hit "credit balance too low" on the
     # real Anthropic account, and the explicit decision here is free/NIM
-    # models only, not a paid Anthropic key. DEFAULT_VISION_MODEL now
-    # points at nvidia/nemotron-nano-12b-v2-vl instead (shared/
-    # config.py's anthropic_vision_model comment has the full story of
-    # what was tried and why this is the one that actually works),
-    # paired with assembler's COHERENCE_FRAME_COUNT drop to 6 - that
-    # model is genuinely multi-image-capable but was found flaky at 8
-    # images specifically, which the retry below still exists to absorb.
+    # models only, not a paid Anthropic key.
+    #
+    # Chasing a multi-image-capable free model was a losing game: the one
+    # this was built around (nvidia/nemotron-nano-12b-v2-vl) reached EOL
+    # on 2026-08-26 and its replacement caps at one image, which failed
+    # every video for a day. The frames now go up as a single contact
+    # sheet (see _contact_sheet), so image-count limits cannot break this
+    # check again regardless of which model is configured.
     #
     # Bounded retry + fail-open, not fail-closed - found live (2026-08-21):
     # the routed vision provider (NVIDIA NIM, free tier) went down hard for
