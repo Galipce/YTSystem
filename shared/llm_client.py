@@ -21,6 +21,35 @@ logger = logging.getLogger(__name__)
 _JSON_BLOCK_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
 
 
+def _loads_lenient(text: str) -> dict:
+    """Pulls the JSON object out of a response that may be wrapped in prose.
+
+    The reminder asks for one fenced block and nothing else, and the
+    fenced path above handles the models that comply. The free models do
+    not always comply, and when they don't, parsing the whole reply
+    fails on whatever they wrapped it in - seen live 2026-08-28 in
+    quality_gate's edit-coherence check as "Extra data: line 1 column 5"
+    and "Expecting value: line 1 column 1" on all three attempts, which
+    disabled the gate for the whole run even though the model had
+    actually answered.
+
+    raw_decode reads one value and stops, so it tolerates trailing
+    commentary; scanning to the first brace tolerates a leading preamble.
+    A reply with no JSON at all still raises, which is what we want -
+    that is a genuinely useless answer, not a formatting quirk.
+    """
+    text = text.strip()
+    match = _JSON_BLOCK_RE.search(text)
+    if match:
+        return json.loads(match.group(1), strict=False)
+
+    decoder = json.JSONDecoder(strict=False)
+    start = text.find("{")
+    if start == -1:
+        raise json.JSONDecodeError("no JSON object in response", text or "", 0)
+    return decoder.raw_decode(text[start:])[0]
+
+
 def _no_thinking_model(model: str) -> str:
     """FCC's "claude-3-freecc-no-thinking/<provider>/<model>" prefix is
     the only thing that reliably stops routed calls from reasoning
@@ -178,8 +207,7 @@ class LLMClient:
             messages=[{"role": "user", "content": prompt}],
         )
         text = "".join(block.text for block in response.content if block.type == "text")
-        match = _JSON_BLOCK_RE.search(text)
-        return json.loads(match.group(1) if match else text, strict=False)  # see generate_json's strict=False comment
+        return _loads_lenient(text)  # tolerates prose around the JSON
 
     async def generate_json_vision(
         self,
@@ -253,5 +281,4 @@ class LLMClient:
             messages=[{"role": "user", "content": content}],
         )
         text = "".join(block.text for block in response.content if block.type == "text")
-        match = _JSON_BLOCK_RE.search(text)
-        return json.loads(match.group(1) if match else text, strict=False)  # see generate_json's strict=False comment
+        return _loads_lenient(text)  # tolerates prose around the JSON
