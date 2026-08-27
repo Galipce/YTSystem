@@ -17,6 +17,7 @@ targets.
 import asyncio
 import logging
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
 
 import httpx
@@ -25,6 +26,7 @@ from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
+from shared.notify import notify_telegram
 from shared.pixabay_client import PixabayClient
 from shared.queue import enqueue_up_to
 from shared.tts_client import TTSClient
@@ -41,6 +43,33 @@ def _prompt_path(slug: str) -> Path:
 
 
 STOCK_CANDIDATES_PER_QUERY = 3
+
+# Consecutive candidates whose relevance check exhausted all its retries
+# before this run stops calling the vision provider at all.
+#
+# Why a breaker and not just the per-candidate retry: when the provider
+# is systematically down (not flaky), every candidate of every scene
+# burns 3 attempts, and a 30-45 scene video makes ~6 candidate checks
+# per scene - hundreds of doomed round trips that drag the job past its
+# job_timeout so it never reaches ASSETS_READY at all. That exact
+# failure is documented in _safe_check_relevance's docstring from
+# 2026-08-21, and it recurred on 2026-08-27 when the configured NIM
+# vision model hit end-of-life mid-flight and no replacement on the
+# catalog worked (90b times out past 120s, 11b answers "Oops, I did it
+# again..." instead of JSON, the rest 404).
+#
+# 4 = more than one scene's worth of candidates, so a genuinely flaky
+# provider still gets a real chance before the breaker trips.
+VISION_BREAKER_THRESHOLD = 4
+
+# Per-job, not module-global: arq runs several asset_gen jobs
+# concurrently in one container (max_jobs=10), and one video's provider
+# trouble shouldn't trip the breaker for another's.
+_vision_failures: ContextVar[int] = ContextVar("asset_gen_vision_failures", default=0)
+
+
+def _vision_breaker_open() -> bool:
+    return _vision_failures.get() >= VISION_BREAKER_THRESHOLD
 
 SCENE_SCHEMA = {
     "type": "object",
@@ -161,15 +190,48 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
     narration-unrelated imagery (quality_gate's edit-coherence check
     caught them after the fact, but this is where the bad asset really
     got in). A transient error on one candidate shouldn't cost it the
-    same as a real "this doesn't match" verdict."""
+    same as a real "this doesn't match" verdict.
+
+    Backed by a circuit breaker (VISION_BREAKER_THRESHOLD): retrying is
+    right for a flaky provider, but when it's systematically down the
+    retries themselves become the problem - see that constant's comment.
+    Once open, the remaining stock candidates in the run are accepted
+    without a check rather than all being rejected. Rejecting them all
+    isn't the safe option it looks like: every scene then falls back to
+    AI generation, ai_visual_ratio lands near 1.0, and quality_gate
+    rejects the finished video against its 0.5 ceiling - so "fail
+    closed" ships nothing at all. Unverified real stock at least keeps
+    that ratio low enough to pass, and the Telegram alert plus this
+    log line make the degradation visible instead of silent."""
+    if _vision_breaker_open():
+        return False, "vision provider circuit-breaker open - not called"
+
     for attempt in range(3):
         try:
-            return await _check_relevance(llm, frame_bytes, narration)
+            result = await _check_relevance(llm, frame_bytes, narration)
+            _vision_failures.set(0)  # a success clears the streak
+            return result
         except Exception as exc:
             last_exc = exc
             logger.warning(
                 "asset_gen: relevance check errored (attempt %d/3): %s", attempt + 1, exc
             )
+    failures = _vision_failures.get() + 1
+    _vision_failures.set(failures)
+    if failures == VISION_BREAKER_THRESHOLD:
+        # Exactly ==, so this alerts once per run rather than on every
+        # candidate after the breaker opens.
+        logger.error(
+            "asset_gen: vision provider failed %d candidates in a row - opening circuit breaker, "
+            "remaining stock candidates in this run are accepted UNVERIFIED",
+            failures,
+        )
+        await notify_telegram(
+            f"⚠️ YTSystem asset_gen: vision relevance check unavailable "
+            f"({failures} failures in a row) - {last_exc}\n\n"
+            f"Stock footage for the rest of this video is being accepted without a relevance check. "
+            f"Visuals may not match narration - worth reviewing before approving."
+        )
     return False, f"relevance check errored after 3 attempts: {last_exc}"
 
 
@@ -222,7 +284,7 @@ async def _pick_stock_asset(
         thumbnail_url = video_variant.get("thumbnail")
         if not video_url:
             continue
-        if require_relevance:
+        if require_relevance and not _vision_breaker_open():
             if not thumbnail_url:
                 continue
             thumbnail_bytes = await _safe_download(thumbnail_url)
@@ -249,7 +311,7 @@ async def _pick_stock_asset(
         image_bytes = await _safe_download(image_url)
         if image_bytes is None:
             continue
-        if require_relevance:
+        if require_relevance and not _vision_breaker_open():
             passes, reason = await _safe_check_relevance(llm, image_bytes, narration)
             if not passes:
                 logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)
