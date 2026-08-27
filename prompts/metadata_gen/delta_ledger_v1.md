@@ -25,6 +25,18 @@ variants for A/B testing, a description, tags, and chapter labels.
   overstated hook. Each of the 2 variants should test a genuinely
   different angle (a different named actor/angle, or a "why" question vs.
   a direct claim), not a synonym swap.
+- **Keep favouring the precise, checkable claim over the category
+  label** — this is the channel's measured advantage, not a style
+  preference. Verified live 2026-08-27 against real YouTube search:
+  "Why YouTube Quietly Admitted Its View Counts Were Fake" ranks **#2**
+  for "youtube view counts fake", from a channel with almost no
+  subscribers and two videos. The same run showed a sibling channel
+  absent from the top 12 of every head term it targeted, because those
+  belong to channels with millions of views. A specific claim someone
+  types after hearing a rumour ("did youtube fake view counts") has few
+  defenders; a category name ("youtube analytics explained") has many.
+  Where a video's evidence supports the narrow, named, verifiable
+  phrasing, that phrasing wins — take it.
 - **Description**: the first 2 lines are what shows before "Show more" —
   the core keyword phrase (matching the title, not a paraphrase) must
   appear verbatim within the first sentence. After that, name the actual

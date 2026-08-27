@@ -31,7 +31,25 @@ variants for A/B testing, a description, tags, and chapter labels.
   competition at all. If no candidate query genuinely matches this
   video's actual content, don't force one — write a natural title and say
   so in the rationale, but check hard before concluding that (the lists
-  are meant to be searched for a match, not treated as optional). No
+  are meant to be searched for a match, not treated as optional).
+- **Prefer the query this channel can actually win.** Matching a query
+  is not enough if that query belongs to someone else. Measured live
+  2026-08-27 (real YouTube search, incognito-equivalent): this channel
+  appeared nowhere in the top 12 for "avoidant attachment style",
+  "why do i push people away", or "cocktail party effect" — those slots
+  are held by Psych2Go (4.2M views), MedCircle (448K), Dr. Maika
+  Steinborn (512K), The Holistic Psychologist. A 10-subscriber channel
+  does not take a slot from a 4M-view video on a head term, no matter
+  how well the title matches.
+  The same measurement showed the opposite where the query was narrow
+  and specific: a sibling channel's video ranked **#2** for "youtube
+  view counts fake" — a precise, checkable claim rather than a category
+  name. So favour the longer, more specific phrasing of the same idea:
+  the exact situation, the exact tell, the exact question someone types
+  mid-problem ("why do i feel lonely right after seeing friends"), over
+  the concept's category label ("avoidant attachment style"). Narrower
+  queries have fewer searches and far fewer defenders — which is the
+  only combination that converts into a real ranking here. No
   clickbait exaggeration or misleading claims (CLAUDE.md section 2). Each
   of the 2 variants should test a genuinely different angle (e.g. a
   different matched query, or curiosity-question vs. direct-claim), not a
