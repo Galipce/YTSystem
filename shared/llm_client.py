@@ -79,6 +79,43 @@ DEFAULT_MODEL = settings.anthropic_text_model or "claude-opus-4-8"
 # why this is safe now, unlike the earlier "always direct" design).
 DEFAULT_VISION_MODEL = settings.anthropic_vision_model or "claude-haiku-4-5-20251001"
 
+# Free vision models are individually unreliable, and which one is
+# healthy changes week to week - nemotron-nano-12b-v2-vl was the one
+# that worked until it reached EOL on 2026-08-26, and the configured
+# replacement (llama-3.2-11b-vision) answers but is small enough that it
+# regularly emits truncated or non-JSON output ("Unterminated string",
+# "no JSON object in response") - three attempts against that one model
+# disabled quality_gate's edit-coherence check for a whole run.
+#
+# Retrying the same weak model does not help; asking a different one
+# does. Ordered strongest-first after the configured model, skipping
+# duplicates. Same escalation shape already proven for text in the
+# sibling VidPulse repo.
+VISION_FALLBACK_MODELS = [
+    "anthropic/nvidia_nim/meta/llama-3.2-90b-vision-instruct",
+    "anthropic/nvidia_nim/nvidia/nemotron-nano-12b-v2-vl",
+    "anthropic/nvidia_nim/google/gemma-3-12b-it",
+]
+
+
+def _vision_chain(first: str) -> list[str]:
+    seen, chain = set(), []
+    for m in [first, *VISION_FALLBACK_MODELS]:
+        if m and m not in seen:
+            seen.add(m)
+            chain.append(m)
+    return chain
+
+
+def _require_schema_keys(result: dict, schema: dict) -> dict:
+    """A reply missing required keys is not an answer, even though it
+    parsed. Treat it like a failure so the chain moves on instead of
+    handing the caller a dict that KeyErrors deeper in."""
+    missing = [k for k in schema.get("required", []) if k not in result]
+    if missing:
+        raise ValueError(f"response missing required keys: {', '.join(missing)}")
+    return result
+
 
 class LLMClient:
     def __init__(self, api_key: str | None = None):
@@ -245,7 +282,24 @@ class LLMClient:
         content.append({"type": "text", "text": prompt})
 
         if self._routed:
-            return await self._generate_json_vision_routed(content, schema, system, model, max_tokens)
+            # Walk the chain rather than retrying one weak model - see
+            # VISION_FALLBACK_MODELS.
+            last_exc: Exception | None = None
+            chain = _vision_chain(model)
+            for candidate in chain:
+                try:
+                    result = await self._generate_json_vision_routed(
+                        content, schema, system, candidate, max_tokens
+                    )
+                    return _require_schema_keys(result, schema)
+                except Exception as exc:
+                    last_exc = exc
+                    logger.warning(
+                        "llm_client: vision model %s unusable (%s) - %s",
+                        candidate, exc,
+                        "trying next" if candidate != chain[-1] else "chain exhausted",
+                    )
+            raise last_exc
 
         response = await self._client.messages.create(
             model=model,
