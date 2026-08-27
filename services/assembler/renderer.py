@@ -17,6 +17,7 @@ scene's exact rendered duration.
 """
 
 import asyncio
+import os
 import textwrap
 import uuid
 from pathlib import Path
@@ -37,6 +38,19 @@ CTA_PATH = ROOT / "assets" / "cta.mp4"
 # see shared/config.py's anthropic_vision_model comment) handled 3, 6,
 # and 7 images fine in live testing but failed inconsistently at 8.
 COHERENCE_FRAME_COUNT = 6
+
+# ffmpeg threads per invocation. max_jobs=1 (services/assembler/main.py)
+# bounds how many assemble_video jobs run at once, but NOT how much CPU
+# one job takes: a single unconstrained ffmpeg spawns a thread per core
+# and saturates the box on its own. Found live 2026-08-27 - after
+# capping to one job this container still sat at 363% CPU on 6 cores,
+# starving the Petrichor livestream sharing the VPS (YouTube reported
+# its inbound stream "bad": not receiving enough video).
+#
+# 2 of 6 cores leaves real headroom for that always-on stream (~2.5
+# cores at 1080p30) plus the rest of the pipeline. Renders take longer;
+# that is the correct trade for batch work against a live service.
+FFMPEG_THREADS = os.getenv("ASSEMBLER_FFMPEG_THREADS", "2")
 
 FPS = 30
 ZOOM_RATE = 0.0008
@@ -168,7 +182,7 @@ async def _render_clip(
 
     await _run(
         [
-            "ffmpeg", "-y",
+            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
             "-loop", "1", "-framerate", str(FPS), "-i", str(image_path),
             "-i", str(audio_path),
             "-filter_complex", filter_complex,
@@ -222,7 +236,7 @@ async def _render_video_clip(
 
     await _run(
         [
-            "ffmpeg", "-y",
+            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
             "-stream_loop", "-1", "-i", str(video_path),
             "-i", str(audio_path),
             "-filter_complex", filter_complex,
@@ -236,7 +250,7 @@ async def _render_video_clip(
 
 async def _extract_frame(clip_path: Path, out_path: Path) -> None:
     await _run(
-        ["ffmpeg", "-y", "-i", str(clip_path), "-vframes", "1", "-q:v", "3", str(out_path)]
+        ["ffmpeg", "-y", "-threads", FFMPEG_THREADS, "-i", str(clip_path), "-vframes", "1", "-q:v", "3", str(out_path)]
     )
 
 
@@ -259,7 +273,7 @@ async def _concat(clip_paths: list[Path], out_path: Path) -> None:
     filelist = out_path.parent / f"{out_path.stem}_filelist.txt"
     filelist.write_text("".join(f"file '{p}'\n" for p in clip_paths), encoding="utf-8")
     await _run(
-        ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(filelist), "-c:v", "copy", "-c:a", "aac", str(out_path)]
+        ["ffmpeg", "-y", "-threads", FFMPEG_THREADS, "-f", "concat", "-safe", "0", "-i", str(filelist), "-c:v", "copy", "-c:a", "aac", str(out_path)]
     )
 
 
@@ -278,7 +292,7 @@ async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float
     )
     await _run(
         [
-            "ffmpeg", "-y",
+            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
             "-i", str(base_path),
             "-itsoffset", str(start), "-i", str(CTA_PATH),
             "-filter_complex", filter_complex,
@@ -292,7 +306,7 @@ async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float
 async def _normalize_loudness(in_path: Path, out_path: Path) -> None:
     await _run(
         [
-            "ffmpeg", "-y",
+            "ffmpeg", "-y", "-threads", FFMPEG_THREADS,
             "-i", str(in_path),
             "-af", f"loudnorm=I={LOUDNORM_TARGET_I}:TP={LOUDNORM_TARGET_TP}:LRA={LOUDNORM_TARGET_LRA}",
             "-c:v", "copy",
