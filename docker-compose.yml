@@ -1,5 +1,18 @@
+# Every service carries `restart: unless-stopped`. None of them did until
+# 2026-08-28, when the sibling VidPulse deployment - which had the same
+# gap - lost its worker to the kernel's OOM killer and simply stayed dead
+# for 12 hours. Nothing surfaced it: its API stayed up and healthy, so
+# quality_gate kept submitting analyses and polling for results no worker
+# would ever produce, and seven videos silently stalled at ASSEMBLED with
+# no error anywhere. That is the shape of most "the pipeline is stuck but
+# there is no log" reports, and a dead container cannot report itself.
+#
+# Docker backs restarts off exponentially, so a genuinely broken service
+# does not hammer anything - it just keeps trying, which beats staying
+# dead until a human happens to look.
 services:
   postgres:
+    restart: unless-stopped
     image: postgres:16-alpine
     env_file: .env
     environment:
@@ -17,6 +30,7 @@ services:
       retries: 5
 
   redis:
+    restart: unless-stopped
     image: redis:7-alpine
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -25,6 +39,7 @@ services:
       retries: 5
 
   dashboard:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: dashboard/Dockerfile
@@ -40,6 +55,7 @@ services:
         condition: service_healthy
 
   worker:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: worker/Dockerfile
@@ -49,6 +65,7 @@ services:
         condition: service_healthy
 
   scheduler:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: scheduler/Dockerfile
@@ -58,6 +75,7 @@ services:
         condition: service_healthy
 
   trend_collector:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/trend_collector/Dockerfile
@@ -69,6 +87,7 @@ services:
         condition: service_healthy
 
   platform_watcher:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/platform_watcher/Dockerfile
@@ -80,6 +99,7 @@ services:
         condition: service_healthy
 
   niche_analyzer:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/niche_analyzer/Dockerfile
@@ -91,6 +111,7 @@ services:
         condition: service_healthy
 
   report_builder:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/report_builder/Dockerfile
@@ -104,6 +125,7 @@ services:
         condition: service_healthy
 
   competitor_scout:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/competitor_scout/Dockerfile
@@ -115,6 +137,7 @@ services:
         condition: service_healthy
 
   idea_gen:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/idea_gen/Dockerfile
@@ -126,6 +149,7 @@ services:
         condition: service_healthy
 
   script_gen:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/script_gen/Dockerfile
@@ -137,6 +161,7 @@ services:
         condition: service_healthy
 
   originality_gate:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/originality_gate/Dockerfile
@@ -148,6 +173,7 @@ services:
         condition: service_healthy
 
   asset_gen:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/asset_gen/Dockerfile
@@ -161,6 +187,7 @@ services:
         condition: service_healthy
 
   assembler:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/assembler/Dockerfile
@@ -187,6 +214,7 @@ services:
         condition: service_healthy
 
   thumbnail_gen:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/thumbnail_gen/Dockerfile
@@ -200,6 +228,7 @@ services:
         condition: service_healthy
 
   metadata_gen:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/metadata_gen/Dockerfile
@@ -213,6 +242,7 @@ services:
         condition: service_healthy
 
   quality_gate:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/quality_gate/Dockerfile
@@ -226,6 +256,7 @@ services:
         condition: service_healthy
 
   uploader:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/uploader/Dockerfile
@@ -239,6 +270,7 @@ services:
         condition: service_healthy
 
   analytics_collector:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/analytics_collector/Dockerfile
@@ -250,6 +282,7 @@ services:
         condition: service_healthy
 
   performance_analyzer:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: services/performance_analyzer/Dockerfile
