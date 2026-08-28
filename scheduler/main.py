@@ -138,10 +138,19 @@ async def trigger_uploader(ctx) -> None:
 # Mirrors each service's own "pick oldest eligible video" query (see the
 # generator.py cited per row) - kept here only as a staleness check, never
 # as the source of truth for eligibility.
-# How many stale rows one self_heal tick may sweep per stage. A cap, not
-# a backlog estimate: enqueueing hundreds of jobs at once would just move
-# the pile-up downstream onto an already-shared box.
-STALE_SWEEP_CAP = 10
+# How many stale rows one self_heal tick may sweep per stage.
+#
+# Deliberately close to what a healthy cron tick already produces
+# (_trigger_per_channel enqueues one job per active channel, so 2 today)
+# rather than the stage's max_jobs. The point of the sweep is to stop a
+# backlog being invisible, not to drain it in one burst: these stages
+# call rate-limited third-party APIs, and the incident that exposed this
+# bug started with ElevenLabs refusing TTS. Firing ten concurrent jobs at
+# the API that just failed is how a stall becomes an outage.
+#
+# At 3 per tick and a tick every 10 minutes, even a large backlog clears
+# within the hour, which is fast enough for a self-healing safety net.
+STALE_SWEEP_CAP = 3
 
 STALE_CHECKS = [
     (VideoState.IDEA, None, "script_gen", "generate_script", 20),  # services/script_gen/generator.py

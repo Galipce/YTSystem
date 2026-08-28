@@ -71,10 +71,29 @@ def test_the_old_selection_healed_nothing():
 
 
 def test_ordering_by_updated_at_surfaces_the_backlog():
+    """The backlog becomes visible, stalest first. The cap bounds how many
+    are swept per tick, so the rest are picked up on later ticks - what
+    matters is that they are no longer invisible."""
     picked = _select(BACKLOG, "updated_at", STALE_SWEEP_CAP)
     stale = _stale(picked)
-    assert [r.id for r in stale] == ["loneliness", "meta-payout", "school-fail", "perfectionism"]
-    assert stale[0].id == "loneliness", "stalest video must be reported first"
+    assert stale, "the backlog must be visible at all"
+    assert stale[0].id == "loneliness", "stalest video must be handled first"
+    assert [r.id for r in stale] == ["loneliness", "meta-payout", "school-fail"][: len(stale)]
+
+
+def test_repeated_ticks_eventually_drain_the_backlog():
+    """No video is starved: once the stalest are re-triggered (and their
+    updated_at moves), the next tick reaches the ones behind them."""
+    remaining = list(BACKLOG)
+    healed = []
+    for _ in range(5):
+        stale = _stale(_select(remaining, "updated_at", STALE_SWEEP_CAP))
+        if not stale:
+            break
+        healed += [r.id for r in stale]
+        remaining = [r for r in remaining if r not in stale]
+    assert set(healed) == {"loneliness", "meta-payout", "school-fail", "perfectionism"}
+    assert [r.id for r in remaining] == ["procrastination"], "only the fresh one is left"
 
 
 def test_the_not_yet_stale_video_is_left_alone():
