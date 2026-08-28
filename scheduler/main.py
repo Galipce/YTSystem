@@ -138,6 +138,11 @@ async def trigger_uploader(ctx) -> None:
 # Mirrors each service's own "pick oldest eligible video" query (see the
 # generator.py cited per row) - kept here only as a staleness check, never
 # as the source of truth for eligibility.
+# How many stale rows one self_heal tick may sweep per stage. A cap, not
+# a backlog estimate: enqueueing hundreds of jobs at once would just move
+# the pile-up downstream onto an already-shared box.
+STALE_SWEEP_CAP = 10
+
 STALE_CHECKS = [
     (VideoState.IDEA, None, "script_gen", "generate_script", 20),  # services/script_gen/generator.py
     (
@@ -218,7 +223,13 @@ async def _retry_blocked_script(session, now: datetime) -> None:
             Video.state == VideoState.SCRIPTED,
             Video.originality_score.is_not(None),
         )
-        .order_by(Video.created_at.asc())
+        # Stalest first, not oldest-created - same reason as the
+        # STALE_CHECKS sweep above: ordering by created_at lets one
+        # recently-touched video at the head of the queue hide every
+        # genuinely stuck video behind it, and this only ever looks at
+        # one row. Handling one per tick is fine here (a blocked script
+        # is rare); being unable to see past the first row is not.
+        .order_by(Video.updated_at.asc())
         .limit(1)
     )
     row = result.first()
@@ -327,43 +338,63 @@ async def self_heal_pipeline(ctx) -> None:
             conditions = [Video.state == state]
             if extra_where is not None:
                 conditions.append(extra_where())
+            # Ordered by updated_at, NOT created_at, and counting every
+            # stale row rather than looking at one. Both matter, and the
+            # old form got each wrong (found live 2026-08-28):
+            #
+            # Picking the oldest-CREATED row meant a single fresh video at
+            # the head of the queue hid the whole backlog behind it - the
+            # row examined had been updated 80 minutes ago, so nothing was
+            # stale, while seven videos behind it had been sitting in
+            # ORIGINALITY_PASSED for 138-556 minutes after an ElevenLabs
+            # outage killed their jobs. self_heal ran every 10 minutes the
+            # entire time and never logged a single re-trigger.
+            #
+            # And healing one video per tick would drain that backlog at
+            # 10 minutes each anyway. claim_oldest_video is safe for
+            # concurrent claims, so enqueue one job per stale video (up to
+            # the stage's own cap) and let the backlog clear in one pass.
+            stale_before = now - timedelta(minutes=stale_minutes)
             result = await session.execute(
                 select(Video.id, Video.updated_at, Video.stale_retrigger_count, Video.stale_retrigger_state)
                 .where(*conditions)
-                .order_by(Video.created_at.asc())
-                .limit(1)
+                .order_by(Video.updated_at.asc())
+                .limit(STALE_SWEEP_CAP)
             )
-            row = result.first()
-            if row is None:
+            rows = result.all()
+            stale_rows = [r for r in rows if r[1] < stale_before]
+            if not stale_rows:
                 continue
-            video_id, updated_at, retrigger_count, retrigger_state = row
-            if updated_at < now - timedelta(minutes=stale_minutes):
-                # A state change resets the count naturally: retrigger_state
-                # still holds whatever state this row was LAST found stale
-                # in, so it won't match `state` here once the video has
-                # actually moved on to a new stage.
-                new_count = retrigger_count + 1 if retrigger_state == state else 1
-                await session.execute(
-                    update(Video)
-                    .where(Video.id == video_id)
-                    .values(stale_retrigger_count=new_count, stale_retrigger_state=state)
+            video_id, updated_at, retrigger_count, retrigger_state = stale_rows[0]
+            # A state change resets the count naturally: retrigger_state
+            # still holds whatever state this row was LAST found stale
+            # in, so it won't match `state` here once the video has
+            # actually moved on to a new stage.
+            new_count = retrigger_count + 1 if retrigger_state == state else 1
+            await session.execute(
+                update(Video)
+                .where(Video.id == video_id)
+                .values(stale_retrigger_count=new_count, stale_retrigger_state=state)
+            )
+            await session.commit()
+            logger.info(
+                "self_heal: %d video(s) stuck in %s longer than %dmin "
+                "(oldest %s, retrigger #%d), re-triggering %s",
+                len(stale_rows),
+                state.value,
+                stale_minutes,
+                video_id,
+                new_count,
+                function_name,
+            )
+            if new_count >= STALE_ALERT_THRESHOLD:
+                await notify_telegram(
+                    f"YTSystem self-heal: video {video_id} stuck in {state.value} for "
+                    f"{new_count} consecutive retries ({function_name}). This is past "
+                    f"the point where a transient failure explains it - likely a real "
+                    f"bug (e.g. missing channel config), check the {function_name} logs."
                 )
-                await session.commit()
-                logger.info(
-                    "self_heal: %s stuck in %s longer than %dmin (retrigger #%d), re-triggering %s",
-                    video_id,
-                    state.value,
-                    stale_minutes,
-                    new_count,
-                    function_name,
-                )
-                if new_count >= STALE_ALERT_THRESHOLD:
-                    await notify_telegram(
-                        f"YTSystem self-heal: video {video_id} stuck in {state.value} for "
-                        f"{new_count} consecutive retries ({function_name}). This is past "
-                        f"the point where a transient failure explains it - likely a real "
-                        f"bug (e.g. missing channel config), check the {function_name} logs."
-                    )
+            for _ in stale_rows:
                 await enqueue(function_name, queue_name=queue_name)
 
         await _retry_blocked_script(session, now)
