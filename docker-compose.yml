@@ -165,6 +165,19 @@ services:
       context: .
       dockerfile: services/assembler/Dockerfile
     env_file: .env
+    # A hard ceiling, because the in-process limits do not hold. max_jobs=1
+    # bounds concurrent jobs, ASSEMBLER_FFMPEG_THREADS bounds the codec's
+    # threads and nice lowers its priority - and this container was still
+    # measured at 342% of 6 cores on 2026-08-28, because -threads does not
+    # cover filter threading and nice only reorders, never caps.
+    #
+    # That matters beyond this repo: the same box runs an always-on
+    # YouTube livestream, and YouTube reported it videoIngestionStarved
+    # ("not receiving enough video to maintain smooth streaming") whenever
+    # this container was busy - a starved stream will not go live at all.
+    # Renders finishing slower costs nothing; the 24/7 stream degrading
+    # costs the channel.
+    cpus: 2.0
     volumes:
       - report_data:/app/data
     depends_on:
