@@ -29,7 +29,7 @@ from shared.models import StateTransition, Video, VideoState
 from shared.notify import notify_telegram
 from shared.pixabay_client import PixabayClient
 from shared.queue import enqueue_up_to
-from shared.tts_client import TTSClient
+from shared.tts_client import TTSClient, TTSQuotaExceeded
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +249,13 @@ async def _safe_synthesize(tts: TTSClient, text: str, voice_id: str) -> bytes:
     for attempt in range(3):
         try:
             return await tts.synthesize(text, voice_id=voice_id)
+        except TTSQuotaExceeded:
+            # Not transient: no number of retries buys credits. Retrying
+            # it just multiplies the noise - on 2026-08-28 a drained
+            # account produced 35 "401 Unauthorized" lines across the
+            # backlog, which read as an auth problem and hid the real
+            # one-line cause.
+            raise
         except Exception as exc:
             last_exc = exc
             logger.warning("asset_gen: TTS synthesis errored (attempt %d/3): %s", attempt + 1, exc)
