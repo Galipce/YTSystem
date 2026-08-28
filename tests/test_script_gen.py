@@ -1,8 +1,11 @@
+import pytest
+
 from services.script_gen.generator import SCRIPT_SCHEMA, _system_prompt
 
 
-def test_system_prompt_includes_prompt_and_sources():
-    prompt = _system_prompt()
+@pytest.mark.parametrize("slug", ["mind_patterns", "delta_ledger"])
+def test_system_prompt_includes_prompt_and_sources(slug):
+    prompt = _system_prompt(slug)
     assert "Grounding rules" in prompt
     assert "credibility_rule" in prompt
     assert "originality_gate" in prompt

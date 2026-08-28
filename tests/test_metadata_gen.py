@@ -3,8 +3,9 @@ import pytest
 from services.metadata_gen.generator import METADATA_SCHEMA, _scene_start_times, _system_prompt
 
 
-def test_system_prompt_includes_prompt_and_sources():
-    prompt = _system_prompt()
+@pytest.mark.parametrize("slug", ["mind_patterns", "delta_ledger"])
+def test_system_prompt_includes_prompt_and_sources(slug):
+    prompt = _system_prompt(slug)
     assert "title_variants" in prompt
     assert "credibility_rule" in prompt
     assert "chapters" in prompt

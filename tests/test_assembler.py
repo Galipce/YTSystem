@@ -25,6 +25,19 @@ from services.assembler.renderer import (
 )
 
 
+
+def _assert_ffmpeg_invocation(cmd):
+    """Renders run under `nice` so batch work yields the CPU to the 24/7
+    livestream sharing this VPS, and with a thread cap - so the command
+    no longer starts with "ffmpeg". Assert the shape that actually
+    matters instead of the literal first token."""
+    assert "ffmpeg" in cmd, cmd
+    ffmpeg_at = cmd.index("ffmpeg")
+    if ffmpeg_at:
+        assert cmd[:ffmpeg_at] == ["nice", "-n", cmd[2]], cmd[:ffmpeg_at]
+    assert "-threads" in cmd, "the per-render thread cap must survive"
+
+
 def test_dimensions_and_rates_are_sane():
     assert LONG_WIDTH > LONG_HEIGHT  # 16:9 landscape
     assert SHORTS_HEIGHT > SHORTS_WIDTH  # 9:16 portrait
@@ -58,7 +71,7 @@ async def test_normalize_loudness_calls_ffmpeg_with_loudnorm_filter(tmp_path, mo
 
     assert len(calls) == 1
     cmd = calls[0]
-    assert cmd[0] == "ffmpeg"
+    _assert_ffmpeg_invocation(cmd)
     assert str(in_path) in cmd
     assert str(out_path) in cmd
     af_index = cmd.index("-af")
@@ -116,4 +129,4 @@ async def test_concat_writes_filelist(tmp_path, monkeypatch):
     assert f"file '{clip_a}'" in content
     assert f"file '{clip_b}'" in content
     assert len(calls) == 1
-    assert calls[0][0] == "ffmpeg"
+    _assert_ffmpeg_invocation(calls[0])

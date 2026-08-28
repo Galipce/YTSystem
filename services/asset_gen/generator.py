@@ -264,6 +264,37 @@ async def _safe_synthesize(tts: TTSClient, text: str, voice_id: str) -> bytes:
     raise last_exc
 
 
+async def _synthesize_cached(tts: TTSClient, text: str, voice_id: str, path: Path) -> bytes:
+    """Synthesize, or reuse the audio already on disk for this exact line.
+
+    Every ElevenLabs character is billed, and asset_gen re-runs the WHOLE
+    video from scene 1 whenever a job is retried - a failure at scene 15
+    of 20 previously re-bought the first 14 narrations, and a re-trigger
+    from self_heal re-bought all of them again. That is how an account
+    topped up on purpose kept arriving back at "quota_exceeded": most of
+    the spend was on audio we already had. Confirmed 2026-08-28 with 7 of
+    84158 credits left and eight videos looping through retries.
+
+    A sidecar holding the exact text guards correctness: the file is only
+    reused when the narration (and voice) that produced it is identical,
+    so an edited script still re-synthesizes rather than shipping the old
+    line."""
+    marker = path.with_suffix(".txt")
+    fingerprint = "\n".join([voice_id, text])
+    if path.exists() and marker.exists():
+        try:
+            if marker.read_text(encoding="utf-8") == fingerprint:
+                logger.info("asset_gen: reusing existing audio %s (no ElevenLabs spend)", path.name)
+                return path.read_bytes()
+        except OSError:
+            pass  # unreadable sidecar - just regenerate
+
+    audio = await _safe_synthesize(tts, text, voice_id)
+    path.write_bytes(audio)
+    marker.write_text(fingerprint, encoding="utf-8")
+    return audio
+
+
 async def _pick_stock_asset(
     pixabay: PixabayClient, llm: LLMClient, query: str, narration: str, require_relevance: bool = True
 ) -> tuple[str, bytes, dict] | None:
@@ -421,9 +452,8 @@ async def run_asset_gen() -> str | None:
                     "relevance_verified": False,
                 }
 
-        audio_bytes = await _safe_synthesize(tts, scene["narration"], voice_id)
         audio_name = f"scene_{i}.mp3"
-        (video_dir / audio_name).write_bytes(audio_bytes)
+        await _synthesize_cached(tts, scene["narration"], voice_id, video_dir / audio_name)
 
         scene_manifest.append(
             {"narration": scene["narration"], "visual": visual_name, "audio": audio_name, **scene_source}
@@ -436,9 +466,8 @@ async def run_asset_gen() -> str | None:
     # services/assembler for how the video-side keeps this seamless).
     if cta_line and scene_manifest:
         last_scene = scene_manifest[-1]
-        cta_audio_bytes = await _safe_synthesize(tts, cta_line, voice_id)
         cta_audio_name = "cta.mp3"
-        (video_dir / cta_audio_name).write_bytes(cta_audio_bytes)
+        await _synthesize_cached(tts, cta_line, voice_id, video_dir / cta_audio_name)
         cta_scene = {
             "narration": cta_line,
             "visual": last_scene["visual"],
@@ -467,9 +496,8 @@ async def run_asset_gen() -> str | None:
         shorts_image_name = f"shorts_{i}.png"
         (video_dir / shorts_image_name).write_bytes(shorts_image_bytes)
 
-        shorts_audio_bytes = await _safe_synthesize(tts, shorts_scene["narration"], voice_id)
         shorts_audio_name = f"shorts_{i}.mp3"
-        (video_dir / shorts_audio_name).write_bytes(shorts_audio_bytes)
+        await _synthesize_cached(tts, shorts_scene["narration"], voice_id, video_dir / shorts_audio_name)
 
         shorts_scene_manifest.append(
             {"narration": shorts_scene["narration"], "image": shorts_image_name, "audio": shorts_audio_name}

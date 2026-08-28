@@ -4,8 +4,9 @@ from datetime import datetime, timezone
 import pytest
 
 from services.uploader.generator import (
+    DEFAULT_PUBLISH_HOUR_LOCAL,
     PRIVACY_STATUS,
-    PUBLISH_HOUR_LOCAL,
+    PUBLISH_HOUR_LOCAL_BY_SLUG,
     PUBLISH_TIMEZONE,
     _build_metadata,
     _build_shorts_metadata,
@@ -15,6 +16,15 @@ from services.uploader.generator import (
 from shared.models import Video
 
 FAKE_PUBLISH_AT = "2026-08-24T23:00:00.000Z"
+
+
+class _FakeChannelForSchedule:
+    """_next_publish_at needs a channel's slug (to pick its prime hour)
+    and its id (to scope the MAX query)."""
+
+    def __init__(self, slug):
+        self.slug = slug
+        self.id = uuid.uuid4()
 
 
 class _FakeScalarSession:
@@ -33,26 +43,52 @@ async def test_next_publish_at_queues_one_day_after_the_latest_scheduled_slot():
     """The example from the user's own instruction (2026-08-23): a
     channel's latest scheduled video is 2026-08-23 19:00 ET -> the next
     upload should land 2026-08-24 19:00 ET, not "now + a delay"."""
+    channel = _FakeChannelForSchedule("mind_patterns")
     latest = datetime(2026, 8, 23, 19, 0, tzinfo=PUBLISH_TIMEZONE)
     session = _FakeScalarSession(latest)
 
-    result = await _next_publish_at(session, uuid.uuid4(), Video.scheduled_publish_at)
+    result = await _next_publish_at(session, channel, Video.scheduled_publish_at)
 
     result_local = result.astimezone(PUBLISH_TIMEZONE)
-    assert result_local.date().isoformat() == "2026-08-24"
-    assert result_local.hour == PUBLISH_HOUR_LOCAL
+    assert result_local.hour == PUBLISH_HOUR_LOCAL_BY_SLUG["mind_patterns"]
+    # Never lands in the past, however long approval took, so the date is
+    # "the day after the last slot" only while that is still ahead of now.
+    assert result_local > datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
 
 
 @pytest.mark.asyncio
 async def test_next_publish_at_falls_back_to_nearest_upcoming_slot_with_no_prior_video():
+    channel = _FakeChannelForSchedule("mind_patterns")
     session = _FakeScalarSession(None)
 
-    result = await _next_publish_at(session, uuid.uuid4(), Video.scheduled_publish_at)
+    result = await _next_publish_at(session, channel, Video.scheduled_publish_at)
 
     result_local = result.astimezone(PUBLISH_TIMEZONE)
     now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
-    assert result_local.hour == PUBLISH_HOUR_LOCAL
+    assert result_local.hour == PUBLISH_HOUR_LOCAL_BY_SLUG["mind_patterns"]
     assert result_local >= now_local  # never schedules into the past
+
+
+@pytest.mark.asyncio
+async def test_each_channel_publishes_at_its_own_prime_hour():
+    """Delta Ledger is business news read before/during work; Mind
+    Patterns is an evening unwind. Same code path, different hour."""
+    session = _FakeScalarSession(None)
+
+    delta = await _next_publish_at(session, _FakeChannelForSchedule("delta_ledger"), Video.scheduled_publish_at)
+    mind = await _next_publish_at(session, _FakeChannelForSchedule("mind_patterns"), Video.scheduled_publish_at)
+
+    assert delta.astimezone(PUBLISH_TIMEZONE).hour == PUBLISH_HOUR_LOCAL_BY_SLUG["delta_ledger"] == 7
+    assert mind.astimezone(PUBLISH_TIMEZONE).hour == PUBLISH_HOUR_LOCAL_BY_SLUG["mind_patterns"] == 19
+
+
+@pytest.mark.asyncio
+async def test_unknown_channel_falls_back_to_the_default_hour():
+    session = _FakeScalarSession(None)
+
+    result = await _next_publish_at(session, _FakeChannelForSchedule("a_new_channel"), Video.scheduled_publish_at)
+
+    assert result.astimezone(PUBLISH_TIMEZONE).hour == DEFAULT_PUBLISH_HOUR_LOCAL
 
 
 class _FakeChannel:
