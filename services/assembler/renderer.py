@@ -288,6 +288,48 @@ async def _render_video_clip(
     )
 
 
+async def _clip_is_reusable(clip_path: Path, scene: dict, video_dir: Path) -> bool:
+    """True when an existing clip on disk was rendered from exactly this
+    scene and is intact.
+
+    A retry re-runs the whole video from scene 0. On a 94-scene video that
+    threw away 91 finished clips and started again - this render was
+    redone three times on 2026-08-29, roughly 50 minutes of encoding
+    discarded each time, which is also what kept six videos queued behind
+    it. Same waste the TTS cache already removes for narration audio.
+
+    Validated, not trusted: a run killed mid-write leaves a stub behind
+    (clip_26.mp4 was 48 bytes after one such kill), and a re-generated
+    visual or a re-synthesized narration makes the old clip wrong rather
+    than merely stale. The sidecar records what produced it, and the clip
+    must also be newer than both its inputs and long enough to be real."""
+    marker = clip_path.with_suffix(".src")
+    if not clip_path.exists() or not marker.exists():
+        return False
+    if clip_path.stat().st_size < 1024:
+        return False  # truncated by an interrupted run
+    try:
+        if marker.read_text(encoding="utf-8") != _clip_fingerprint(scene):
+            return False
+    except OSError:
+        return False
+    audio_path = video_dir / scene["audio"]
+    visual_path = video_dir / scene["visual"]
+    for src in (audio_path, visual_path):
+        if not src.exists() or src.stat().st_mtime > clip_path.stat().st_mtime:
+            return False  # input changed after this clip was made
+    try:
+        await _ffprobe_duration(clip_path)
+    except Exception:
+        return False  # unplayable
+    return True
+
+
+def _clip_fingerprint(scene: dict) -> str:
+    parts = [scene["source"], scene["visual"], scene["audio"], scene.get("narration", "")]
+    return chr(10).join(parts)
+
+
 async def _extract_frame(clip_path: Path, out_path: Path) -> None:
     await _run(
         _ffmpeg("-i", str(clip_path), "-vframes", "1", "-q:v", "3", str(out_path))
@@ -376,6 +418,7 @@ async def run_assembler() -> str | None:
     scenes = manifest["scenes"]
 
     clip_paths = []
+    reused = 0
     scene_durations = []  # (source, duration_s) per scene, for ai_visual_ratio
     for i, scene in enumerate(scenes):
         clip_path = video_dir / f"clip_{i}.mp4"
@@ -383,13 +426,20 @@ async def run_assembler() -> str | None:
         visual_path = video_dir / scene["visual"]
         hook_text = title if i == 0 else None
 
-        if scene["source"] == "pixabay_video":
-            await _render_video_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
+        if await _clip_is_reusable(clip_path, scene, video_dir):
+            reused += 1
         else:
-            await _render_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
+            if scene["source"] == "pixabay_video":
+                await _render_video_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
+            else:
+                await _render_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
+            clip_path.with_suffix(".src").write_text(_clip_fingerprint(scene), encoding="utf-8")
 
         clip_paths.append(clip_path)
         scene_durations.append((scene["source"], await _ffprobe_duration(audio_path)))
+
+    if reused:
+        print(f"assembler: reused {reused}/{len(scenes)} scene clips already on disk", flush=True)
 
     total_duration = sum(d for _, d in scene_durations)
     ai_duration = sum(d for source, d in scene_durations if source == "ai_generated")
