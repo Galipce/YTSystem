@@ -91,20 +91,67 @@ DEFAULT_VISION_MODEL = settings.anthropic_vision_model or "claude-haiku-4-5-2025
 # does. Ordered strongest-first after the configured model, skipping
 # duplicates. Same escalation shape already proven for text in the
 # sibling VidPulse repo.
+# Same escalation for text. Retrying one model three times does not help
+# when the proxy's upstream connection is what broke: on 2026-08-28 an
+# asset_gen job died on 502 "Provider request failed unexpectedly ...
+# ConnectionResetError" after exhausting all three attempts against the
+# same model, with seven more 502s in the same half hour. A different
+# model routes through a different provider and usually answers.
+# Deliberately spread across providers, not just across models. The
+# failure was the proxy's connection to nvidia_nim resetting, so a second
+# nvidia_nim model would have gone down with the first; open_router is a
+# different route entirely. All three verified present on the proxy's
+# /v1/models before being listed here.
+# Every entry was called live through this proxy before being listed -
+# being present in /v1/models proves nothing. Of the first set tried on
+# 2026-08-28, llama-3.1-nemotron-ultra-253b 404'd after 194 SECONDS and
+# nvidia_nim/gpt-oss-120b hung past 45s, either of which would have added
+# minutes of dead time to every failure path.
+#
+# Route matters more than model here: on that day every nvidia_nim model
+# tested timed out at 45s while every open_router one answered in 1.7-5.9s.
+# The 502 that started this ("Provider request failed ...
+# ConnectionResetError") was that provider degrading, so a second
+# nvidia_nim model would have gone down with the first.
+TEXT_FALLBACK_MODELS = [
+    "anthropic/open_router/deepseek/deepseek-v4-flash",      # 1.7s
+    "anthropic/open_router/qwen/qwen3-235b-a22b",            # 3.6s
+    "anthropic/open_router/meta-llama/llama-4-maverick",     # 5.9s
+]
+
+# Also verified live against a real contact sheet, and also reordered by
+# route: the previous list was entirely nvidia_nim, which meant that when
+# that provider degraded the "fallback" chain had nowhere healthy to go -
+# 17 consecutive failures in half an hour with every fallback equally
+# dead. The nvidia_nim entry is kept last so it is still reachable if
+# open_router is the one having a bad day.
+#
+# Not listed, and why: qwen3-vl-*-thinking reject the call outright with
+# "Reasoning is mandatory for this endpoint and cannot be disabled",
+# which collides with the no-thinking prefix these routed calls need;
+# nemotron-nano-12b-v2-vl:free has no endpoints on open_router.
 VISION_FALLBACK_MODELS = [
-    "anthropic/nvidia_nim/meta/llama-3.2-90b-vision-instruct",
-    "anthropic/nvidia_nim/nvidia/nemotron-nano-12b-v2-vl",
-    "anthropic/nvidia_nim/google/gemma-3-12b-it",
+    "anthropic/open_router/meta-llama/llama-4-maverick",     # 5.8s
+    "anthropic/open_router/google/gemma-4-31b-it",           # 16.2s
+    "anthropic/nvidia_nim/nvidia/nemotron-nano-12b-v2-vl",   # last resort
 ]
 
 
-def _vision_chain(first: str) -> list[str]:
+def _model_chain(first: str, fallbacks: list[str]) -> list[str]:
     seen, chain = set(), []
-    for m in [first, *VISION_FALLBACK_MODELS]:
+    for m in [first, *fallbacks]:
         if m and m not in seen:
             seen.add(m)
             chain.append(m)
     return chain
+
+
+def _vision_chain(first: str) -> list[str]:
+    return _model_chain(first, VISION_FALLBACK_MODELS)
+
+
+def _text_chain(first: str) -> list[str]:
+    return _model_chain(first, TEXT_FALLBACK_MODELS)
 
 
 def _require_schema_keys(result: dict, schema: dict) -> dict:
@@ -175,15 +222,28 @@ class LLMClient:
         # asset_gen, thumbnail_gen, metadata_gen, platform_watcher,
         # performance_analyzer) instead of requiring each one to
         # separately remember to wrap it.
+        # Two attempts per model, then the next model - rather than three
+        # attempts at one. A transient blip is usually gone by the second
+        # try; a provider that is actually down stays down however many
+        # times the same model is asked (see TEXT_FALLBACK_MODELS).
         last_exc: Exception | None = None
-        for attempt in range(3):
-            try:
-                return await self._generate_json_once(prompt, schema, system, model, max_tokens, effort)
-            except Exception as exc:
-                last_exc = exc
-                logger.warning("llm_client: generate_json failed (attempt %d/3): %s", attempt + 1, exc)
-                if attempt < 2:
-                    await asyncio.sleep(2)
+        chain = _text_chain(model) if self._routed else [model]
+        for candidate in chain:
+            for attempt in range(2):
+                try:
+                    return await self._generate_json_once(
+                        prompt, schema, system, candidate, max_tokens, effort
+                    )
+                except Exception as exc:
+                    last_exc = exc
+                    logger.warning(
+                        "llm_client: generate_json failed on %s (attempt %d/2): %s",
+                        candidate, attempt + 1, exc,
+                    )
+                    if attempt == 0:
+                        await asyncio.sleep(2)
+            if candidate != chain[-1]:
+                logger.warning("llm_client: giving up on %s, trying the next model", candidate)
         raise last_exc
 
     async def _generate_json_once(
