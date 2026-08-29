@@ -17,7 +17,19 @@ class WorkerSettings:
     # ffmpeg rendering 15-25 scene cuts + Shorts cut on this VPS's CPU can
     # exceed arq's default 300s job timeout, same failure mode found in
     # asset_gen - same fix as quality_gate.
-    job_timeout = 5700
+    # Sized from measurement, not the docstring's old assumption. Scene
+    # counts have drifted well past the "15-25 scene script" this pipeline
+    # was written for: across the 14 most recent videos the average is 43
+    # and the longest is 94 (a 15.3-minute render). That one took about
+    # three hours end to end at veryfast on this container's 2-core cap -
+    # roughly 34s per scene, plus the concat, chroma-keyed CTA overlay and
+    # loudness pass over the full length.
+    #
+    # At 5700s (95 min) it died on TimeoutError partway through and six
+    # videos piled up in ASSETS_READY behind it. 4 hours covers the
+    # observed worst case with real headroom; a job genuinely wedged still
+    # gets killed rather than holding the queue forever.
+    job_timeout = 14400
     # Explicit 1, not arq's default 10. This is the most CPU-hungry stage
     # in the system - ffmpeg encoding every scene clip, then the concat,
     # CTA overlay, loudness pass and Shorts cuts - and it was the only
