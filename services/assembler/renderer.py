@@ -53,6 +53,19 @@ COHERENCE_FRAME_COUNT = 6
 # that is the correct trade for batch work against a live service.
 FFMPEG_THREADS = os.getenv("ASSEMBLER_FFMPEG_THREADS", "2")
 
+# x264 preset for every libx264 pass below. None was set, so ffmpeg used
+# its own default of "medium" - which on 2 cores (the cap this container
+# runs under, so the always-on livestream sharing the box keeps its CPU)
+# pushed a full-length render past arq's 95-minute job_timeout. Found
+# live 2026-08-29: a job died on TimeoutError at exactly 5700s and six
+# videos piled up in ASSETS_READY behind it.
+#
+# YouTube re-encodes every upload on ingest, so paying for a slow local
+# preset buys very little of what viewers actually receive. Same change
+# already measured on the sibling Shorts renderer: over two hours per
+# clip down to five or six minutes, with no visible difference.
+FFMPEG_PRESET = os.getenv("ASSEMBLER_FFMPEG_PRESET", "veryfast")
+
 # Capping threads bounds how much CPU one render *asks* for; it does not
 # decide who wins when the box is oversubscribed anyway. On 2026-08-28
 # this container (218%), the Petrichor livestream (211%) and VidPulse's
@@ -214,7 +227,7 @@ async def _render_clip(
             "-i", str(audio_path),
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "1:a",
-            "-c:v", "libx264", "-c:a", "aac",
+            "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-c:a", "aac",
             "-t", f"{duration:.3f}",
             str(out_path),
         ]
@@ -268,7 +281,7 @@ async def _render_video_clip(
             "-i", str(audio_path),
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "1:a",
-            "-c:v", "libx264", "-c:a", "aac",
+            "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-c:a", "aac",
             "-t", f"{duration:.3f}",
             str(out_path),
         ]
@@ -324,7 +337,7 @@ async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float
             "-itsoffset", str(start), "-i", str(CTA_PATH),
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "0:a",
-            "-c:v", "libx264", "-c:a", "copy",
+            "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-c:a", "copy",
             str(out_path),
         ]
     )

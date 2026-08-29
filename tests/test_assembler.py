@@ -130,3 +130,24 @@ async def test_concat_writes_filelist(tmp_path, monkeypatch):
     assert f"file '{clip_b}'" in content
     assert len(calls) == 1
     _assert_ffmpeg_invocation(calls[0])
+
+
+def test_every_libx264_pass_sets_an_explicit_preset():
+    """ffmpeg defaults to "medium" when no preset is given. On this
+    container's 2-core cap (which exists so the always-on livestream
+    sharing the box keeps its CPU) that pushed a full-length render past
+    arq's 95-minute job_timeout - the job died on TimeoutError at exactly
+    5700s on 2026-08-29 and six videos piled up in ASSETS_READY behind it.
+
+    Asserted against the source rather than a captured command because the
+    expensive passes (CTA overlay, hook burn-in) are not the ones the
+    command-capture tests above exercise."""
+    import pathlib as _p
+
+    src = (_p.Path(__file__).resolve().parents[1] / "services" / "assembler" / "renderer.py").read_text(
+        encoding="utf-8"
+    )
+    encodes = src.count('"-c:v", "libx264"')
+    with_preset = src.count('"-c:v", "libx264", "-preset"')
+    assert encodes > 0, "expected libx264 passes to exist"
+    assert with_preset == encodes, f"{encodes - with_preset} libx264 pass(es) fall back to ffmpeg's default"
