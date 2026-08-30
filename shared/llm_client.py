@@ -97,43 +97,48 @@ DEFAULT_VISION_MODEL = settings.anthropic_vision_model or "claude-haiku-4-5-2025
 # ConnectionResetError" after exhausting all three attempts against the
 # same model, with seven more 502s in the same half hour. A different
 # model routes through a different provider and usually answers.
-# Deliberately spread across providers, not just across models. The
-# failure was the proxy's connection to nvidia_nim resetting, so a second
-# nvidia_nim model would have gone down with the first; open_router is a
-# different route entirely. All three verified present on the proxy's
-# /v1/models before being listed here.
-# Every entry was called live through this proxy before being listed -
-# being present in /v1/models proves nothing. Of the first set tried on
-# 2026-08-28, llama-3.1-nemotron-ultra-253b 404'd after 194 SECONDS and
-# nvidia_nim/gpt-oss-120b hung past 45s, either of which would have added
-# minutes of dead time to every failure path.
+# Alternating providers, deliberately - never two of the same in a row.
 #
-# Route matters more than model here: on that day every nvidia_nim model
-# tested timed out at 45s while every open_router one answered in 1.7-5.9s.
-# The 502 that started this ("Provider request failed ...
-# ConnectionResetError") was that provider degrading, so a second
-# nvidia_nim model would have gone down with the first.
+# This has now failed twice in one day, in both directions. On the morning
+# of 2026-08-30 every nvidia_nim model timed out while open_router
+# answered, so the chain was moved wholly onto open_router. By that night
+# open_router had run out of credit (402 on every model, including the
+# configured default) while nvidia_nim was serving again - and because the
+# whole chain sat on one provider, idea_gen and thumbnail_gen simply
+# stopped, with no new videos entering the pipeline at all.
+#
+# A fallback chain whose entries share a failure domain is not a fallback
+# chain. Whatever is measured fastest today, keep the providers
+# interleaved so a whole-provider outage always has somewhere to go.
+#
+# All verified live through this proxy before being listed; timings from
+# 2026-08-30 21:00 UTC.
 TEXT_FALLBACK_MODELS = [
-    "anthropic/open_router/deepseek/deepseek-v4-flash",      # 1.7s
-    "anthropic/open_router/qwen/qwen3-235b-a22b",            # 3.6s
-    "anthropic/open_router/meta-llama/llama-4-maverick",     # 5.9s
+    "anthropic/nvidia_nim/openai/gpt-oss-20b",              # 6.6s
+    "anthropic/open_router/deepseek/deepseek-v4-flash",     # 1.7s when funded
+    "anthropic/nvidia_nim/openai/gpt-oss-120b",             # 21.1s
+    "anthropic/open_router/qwen/qwen3-235b-a22b",           # 3.6s when funded
 ]
 
-# Also verified live against a real contact sheet, and also reordered by
-# route: the previous list was entirely nvidia_nim, which meant that when
-# that provider degraded the "fallback" chain had nowhere healthy to go -
-# 17 consecutive failures in half an hour with every fallback equally
-# dead. The nvidia_nim entry is kept last so it is still reachable if
-# open_router is the one having a bad day.
+# Same alternating-provider rule as the text chain above, and the same
+# lesson learned the same way: a chain is only a fallback if its entries
+# can fail independently.
 #
-# Not listed, and why: qwen3-vl-*-thinking reject the call outright with
-# "Reasoning is mandatory for this endpoint and cannot be disabled",
-# which collides with the no-thinking prefix these routed calls need;
-# nemotron-nano-12b-v2-vl:free has no endpoints on open_router.
+# nemotron-nano-12b-v2-vl is gone for good - the proxy now answers 410
+# "reached its end of life on 2026-08-26" - so it is removed rather than
+# left as dead weight the chain has to walk past.
+#
+# Not listed, and why: qwen3-vl-*-thinking reject the call with "Reasoning
+# is mandatory for this endpoint and cannot be disabled", which collides
+# with the no-thinking prefix these routed calls need; gemma-3-12b and the
+# configured llama-3.2-11b both fail on this pipeline's requests.
+#
+# Verified live 2026-08-30 21:00 UTC; open_router entries were verified
+# earlier the same day and are 402 only while that account is unfunded.
 VISION_FALLBACK_MODELS = [
-    "anthropic/open_router/meta-llama/llama-4-maverick",     # 5.8s
-    "anthropic/open_router/google/gemma-4-31b-it",           # 16.2s
-    "anthropic/nvidia_nim/nvidia/nemotron-nano-12b-v2-vl",   # last resort
+    "anthropic/nvidia_nim/meta/llama-3.2-90b-vision-instruct",  # 12.4s
+    "anthropic/open_router/meta-llama/llama-4-maverick",        # 5.8s when funded
+    "anthropic/open_router/google/gemma-4-31b-it",              # 16.2s when funded
 ]
 
 

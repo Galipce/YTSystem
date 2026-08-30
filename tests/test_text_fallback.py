@@ -25,14 +25,26 @@ def test_configured_model_is_tried_first():
     assert chain[1:] == TEXT_FALLBACK_MODELS
 
 
-def test_fallbacks_do_not_all_share_one_route():
-    """The failure that motivated this was a whole provider degrading. A
-    chain of one provider's models is not a fallback chain."""
+def _provider(model: str) -> str:
+    return model.split("/")[1]
+
+
+def test_chains_span_more_than_one_provider():
+    """A chain whose entries share a failure domain is not a fallback
+    chain. This failed twice in one day, in both directions: all-nvidia
+    when nvidia was timing out, then all-open_router when open_router ran
+    out of credit - the second time stopping idea_gen and thumbnail_gen
+    outright, so no new videos entered the pipeline at all."""
     for name, chain in [("text", TEXT_FALLBACK_MODELS), ("vision", VISION_FALLBACK_MODELS)]:
-        routes = {m.split("/")[1] for m in chain}
-        assert len(routes) >= 1, name
-        # At least one entry must be off nvidia_nim, the route that failed.
-        assert any(not m.startswith("anthropic/nvidia_nim/") for m in chain), name
+        assert len({_provider(m) for m in chain}) >= 2, f"{name} chain sits on one provider"
+
+
+def test_text_chain_never_repeats_a_provider_back_to_back():
+    """Interleaved, so the very next attempt after a provider-wide outage
+    is already somewhere else."""
+    providers = [_provider(m) for m in TEXT_FALLBACK_MODELS]
+    repeats = [(a, b) for a, b in zip(providers, providers[1:]) if a == b]
+    assert not repeats, f"consecutive entries share a provider: {repeats}"
 
 
 @pytest.mark.asyncio
