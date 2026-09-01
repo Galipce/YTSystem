@@ -330,7 +330,8 @@ async def _synthesize_cached(tts: TTSClient, text: str, voice_id: str, path: Pat
 
 
 async def _pick_stock_asset(
-    pixabay: PixabayClient, llm: LLMClient, query: str, narration: str, require_relevance: bool = True
+    pixabay: PixabayClient, llm: LLMClient, query: str, narration: str, slug: str,
+    require_relevance: bool = True,
 ) -> tuple[str, bytes, dict] | None:
     """Tries Pixabay video candidates, then image candidates, running the
     relevance check on each; returns (source, asset_bytes, hit) for the
@@ -362,7 +363,7 @@ async def _pick_stock_asset(
             thumbnail_bytes = await _safe_download(thumbnail_url)
             if thumbnail_bytes is None:
                 continue
-            passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration, channel.slug)
+            passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration, slug)
             if not passes:
                 logger.info("asset_gen: pixabay video candidate %s rejected: %s", hit.get("id"), reason)
                 continue
@@ -384,7 +385,7 @@ async def _pick_stock_asset(
         if image_bytes is None:
             continue
         if require_relevance and not _vision_breaker_open():
-            passes, reason = await _safe_check_relevance(llm, image_bytes, narration, channel.slug)
+            passes, reason = await _safe_check_relevance(llm, image_bytes, narration, slug)
             if not passes:
                 logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)
                 continue
@@ -444,7 +445,9 @@ async def run_asset_gen() -> str | None:
 
     scene_manifest = []
     for i, scene in enumerate(breakdown["scenes"]):
-        stock_pick = await _pick_stock_asset(pixabay, llm, scene["stock_search_query"], scene["narration"])
+        stock_pick = await _pick_stock_asset(
+            pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug
+        )
         if stock_pick is not None:
             source, visual_bytes, hit = stock_pick
             visual_name = f"scene_{i}.mp4" if source == "pixabay_video" else f"scene_{i}.jpg"
@@ -472,7 +475,8 @@ async def run_asset_gen() -> str | None:
                     "asset_gen: AI generation failed for scene %d, falling back to unverified stock: %s", i, exc
                 )
                 last_resort = await _pick_stock_asset(
-                    pixabay, llm, scene["stock_search_query"], scene["narration"], require_relevance=False
+                    pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug,
+                    require_relevance=False
                 )
                 if last_resort is None:
                     raise
