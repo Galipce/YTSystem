@@ -46,6 +46,34 @@ class Settings(BaseSettings):
     # constraint together with image input, they all silently returned
     # prose instead of JSON. Groq (currently the only provider configured
     # with real json_schema support) has no vision models at all.
+    # ── build.nvidia.com, called directly (shared/nvidia_client.py) ───────
+    # A free nvapi- key from https://build.nvidia.com/settings/api-keys.
+    # Set it and the direct models below become the first links in the
+    # model chain, ahead of the proxy ones; leave it blank and they are
+    # filtered out, leaving behaviour exactly as it was.
+    #
+    # The point is a second, independent transport. Everything used to go
+    # through one free-claude-code proxy, and on 2026-09-02 the model it
+    # was pointed at had an empty balance, so every call in every service
+    # started with a guaranteed 402.
+    nvidia_api_key: str = ""
+    nvidia_base_url: str = ""   # blank = shared/nvidia_client.py's default
+    # Verified in the sibling coach-app repo on 2026-08-30: clean output,
+    # ~1-11s per call with thinking disabled. Also tried there and
+    # rejected: deepseek-v4-pro/flash on this endpoint time out at 55s+,
+    # despite being free - which is why the free deepseek NVIDIA offers is
+    # deliberately not the default here.
+    nvidia_text_model: str = "nvidia/nemotron-3-super-120b-a12b"
+    nvidia_vision_model: str = "meta/llama-3.2-90b-vision-instruct"
+    # NIM chat_template_kwargs. Off, these models reason for 25s+ and leak
+    # the chain-of-thought into the reply - fatal here, because every
+    # reply is parsed as JSON.
+    nvidia_disable_thinking: bool = True
+    nvidia_temperature: float = 0.3
+    # The SDK default is 10 minutes, long enough for one hung call to blow
+    # an arq job_timeout by itself.
+    nvidia_timeout: float = 120.0
+
     anthropic_base_url: str = ""
     # The proxy's own auth token (fcc-codex --print-proxy-auth-token),
     # NOT a real Anthropic key - deliberately separate from

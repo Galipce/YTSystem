@@ -1,0 +1,197 @@
+"""build.nvidia.com as a second, independent transport.
+
+Every model call in this repo went through one free-claude-code proxy, so
+that proxy was a single point of failure for the whole pipeline - and on
+2026-09-02 the model it was pointed at had an empty balance, so every
+call in every service opened with a guaranteed 402.
+
+The sibling coach-app repo already solved this by skipping the proxy:
+build.nvidia.com serves an OpenAI-compatible endpoint against a free
+nvapi- key. These tests pin the four details that repo learned the hard
+way, plus the property that makes this safe to ship: with no key
+configured, nothing changes at all.
+"""
+
+import pytest
+
+from shared import nvidia_client
+from shared.llm_client import (
+    TEXT_FALLBACK_MODELS,
+    VISION_FALLBACK_MODELS,
+    LLMClient,
+    _text_chain,
+    _vision_chain,
+)
+from shared.nvidia_client import NvidiaDirectClient
+
+
+@pytest.fixture
+def configured(monkeypatch):
+    monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
+    monkeypatch.setattr("shared.config.settings.nvidia_text_model", "nvidia/nemotron-3-super-120b-a12b")
+    monkeypatch.setattr("shared.config.settings.nvidia_vision_model", "meta/llama-3.2-90b-vision-instruct")
+
+
+@pytest.fixture
+def unconfigured(monkeypatch):
+    monkeypatch.setattr("shared.config.settings.nvidia_api_key", "")
+
+
+# ── the safety property ───────────────────────────────────────────────────
+
+def test_without_a_key_the_chain_is_untouched(unconfigured):
+    """Shipping this must be a no-op until someone sets a key. An
+    unconfigured deployment that tried the direct entry anyway would add
+    a guaranteed 401 to the front of every single call."""
+    assert _text_chain("m0") == ["m0", *TEXT_FALLBACK_MODELS]
+    assert _vision_chain("v0") == ["v0", *VISION_FALLBACK_MODELS]
+
+
+def test_with_a_key_the_direct_model_leads(configured):
+    chain = _text_chain("m0")
+
+    assert chain[0] == "nvidia:nvidia/nemotron-3-super-120b-a12b"
+    assert chain[1:] == ["m0", *TEXT_FALLBACK_MODELS], "the proxy chain is kept behind it"
+
+
+def test_the_proxy_chain_survives_as_backup(configured):
+    """The point is two transports, not a replacement: a direct endpoint
+    that goes down must still fall through to the proxy."""
+    chain = _text_chain("m0")
+
+    assert any(not nvidia_client.is_direct(m) for m in chain[1:])
+    assert VISION_FALLBACK_MODELS[0] in _vision_chain("v0")
+
+
+def test_direct_and_proxy_namespaces_cannot_collide():
+    """Routing is by prefix, so a proxy id must never look direct."""
+    for model in TEXT_FALLBACK_MODELS + VISION_FALLBACK_MODELS:
+        assert not nvidia_client.is_direct(model)
+    assert nvidia_client.is_direct("nvidia:nvidia/nemotron-3-super-120b-a12b")
+
+
+def test_prefix_is_stripped_before_the_model_id_is_sent():
+    assert nvidia_client.strip_prefix("nvidia:meta/llama-3.2-90b") == "meta/llama-3.2-90b"
+    assert nvidia_client.strip_prefix("anthropic/nvidia_nim/x") == "anthropic/nvidia_nim/x"
+
+
+# ── the details carried over from coach-app ───────────────────────────────
+
+def _client(monkeypatch, captured):
+    client = NvidiaDirectClient.__new__(NvidiaDirectClient)
+
+    class _Completions:
+        async def create(self, **kwargs):
+            captured.update(kwargs)
+            message = type("M", (), {"content": '```json\n{"ok": true}\n```'})()
+            return type("C", (), {"choices": [type("Ch", (), {"message": message})()]})()
+
+    client._client = type("_C", (), {"chat": type("_Chat", (), {"completions": _Completions()})()})()
+    return client
+
+
+@pytest.mark.asyncio
+async def test_thinking_is_disabled_on_the_text_path(monkeypatch, configured):
+    """Without this NIM's nemotron models reason for 25s+ and leak the
+    chain-of-thought into the reply - fatal here, because every reply is
+    parsed as JSON."""
+    monkeypatch.setattr("shared.config.settings.nvidia_disable_thinking", True)
+    captured: dict = {}
+
+    await _client(monkeypatch, captured).complete_json("p", "s", "nvidia:m", 6000)
+
+    assert captured["extra_body"] == {
+        "chat_template_kwargs": {"thinking": False, "enable_thinking": False}
+    }
+
+
+@pytest.mark.asyncio
+async def test_thinking_kwargs_are_never_sent_to_a_vision_model(monkeypatch, configured):
+    """Vision models reject them outright."""
+    monkeypatch.setattr("shared.config.settings.nvidia_disable_thinking", True)
+    captured: dict = {}
+
+    await _client(monkeypatch, captured).complete_json_vision(
+        "p", [(b"\x89PNG", "image/png")], "s", "nvidia:v", 1024
+    )
+
+    assert "extra_body" not in captured
+
+
+@pytest.mark.asyncio
+async def test_images_are_sent_as_data_uris(monkeypatch, configured):
+    captured: dict = {}
+
+    await _client(monkeypatch, captured).complete_json_vision(
+        "p", [(b"abc", "image/jpeg")], "s", "nvidia:v", 1024
+    )
+
+    parts = captured["messages"][1]["content"]
+    image = next(p for p in parts if p["type"] == "image_url")
+    assert image["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+
+@pytest.mark.asyncio
+async def test_a_transient_404_is_retried(monkeypatch, configured):
+    """NVIDIA's free endpoint returns 404 and 500 for valid requests and
+    succeeds on retry. The OpenAI SDK does not retry 404 at all."""
+    import openai
+
+    calls = {"n": 0}
+
+    class _Completions:
+        async def create(self, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise openai.NotFoundError(
+                    "not found", response=_FakeResponse(404), body=None
+                )
+            message = type("M", (), {"content": '{"ok": true}'})()
+            return type("C", (), {"choices": [type("Ch", (), {"message": message})()]})()
+
+    client = NvidiaDirectClient.__new__(NvidiaDirectClient)
+    client._client = type("_C", (), {"chat": type("_Chat", (), {"completions": _Completions()})()})()
+    monkeypatch.setattr("asyncio.sleep", _noop)
+
+    assert await client.complete_json("p", "s", "nvidia:m", 6000) == '{"ok": true}'
+    assert calls["n"] == 2
+
+
+class _FakeResponse:
+    def __init__(self, status_code: int):
+        self.status_code = status_code
+        self.headers = {}
+        self.request = None
+
+
+async def _noop(_seconds):
+    return None
+
+
+# ── it plugs into the existing chain ──────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_a_direct_failure_falls_through_to_the_proxy(monkeypatch, configured):
+    """The whole reason for a second transport."""
+    tried: list[str] = []
+
+    async def fake_direct(self, prompt, schema, system, model, max_tokens):
+        tried.append(model)
+        raise RuntimeError("nvidia is down")
+
+    async def fake_routed(self, prompt, schema, system, model, max_tokens):
+        tried.append(model)
+        return {"ok": True}
+
+    monkeypatch.setattr(LLMClient, "_generate_json_direct", fake_direct)
+    monkeypatch.setattr(LLMClient, "_generate_json_routed", fake_routed)
+    monkeypatch.setattr("asyncio.sleep", _noop)
+    llm = LLMClient.__new__(LLMClient)
+    llm._routed = True
+    llm._nvidia = None
+
+    result = await llm.generate_json("p", {"type": "object"}, model="m0")
+
+    assert result == {"ok": True}
+    assert tried[0].startswith("nvidia:"), "direct is tried first"
+    assert not tried[-1].startswith("nvidia:"), "then the proxy answers"

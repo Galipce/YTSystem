@@ -11,6 +11,8 @@ import re
 
 from anthropic import AsyncAnthropic
 
+from shared import nvidia_client
+from shared.nvidia_client import NvidiaDirectClient
 from shared.config import settings
 
 logger = logging.getLogger(__name__)
@@ -142,9 +144,20 @@ VISION_FALLBACK_MODELS = [
 ]
 
 
-def _model_chain(first: str, fallbacks: list[str]) -> list[str]:
+def _model_chain(first: str, fallbacks: list[str], direct: str = "") -> list[str]:
+    """Ordered, de-duplicated chain, direct-NVIDIA first when available.
+
+    `direct` leads because it is a different transport, not merely a
+    different model: everything else in the chain reaches its provider
+    through one free-claude-code proxy, so a proxy that is unreachable -
+    or pointed at an unfunded model, as on 2026-09-02 - takes out every
+    entry behind it at once. When NVIDIA is not configured the entry is
+    dropped rather than attempted, so an unconfigured deployment behaves
+    exactly as it did before.
+    """
+    lead = [f"{nvidia_client.DIRECT_PREFIX}{direct}"] if direct and nvidia_client.configured() else []
     seen, chain = set(), []
-    for m in [first, *fallbacks]:
+    for m in [*lead, first, *fallbacks]:
         if m and m not in seen:
             seen.add(m)
             chain.append(m)
@@ -152,7 +165,7 @@ def _model_chain(first: str, fallbacks: list[str]) -> list[str]:
 
 
 def _vision_chain(first: str) -> list[str]:
-    return _model_chain(first, VISION_FALLBACK_MODELS)
+    return _model_chain(first, VISION_FALLBACK_MODELS, settings.nvidia_vision_model)
 
 
 # Matched against the exception text. Each marker is specific enough not
@@ -191,7 +204,7 @@ def _is_permanent(exc: Exception) -> bool:
 
 
 def _text_chain(first: str) -> list[str]:
-    return _model_chain(first, TEXT_FALLBACK_MODELS)
+    return _model_chain(first, TEXT_FALLBACK_MODELS, settings.nvidia_text_model)
 
 
 def _require_schema_keys(result: dict, schema: dict) -> dict:
@@ -220,6 +233,9 @@ class LLMClient:
             api_key=api_key or (settings.anthropic_proxy_api_key if self._routed else settings.anthropic_api_key),
             base_url=settings.anthropic_base_url or "https://api.anthropic.com",
         )
+        # Built on first direct call, not here: a deployment without an
+        # nvapi- key must not need the openai dependency at all.
+        self._nvidia: NvidiaDirectClient | None = None
 
     async def generate(
         self,
@@ -293,6 +309,9 @@ class LLMClient:
     async def _generate_json_once(
         self, prompt: str, schema: dict, system: str | None, model: str, max_tokens: int, effort: str
     ) -> dict:
+        if nvidia_client.is_direct(model):
+            return await self._generate_json_direct(prompt, schema, system, model, max_tokens)
+
         if self._routed:
             return await self._generate_json_routed(prompt, schema, system, model, max_tokens)
 
@@ -315,6 +334,42 @@ class LLMClient:
         # which is the only thing this relaxes.
         return json.loads(text, strict=False)
 
+    def _json_reminder(self, schema: dict) -> str:
+        """The exact-keys instruction both non-Anthropic paths depend on.
+
+        Shared so the direct-NVIDIA transport gets the same wording that
+        was tuned for the proxy - a routed model handed a JSON Schema
+        renames keys and drops required fields (see
+        _generate_json_routed), and that behaviour is a property of the
+        model, not of how it was reached.
+        """
+        required = schema.get("required", [])
+        return (
+            "\n\nRespond with ONLY a single fenced ```json code block containing one JSON "
+            "object. It must have EXACTLY these top-level keys, spelled exactly as shown, "
+            f"no others, no renaming: {', '.join(required)}. Nothing before or after the "
+            "fenced block."
+        )
+
+    async def _generate_json_direct(
+        self, prompt: str, schema: dict, system: str | None, model: str, max_tokens: int
+    ) -> dict:
+        """build.nvidia.com, called directly - see shared/nvidia_client.py.
+
+        Same prompt shape and same lenient parsing as the proxy path; only
+        the transport differs. The schema is never sent, which also avoids
+        NIM rejecting the boolean subschemas every schema here sets.
+        """
+        client = self._nvidia or NvidiaDirectClient()
+        self._nvidia = client
+        text = await client.complete_json(
+            prompt=prompt,
+            system=(system or "") + self._json_reminder(schema),
+            model=model,
+            max_tokens=max(max_tokens, 6000),
+        )
+        return _loads_lenient(text)
+
     async def _generate_json_routed(
         self, prompt: str, schema: dict, system: str | None, model: str, max_tokens: int
     ) -> dict:
@@ -334,13 +389,7 @@ class LLMClient:
         thinking before they answer (see _no_thinking_model), so this
         floors max_tokens well above what the direct-Anthropic path
         needs for the same call, to avoid getting cut off mid-answer."""
-        required = schema.get("required", [])
-        reminder = (
-            "\n\nRespond with ONLY a single fenced ```json code block containing one JSON "
-            "object. It must have EXACTLY these top-level keys, spelled exactly as shown, "
-            f"no others, no renaming: {', '.join(required)}. Nothing before or after the "
-            "fenced block."
-        )
+        reminder = self._json_reminder(schema)
         response = await self._client.messages.create(
             model=_no_thinking_model(model),
             max_tokens=max(max_tokens, 6000),
@@ -392,9 +441,14 @@ class LLMClient:
             chain = _vision_chain(model)
             for candidate in chain:
                 try:
-                    result = await self._generate_json_vision_routed(
-                        content, schema, system, candidate, max_tokens
-                    )
+                    if nvidia_client.is_direct(candidate):
+                        result = await self._generate_json_vision_direct(
+                            images, prompt, schema, system, candidate, max_tokens
+                        )
+                    else:
+                        result = await self._generate_json_vision_routed(
+                            content, schema, system, candidate, max_tokens
+                        )
                     return _require_schema_keys(result, schema)
                 except Exception as exc:
                     last_exc = exc
@@ -414,6 +468,27 @@ class LLMClient:
         )
         text = "".join(block.text for block in response.content if block.type == "text")
         return json.loads(text, strict=False)  # see generate_json's strict=False comment
+
+    async def _generate_json_vision_direct(
+        self, images: list[tuple[bytes, str]], prompt: str, schema: dict,
+        system: str | None, model: str, max_tokens: int,
+    ) -> dict:
+        """build.nvidia.com's vision models, called directly.
+
+        Takes the raw images rather than the Anthropic-shaped `content`
+        blocks built above, because the OpenAI dialect wants data: URIs -
+        nvidia_client does that conversion.
+        """
+        client = self._nvidia or NvidiaDirectClient()
+        self._nvidia = client
+        text = await client.complete_json_vision(
+            prompt=prompt,
+            images=images,
+            system=(system or "") + self._json_reminder(schema),
+            model=model,
+            max_tokens=max(max_tokens, 1024),
+        )
+        return _loads_lenient(text)
 
     async def _generate_json_vision_routed(
         self, content: list[dict], schema: dict, system: str | None, model: str, max_tokens: int
