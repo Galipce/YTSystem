@@ -155,6 +155,41 @@ def _vision_chain(first: str) -> list[str]:
     return _model_chain(first, VISION_FALLBACK_MODELS)
 
 
+# Matched against the exception text. Each marker is specific enough not
+# to collide with an unrelated message: a bare "402" would match the
+# character offset in a JSON parse error ("line 70 column 177 (char
+# 6010)"), so the status code is only matched in the form the SDK
+# actually prints it.
+_PERMANENT_ERROR_MARKERS = (
+    "billing_error",
+    "insufficient balance",
+    "requires payment",
+    "error code: 402",
+    "invalid_api_key",
+    "authentication_error",
+)
+
+
+def _is_permanent(exc: Exception) -> bool:
+    """Whether asking this same model again is pointless.
+
+    An unfunded or misconfigured model fails identically every time, so
+    the second attempt and the 2s sleep before it are pure delay. Found
+    live 2026-09-02: ANTHROPIC_TEXT_MODEL pointed at a deepseek model
+    with no credit, so *every* generate_json call in every service - and
+    there are several per video - opened by burning two guaranteed 402s
+    before the chain could reach a model that answers.
+
+    Deliberately narrow. Rate limits (429), timeouts and 5xx are all
+    genuinely transient and keep both attempts; only billing and auth
+    failures, which no amount of retrying resolves, are treated as
+    permanent. The model is skipped, never the whole chain - the next
+    model routes through a different provider and usually answers.
+    """
+    text = str(exc).lower()
+    return any(marker in text for marker in _PERMANENT_ERROR_MARKERS)
+
+
 def _text_chain(first: str) -> list[str]:
     return _model_chain(first, TEXT_FALLBACK_MODELS)
 
@@ -233,6 +268,8 @@ class LLMClient:
         # times the same model is asked (see TEXT_FALLBACK_MODELS).
         last_exc: Exception | None = None
         chain = _text_chain(model) if self._routed else [model]
+        # NOTE: _is_permanent below skips the second attempt on errors a
+        # retry cannot fix - see its docstring.
         for candidate in chain:
             for attempt in range(2):
                 try:
@@ -245,6 +282,8 @@ class LLMClient:
                         "llm_client: generate_json failed on %s (attempt %d/2): %s",
                         candidate, attempt + 1, exc,
                     )
+                    if _is_permanent(exc):
+                        break
                     if attempt == 0:
                         await asyncio.sleep(2)
             if candidate != chain[-1]:
