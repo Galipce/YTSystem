@@ -46,34 +46,6 @@ class Settings(BaseSettings):
     # constraint together with image input, they all silently returned
     # prose instead of JSON. Groq (currently the only provider configured
     # with real json_schema support) has no vision models at all.
-    # ── build.nvidia.com, called directly (shared/nvidia_client.py) ───────
-    # A free nvapi- key from https://build.nvidia.com/settings/api-keys.
-    # Set it and the direct models below become the first links in the
-    # model chain, ahead of the proxy ones; leave it blank and they are
-    # filtered out, leaving behaviour exactly as it was.
-    #
-    # The point is a second, independent transport. Everything used to go
-    # through one free-claude-code proxy, and on 2026-09-02 the model it
-    # was pointed at had an empty balance, so every call in every service
-    # started with a guaranteed 402.
-    nvidia_api_key: str = ""
-    nvidia_base_url: str = ""   # blank = shared/nvidia_client.py's default
-    # Verified in the sibling coach-app repo on 2026-08-30: clean output,
-    # ~1-11s per call with thinking disabled. Also tried there and
-    # rejected: deepseek-v4-pro/flash on this endpoint time out at 55s+,
-    # despite being free - which is why the free deepseek NVIDIA offers is
-    # deliberately not the default here.
-    nvidia_text_model: str = "nvidia/nemotron-3-super-120b-a12b"
-    nvidia_vision_model: str = "meta/llama-3.2-90b-vision-instruct"
-    # NIM chat_template_kwargs. Off, these models reason for 25s+ and leak
-    # the chain-of-thought into the reply - fatal here, because every
-    # reply is parsed as JSON.
-    nvidia_disable_thinking: bool = True
-    nvidia_temperature: float = 0.3
-    # The SDK default is 10 minutes, long enough for one hung call to blow
-    # an arq job_timeout by itself.
-    nvidia_timeout: float = 120.0
-
     anthropic_base_url: str = ""
     # The proxy's own auth token (fcc-codex --print-proxy-auth-token),
     # NOT a real Anthropic key - deliberately separate from
@@ -116,6 +88,45 @@ class Settings(BaseSettings):
     # found live 2026-08-25, repeatedly), that env var wins over this
     # default and must be updated there too.
     anthropic_vision_model: str = "anthropic/nvidia_nim/nvidia/nemotron-nano-12b-v2-vl"
+
+    # ── build.nvidia.com, called directly (shared/nvidia_client.py) ───────
+    # A free nvapi- key from https://build.nvidia.com/settings/api-keys.
+    # Set it and the direct models below become the first links in the
+    # model chain, ahead of the proxy ones; leave it blank and they are
+    # filtered out, leaving behaviour exactly as it was.
+    #
+    # The point is a second, independent transport. Everything used to go
+    # through one free-claude-code proxy, and on 2026-09-02 the model it
+    # was pointed at had an empty balance, so every call in every service
+    # started with a guaranteed 402.
+    nvidia_api_key: str = ""
+    nvidia_base_url: str = ""   # blank = shared/nvidia_client.py's default
+    # Verified in the sibling coach-app repo on 2026-08-30: clean output,
+    # ~1-11s per call with thinking disabled. Also tried there and
+    # rejected: deepseek-v4-pro/flash on this endpoint time out at 55s+,
+    # despite being free - which is why the free deepseek NVIDIA offers is
+    # deliberately not the default here.
+    nvidia_text_model: str = "nvidia/nemotron-3-super-120b-a12b"
+    # Empty on purpose: direct NVIDIA is NOT in the vision chain by default.
+    # Measured on this box 2026-09-02, one relevance check on a real scene
+    # image: 175.8s direct vs 114.4s through the proxy - both slow, because
+    # both land on the same overloaded NIM 90b vision deployment, so direct
+    # buys no independence here, only latency. asset_gen runs ~150 of these
+    # per video against a 3h job_timeout, so leading the chain with a
+    # transport that adds ~3 minutes per call before falling through is
+    # strictly worse. Text is the opposite case and stays enabled: one call
+    # per stage, measured at 7.1s, and it is the call whose failure stops
+    # the pipeline outright. Set this to re-enable vision if NIM recovers.
+    nvidia_vision_model: str = ""
+    # NIM chat_template_kwargs. Off, these models reason for 25s+ and leak
+    # the chain-of-thought into the reply - fatal here, because every
+    # reply is parsed as JSON.
+    nvidia_disable_thinking: bool = True
+    nvidia_temperature: float = 0.3
+    # The SDK default is 10 minutes, long enough for one hung call to blow
+    # an arq job_timeout by itself.
+    nvidia_timeout: float = 120.0
+
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
     pixabay_api_key: str = ""

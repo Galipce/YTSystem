@@ -39,7 +39,14 @@ BASE_URL = "https://integrate.api.nvidia.com/v1"
 # saw a 404 on the second round of a tool loop whose first round had just
 # worked. The OpenAI SDK does not retry 404 at all, so retries are done
 # here and the SDK's own are disabled.
-RETRY_ATTEMPTS = 4
+#
+# Two, not coach-app's six: that is a chat app where one call is the whole
+# turn and the user is waiting, so retrying hard beats failing. Here every
+# call sits inside a queued job that has a whole fallback chain behind it,
+# and each attempt can burn the full nvidia_timeout - six attempts would
+# mean twelve minutes of one model before the next one is even tried.
+# Falling through fast is the better trade when there is somewhere to fall.
+RETRY_ATTEMPTS = 2
 
 
 def is_direct(model: str) -> bool:

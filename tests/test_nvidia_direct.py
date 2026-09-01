@@ -63,6 +63,45 @@ def test_the_proxy_chain_survives_as_backup(configured):
     assert VISION_FALLBACK_MODELS[0] in _vision_chain("v0")
 
 
+def test_vision_is_off_by_default_even_with_a_key(monkeypatch):
+    """Measured on the real box 2026-09-02: one relevance check took
+    175.8s direct vs 114.4s through the proxy - both land on the same
+    overloaded NIM 90b deployment, so direct buys no independence for
+    vision, only latency. asset_gen makes ~150 of these per video against
+    a 3h job_timeout, so leading that chain with it is strictly worse."""
+    monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
+    monkeypatch.setattr("shared.config.settings.nvidia_vision_model", "")
+
+    assert _vision_chain("v0") == ["v0", *VISION_FALLBACK_MODELS]
+
+
+def test_text_stays_on_by_default_with_a_key(monkeypatch):
+    """The opposite case, and the reason the transport exists: one call
+    per stage, measured at 7.1s, and the call whose failure stops the
+    pipeline outright."""
+    monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
+    monkeypatch.setattr("shared.config.settings.nvidia_text_model", "nvidia/nemotron-3-super-120b-a12b")
+
+    assert _text_chain("m0")[0].startswith("nvidia:")
+
+
+def test_retries_stay_low_enough_to_fall_through(monkeypatch):
+    """Each attempt can burn the full timeout, and there is a whole
+    fallback chain waiting behind this transport - unlike coach-app,
+    where one call is the whole user-facing turn."""
+    from shared import nvidia_client as nc
+
+    assert nc.RETRY_ATTEMPTS * settings_timeout() <= 300, (
+        "worst case on one model must stay well under a stage's budget"
+    )
+
+
+def settings_timeout() -> float:
+    from shared.config import settings
+
+    return settings.nvidia_timeout
+
+
 def test_direct_and_proxy_namespaces_cannot_collide():
     """Routing is by prefix, so a proxy id must never look direct."""
     for model in TEXT_FALLBACK_MODELS + VISION_FALLBACK_MODELS:
