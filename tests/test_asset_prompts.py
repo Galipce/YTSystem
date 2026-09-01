@@ -123,3 +123,14 @@ def test_mind_patterns_bar_does_not_whitelist_vector_graphics():
 
     assert "not a failure reason" not in bar
     assert "good stylistic fit" not in bar
+
+
+def test_text_ban_is_about_subject_choice_not_just_wording():
+    """Stating "no text in the image" was not enough: probed against a
+    real script, the model still asked for a sticky note "that reads
+    'No habit without consent'". The ban has to name the subjects that
+    exist to carry words, or it gets written around."""
+    body = _system_prompt("mind_patterns").lower()
+
+    for surface in ("sticky note", "whiteboard", "sign", "a hand writing"):
+        assert surface in body, f"{surface} is not named as off-limits"

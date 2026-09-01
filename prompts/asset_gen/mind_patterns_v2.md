@@ -99,6 +99,16 @@ reflection, a silhouette against a bright window. Never write "portrait",
   assembler burns in its own title card separately. Rendered text is
   also where image models fail most visibly.
 
+  This one is easy to break without noticing, so it is a rule about
+  *subject choice*, not just about wording: do not build a scene around
+  anything whose purpose is to carry words. No sticky notes, signs,
+  whiteboards, notebooks, letters, headlines, book covers, screens
+  showing a readable message, or a hand writing something. Never quote
+  the words a surface would show — the moment you find yourself writing
+  `a note that reads "..."`, the scene is wrong and needs a different
+  image. A phone or laptop may appear when the narration is about using
+  one; describe it dark, angled away, or blurred, never showing content.
+
 These are not hypothetical. One finished video shipped with a cinematic
 photograph, a children's-book nursery illustration, and a neon labelled
 brain diagram in the same cut — which is what "AI slideshow" looks like
