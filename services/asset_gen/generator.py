@@ -38,8 +38,24 @@ RELEVANCE_PROMPT_PATH = ROOT / "prompts" / "asset_gen" / "relevance_check_v1.md"
 MEDIA_ROOT = ROOT / "data" / "media"
 
 
-def _prompt_path(slug: str) -> Path:
-    return ROOT / "prompts" / "asset_gen" / f"{slug}_v1.md"
+def _prompt_path(slug: str, kind: str = "") -> Path:
+    """Newest version of a channel's asset_gen prompt.
+
+    CLAUDE.md section 8 requires prompts to be versioned rather than
+    edited in place, but the version used to be hardcoded here as `_v1`,
+    so adding a v2 file changed nothing until someone also remembered to
+    edit this line. Resolving the highest version present makes adding
+    the file the whole of the change.
+    """
+    stem = f"{slug}_{kind}" if kind else slug
+    directory = ROOT / "prompts" / "asset_gen"
+    versions = sorted(
+        directory.glob(f"{stem}_v*.md"),
+        key=lambda p: int(p.stem.rsplit("_v", 1)[1]),
+    )
+    if not versions:
+        raise FileNotFoundError(f"no {stem}_v*.md prompt in {directory}")
+    return versions[-1]
 
 
 STOCK_CANDIDATES_PER_QUERY = 3
@@ -119,8 +135,26 @@ def _system_prompt(slug: str) -> str:
     return _prompt_path(slug).read_text(encoding="utf-8")
 
 
-def _relevance_system_prompt() -> str:
-    return RELEVANCE_PROMPT_PATH.read_text(encoding="utf-8")
+def _relevance_system_prompt(slug: str) -> str:
+    """Per-channel stock bar, falling back to the shared one.
+
+    This was a single shared file that told the model it was judging "a
+    psychology-explainer video" - including when it was judging Delta
+    Ledger's stock, a business/tech channel. It also declared that visual
+    style mismatch is never a failure reason, which is how one Mind
+    Patterns video ended up carrying six different visual languages at
+    once (b/w stock, plain object photography, cinematic AI, a stock
+    frame with a caption burned into it, storybook illustration, and a
+    neon "digital brain" graphic).
+
+    What passes is a channel-identity question, so it belongs next to the
+    channel's scene prompt.
+    """
+    try:
+        path = _prompt_path(slug, "relevance")
+    except FileNotFoundError:
+        path = RELEVANCE_PROMPT_PATH
+    return path.read_text(encoding="utf-8")
 
 
 async def _download(url: str) -> bytes:
@@ -159,7 +193,7 @@ def _detect_image_media_type(data: bytes) -> str:
     return "image/jpeg"  # Pixabay's most common format; reasonable default
 
 
-async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -> tuple[bool, str]:
+async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str, slug: str) -> tuple[bool, str]:
     # max_tokens=256 was found (for real, in production) to truncate the
     # response mid-JSON-string on some candidates (JSONDecodeError:
     # "Unterminated string") - 768 gives real headroom for the `reason`
@@ -168,13 +202,13 @@ async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -
         prompt=f"## Narration\n\n{narration}",
         images=[(frame_bytes, _detect_image_media_type(frame_bytes))],
         schema=RELEVANCE_SCHEMA,
-        system=_relevance_system_prompt(),
+        system=_relevance_system_prompt(slug),
         max_tokens=768,
     )
     return result["passes"], result["reason"]
 
 
-async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str) -> tuple[bool, str]:
+async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str, slug: str) -> tuple[bool, str]:
     """A single relevance check is one of up to ~6 per scene (3 video +
     3 image candidates) across a 15-25 scene video - a transient API
     error or malformed response on any one of them must not take down
@@ -208,7 +242,7 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
 
     for attempt in range(3):
         try:
-            result = await _check_relevance(llm, frame_bytes, narration)
+            result = await _check_relevance(llm, frame_bytes, narration, slug)
             _vision_failures.set(0)  # a success clears the streak
             return result
         except Exception as exc:
@@ -328,7 +362,7 @@ async def _pick_stock_asset(
             thumbnail_bytes = await _safe_download(thumbnail_url)
             if thumbnail_bytes is None:
                 continue
-            passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration)
+            passes, reason = await _safe_check_relevance(llm, thumbnail_bytes, narration, channel.slug)
             if not passes:
                 logger.info("asset_gen: pixabay video candidate %s rejected: %s", hit.get("id"), reason)
                 continue
@@ -350,7 +384,7 @@ async def _pick_stock_asset(
         if image_bytes is None:
             continue
         if require_relevance and not _vision_breaker_open():
-            passes, reason = await _safe_check_relevance(llm, image_bytes, narration)
+            passes, reason = await _safe_check_relevance(llm, image_bytes, narration, channel.slug)
             if not passes:
                 logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)
                 continue
