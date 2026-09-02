@@ -24,6 +24,12 @@ from services.asset_gen.generator import (
 )
 
 
+def _flat(text: str) -> str:
+    """Prompts are hand-wrapped prose, so a phrase a test cares about is
+    routinely split across a line break and an indent."""
+    return " ".join(text.lower().split())
+
+
 def _write(directory, name, body="# prompt\n"):
     path = directory / name
     path.write_text(body, encoding="utf-8")
@@ -134,3 +140,36 @@ def test_text_ban_is_about_subject_choice_not_just_wording():
 
     for surface in ("sticky note", "whiteboard", "sign", "a hand writing"):
         assert surface in body, f"{surface} is not named as off-limits"
+
+
+def test_delta_queries_name_filmable_scenes_not_companies():
+    """Stock libraries hold no footage of Meta, Nvidia or TSMC, and this
+    channel's narration is almost always about one of them. Measured
+    2026-09-02: with company-shaped queries, 11 of 18 scenes in one
+    finished video fell through to AI generation and the video was
+    blocked at ai_visual_ratio 0.58 against the 0.50 ceiling - by the
+    gate that exists to keep real footage in the mix."""
+    body = _flat(_system_prompt("delta_ledger"))
+
+    assert "server room" in body, "the query examples must be things stock actually has"
+    assert "avoid company names" in body
+    assert "physical scene the claim lives in" in body
+
+
+def test_delta_bar_accepts_the_industry_setting_for_a_named_company():
+    """The calibration that follows from the above: a real server hall
+    for a data-centre spending claim is a match, even though it is not
+    that company's server hall."""
+    bar = _flat(_relevance_system_prompt("delta_ledger"))
+
+    assert "the named company is never the test" in bar
+    assert "server hall" in bar
+
+
+def test_delta_bar_still_rejects_business_cliche():
+    """Loosening toward the industry setting must not become an amnesty
+    for staged filler that fits any narration at all."""
+    bar = _flat(_relevance_system_prompt("delta_ledger"))
+
+    assert "handshakes" in bar
+    assert "fits any narration" in bar
