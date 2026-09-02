@@ -85,6 +85,42 @@ def _image_prompt(scene_prompt: str) -> str:
     return scene_prompt.rstrip().rstrip(".") + "." + NO_TEXT_SUFFIX
 
 
+def _prior_narration(manifest: dict) -> list[str]:
+    """The narration slices a previous run of this video already used."""
+    return [str(sc.get("narration", "")) for sc in (manifest or {}).get("scenes", []) if sc.get("narration")]
+
+
+def _breakdown_prompt(script: str, shorts_segment: str, prior: list[str]) -> str:
+    """Re-runs keep the previous split of the script into scenes.
+
+    The narration audio cache is keyed on the exact line (voice + text,
+    see _synthesize_cached), so a re-run that re-splits the script even
+    slightly misses every cached file and re-buys the whole narration.
+    On 2026-09-02 that turned a retry meant to cost nothing into a hard
+    stop: the ElevenLabs account was at 0 credits, so the job died on
+    TTSQuotaExceeded and a video whose audio was already sitting
+    complete on disk could not be rebuilt at all.
+
+    Retries happen for reasons that have nothing to do with the split
+    (that one: re-sourcing stock now that the vision relevance check
+    works), so pinning it costs nothing and makes a retry free.
+    """
+    base = f"## Script\n\n{script}\n\n## Shorts segment\n\n{shorts_segment}"
+    if not prior:
+        return base
+    numbered = "\n".join(f"{i + 1}. {line}" for i, line in enumerate(prior))
+    return (
+        base
+        + "\n\n## Scene split to reuse\n\n"
+        + "This video has been through this stage before. Use EXACTLY the "
+        + "scene split below - same number of scenes, same boundaries, each "
+        + "`narration` copied character-for-character from the matching line. "
+        + "Write fresh `image_prompt` and `stock_search_query` for each. "
+        + "Do not merge, split, reword or reorder these lines.\n\n"
+        + numbered
+    )
+
+
 STOCK_CANDIDATES_PER_QUERY = 3
 
 # Consecutive candidates whose relevance check exhausted all its retries
@@ -494,6 +530,7 @@ async def run_asset_gen() -> str | None:
         shorts_segment = video.shorts_segment
         cta_line = video.cta_line
         voice_id = channel.tts_voice_id
+        prior_manifest = video.assets_manifest or {}
 
     # Everything below runs with no DB session/transaction open. A prior
     # version held one open for this entire function - across the LLM
@@ -506,8 +543,9 @@ async def run_asset_gen() -> str | None:
     # session just to write results - same pattern quality_gate already
     # uses for its own long-running external call.
     llm = LLMClient()
+    prior_slices = _prior_narration(prior_manifest)
     breakdown = await llm.generate_json(
-        prompt=f"## Script\n\n{script}\n\n## Shorts segment\n\n{shorts_segment}",
+        prompt=_breakdown_prompt(script, shorts_segment, prior_slices),
         schema=SCENE_SCHEMA,
         system=_system_prompt(channel.slug),
         # The script's full text is echoed back verbatim inside `scenes`,
