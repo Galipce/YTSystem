@@ -501,10 +501,23 @@ class LLMClient:
         """
         client = self._nvidia or NvidiaDirectClient()
         self._nvidia = client
+        # The instruction rides on the *user* turn, not the system prompt.
+        # Measured against a real frame on 2026-09-02, three placements,
+        # twice each: in the system prompt the 11b answers in prose every
+        # time ("No, the image does not show a person at work...") - the
+        # failure that had this model written off. Moved to the user turn,
+        # behind the same full channel bar as system, it returns parseable
+        # JSON in 1.5-8.8s. In both places it emits Python's `False`,
+        # which is not JSON at all.
+        #
+        # This is not a latency fix dressed up as a correctness one: prose
+        # fails _loads_lenient, which sends generate_json_vision on to the
+        # 90b (45-170s) and then two 402s. The parse failure *was* the
+        # latency.
         text = await client.complete_json_vision(
-            prompt=prompt,
+            prompt=prompt + self._compact_json_reminder(schema),
             images=images,
-            system=(system or "") + self._compact_json_reminder(schema),
+            system=system or "",
             model=model,
             max_tokens=max(max_tokens, 1024),
         )

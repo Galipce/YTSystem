@@ -257,7 +257,23 @@ async def _check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str, s
         system=_relevance_system_prompt(slug),
         max_tokens=768,
     )
-    return result["passes"], result["reason"]
+    return _as_bool(result["passes"]), str(result.get("reason", ""))
+
+
+def _as_bool(value) -> bool:
+    """Free vision models answer this field with a string as often as a
+    boolean - measured 2026-09-02: 'true', 'Yes', and a proper False all
+    came back from the same model on the same image.
+
+    Python treats every non-empty string as true, so a model answering
+    "false" would have its rejection silently read as an acceptance, and
+    the mismatched stock it was rejecting would ship. Coerce explicitly
+    and treat anything unrecognised as a rejection, matching this check's
+    existing bias: a wrongly-rejected candidate costs one AI image, a
+    wrongly-accepted one costs a visual that does not match the words."""
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "yes", "1", "pass", "passes"}
 
 
 async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: str, slug: str) -> tuple[bool, str]:
