@@ -90,35 +90,83 @@ def _prior_narration(manifest: dict) -> list[str]:
     return [str(sc.get("narration", "")) for sc in (manifest or {}).get("scenes", []) if sc.get("narration")]
 
 
-def _breakdown_prompt(script: str, shorts_segment: str, prior: list[str]) -> str:
-    """Re-runs keep the previous split of the script into scenes.
+REVISUAL_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "visuals": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "image_prompt": {"type": "string"},
+                    "stock_search_query": {"type": "string"},
+                },
+                "required": ["image_prompt", "stock_search_query"],
+            },
+        }
+    },
+    "required": ["visuals"],
+}
 
-    The narration audio cache is keyed on the exact line (voice + text,
-    see _synthesize_cached), so a re-run that re-splits the script even
-    slightly misses every cached file and re-buys the whole narration.
-    On 2026-09-02 that turned a retry meant to cost nothing into a hard
-    stop: the ElevenLabs account was at 0 credits, so the job died on
-    TTSQuotaExceeded and a video whose audio was already sitting
-    complete on disk could not be rebuilt at all.
 
-    Retries happen for reasons that have nothing to do with the split
-    (that one: re-sourcing stock now that the vision relevance check
-    works), so pinning it costs nothing and makes a retry free.
+async def _revisual_breakdown(llm: LLMClient, slug: str, prior: list[str], manifest: dict) -> dict:
+    """Re-source the visuals for a video that already has narration.
+
+    The narration is taken from the manifest and never regenerated. The
+    audio cache is keyed on the exact line (voice id + text, see
+    _synthesize_cached), so any re-split misses every cached file and
+    re-buys the whole narration - and on 2026-09-02, with the ElevenLabs
+    account at 0 credits, that meant a video whose audio sat complete on
+    disk could not be rebuilt at all.
+
+    Asking the model to reuse the split was tried first and did not hold:
+    it was instructed to copy each line character-for-character and still
+    produced its own boundaries, so the cache hit rate stayed at zero.
+    Taking the lines directly makes the reuse structural rather than a
+    request the model may decline.
+
+    Only image_prompt and stock_search_query are asked for - re-sourcing
+    the visuals is the entire reason a retry happens.
     """
-    base = f"## Script\n\n{script}\n\n## Shorts segment\n\n{shorts_segment}"
-    if not prior:
-        return base
-    numbered = "\n".join(f"{i + 1}. {line}" for i, line in enumerate(prior))
-    return (
-        base
-        + "\n\n## Scene split to reuse\n\n"
-        + "This video has been through this stage before. Use EXACTLY the "
-        + "scene split below - same number of scenes, same boundaries, each "
-        + "`narration` copied character-for-character from the matching line. "
-        + "Write fresh `image_prompt` and `stock_search_query` for each. "
-        + "Do not merge, split, reword or reorder these lines.\n\n"
-        + numbered
+    numbered = "\n\n".join(f"{i + 1}. {line}" for i, line in enumerate(prior))
+    result = await llm.generate_json(
+        prompt=(
+            "## Narration lines\n\n" + numbered + "\n\n"
+            + "## Task\n\n"
+            + f"Return exactly {len(prior)} visuals, one per numbered line above, in the same "
+            + "order. Each needs an `image_prompt` and a `stock_search_query` for that line's "
+            + "moment, following the visual direction in the system prompt. Do not return the "
+            + "narration text."
+        ),
+        schema=REVISUAL_SCHEMA,
+        system=_system_prompt(slug),
+        max_tokens=16384,
     )
+    visuals = result.get("visuals", [])
+    if len(visuals) != len(prior):
+        # Pad or trim rather than fail: a missing visual costs one scene a
+        # generic prompt, while raising would strand a video that has
+        # perfectly good narration audio already paid for.
+        logger.warning(
+            "asset_gen: re-source returned %d visuals for %d narration lines - aligning",
+            len(visuals), len(prior),
+        )
+        visuals = (visuals + [{}] * len(prior))[:len(prior)]
+
+    scenes = [
+        {
+            "narration": line,
+            "image_prompt": str(v.get("image_prompt") or line),
+            "stock_search_query": str(v.get("stock_search_query") or ""),
+        }
+        for line, v in zip(prior, visuals)
+    ]
+    prior_shorts = [
+        {"narration": sc["narration"], "image_prompt": sc.get("image_prompt") or sc["narration"]}
+        for sc in (manifest or {}).get("shorts", {}).get("scenes", [])
+        if sc.get("narration")
+    ]
+    return {"scenes": scenes, "shorts_scenes": prior_shorts}
 
 
 STOCK_CANDIDATES_PER_QUERY = 3
@@ -544,19 +592,21 @@ async def run_asset_gen() -> str | None:
     # uses for its own long-running external call.
     llm = LLMClient()
     prior_slices = _prior_narration(prior_manifest)
-    breakdown = await llm.generate_json(
-        prompt=_breakdown_prompt(script, shorts_segment, prior_slices),
-        schema=SCENE_SCHEMA,
-        system=_system_prompt(channel.slug),
-        # The script's full text is echoed back verbatim inside `scenes`,
-        # plus an image_prompt per scene - with 15-25 scenes (one every
-        # 1-2 sentences, not 4-8 broad ones) the JSON structural overhead
-        # and image_prompt text add up fast; needs generous headroom
-        # above the script's own token count or the JSON gets truncated
-        # mid-string (hit this at 4096, then again margin-of-error at
-        # 8192 with the old coarser scene count).
-        max_tokens=16384,
-    )
+    if prior_slices:
+        breakdown = await _revisual_breakdown(llm, channel.slug, prior_slices, prior_manifest)
+    else:
+        breakdown = await llm.generate_json(
+            prompt=f"## Script\n\n{script}\n\n## Shorts segment\n\n{shorts_segment}",
+            schema=SCENE_SCHEMA,
+            system=_system_prompt(channel.slug),
+            # The script's full text is echoed back verbatim inside `scenes`,
+            # plus an image_prompt per scene - with 15-25 scenes the JSON
+            # structural overhead and image_prompt text add up fast; needs
+            # generous headroom above the script's own token count or the
+            # JSON gets truncated mid-string (hit this at 4096, then again
+            # margin-of-error at 8192 with the old coarser scene count).
+            max_tokens=16384,
+        )
 
     video_dir = MEDIA_ROOT / str(video_id)
     video_dir.mkdir(parents=True, exist_ok=True)
