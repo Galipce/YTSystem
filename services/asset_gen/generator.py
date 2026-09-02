@@ -16,12 +16,14 @@ targets.
 
 import asyncio
 import logging
+import time
 import uuid
 from contextvars import ContextVar
 from pathlib import Path
 
 import httpx
 
+from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
@@ -78,6 +80,24 @@ STOCK_CANDIDATES_PER_QUERY = 3
 # provider still gets a real chance before the breaker trips.
 VISION_BREAKER_THRESHOLD = 4
 
+# A relevance check slower than this counts toward the breaker even when
+# it eventually succeeds.
+#
+# The breaker used to trip only on hard failures, which missed the case
+# that actually stopped the pipeline on 2026-09-02: every vision provider
+# was degraded rather than down. The configured 11b returned prose instead
+# of JSON, the 90b 502'd, both OpenRouter entries 402'd on an empty
+# balance, and direct NVIDIA answered but took 45-170s per call. Enough
+# calls succeeded slowly to keep resetting the failure streak, so the
+# breaker never opened - scenes fell to ~12 minutes each, which is 6-9
+# hours for one video against a 3h job_timeout. Nothing shipped.
+#
+# 20s is generous against the ~6 candidates per scene this runs: a
+# provider answering inside it costs at most ~2 minutes of a scene, one
+# that does not cannot pay for itself. A single fast success clears the
+# streak, so a provider that recovers is picked straight back up.
+VISION_SLOW_SECONDS = 20.0
+
 # Per-job, not module-global: arq runs several asset_gen jobs
 # concurrently in one container (max_jobs=10), and one video's provider
 # trouble shouldn't trip the breaker for another's.
@@ -86,6 +106,13 @@ _vision_failures: ContextVar[int] = ContextVar("asset_gen_vision_failures", defa
 
 def _vision_breaker_open() -> bool:
     return _vision_failures.get() >= VISION_BREAKER_THRESHOLD
+
+
+def _skip_relevance() -> bool:
+    """Either the breaker tripped on hard failures, or an operator turned
+    the check off because every provider is crawling rather than erroring
+    (settings.asset_gen_skip_relevance)."""
+    return settings.asset_gen_skip_relevance or _vision_breaker_open()
 
 SCENE_SCHEMA = {
     "type": "object",
@@ -237,19 +264,36 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
     closed" ships nothing at all. Unverified real stock at least keeps
     that ratio low enough to pass, and the Telegram alert plus this
     log line make the degradation visible instead of silent."""
-    if _vision_breaker_open():
-        return False, "vision provider circuit-breaker open - not called"
+    if settings.asset_gen_skip_relevance or _vision_breaker_open():
+        return False, "relevance check skipped - vision unavailable"
 
     for attempt in range(3):
+        started = time.monotonic()
         try:
             result = await _check_relevance(llm, frame_bytes, narration, slug)
-            _vision_failures.set(0)  # a success clears the streak
+            elapsed = time.monotonic() - started
+            if elapsed <= VISION_SLOW_SECONDS:
+                _vision_failures.set(0)  # a fast success clears the streak
+                return result
+            # Answered, but too slowly to be worth its place in the budget.
+            # The verdict is still honoured - it was paid for - while the
+            # streak advances toward opening the breaker.
+            logger.warning(
+                "asset_gen: relevance check took %.0fs (over %.0fs budget) - counting toward breaker",
+                elapsed, VISION_SLOW_SECONDS,
+            )
+            await _bump_vision_failures(f"slow provider ({elapsed:.0f}s)")
             return result
         except Exception as exc:
             last_exc = exc
             logger.warning(
                 "asset_gen: relevance check errored (attempt %d/3): %s", attempt + 1, exc
             )
+    await _bump_vision_failures(str(last_exc))
+    return False, f"relevance check failed after 3 attempts: {last_exc}"
+
+
+async def _bump_vision_failures(reason: str) -> None:
     failures = _vision_failures.get() + 1
     _vision_failures.set(failures)
     if failures == VISION_BREAKER_THRESHOLD:
@@ -262,11 +306,10 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
         )
         await notify_telegram(
             f"⚠️ YTSystem asset_gen: vision relevance check unavailable "
-            f"({failures} failures in a row) - {last_exc}\n\n"
+            f"({failures} candidates in a row) - {reason}\n\n"
             f"Stock footage for the rest of this video is being accepted without a relevance check. "
             f"Visuals may not match narration - worth reviewing before approving."
         )
-    return False, f"relevance check errored after 3 attempts: {last_exc}"
 
 
 async def _safe_synthesize(tts: TTSClient, text: str, voice_id: str) -> bytes:
@@ -357,7 +400,7 @@ async def _pick_stock_asset(
         thumbnail_url = video_variant.get("thumbnail")
         if not video_url:
             continue
-        if require_relevance and not _vision_breaker_open():
+        if require_relevance and not _skip_relevance():
             if not thumbnail_url:
                 continue
             thumbnail_bytes = await _safe_download(thumbnail_url)
@@ -384,7 +427,7 @@ async def _pick_stock_asset(
         image_bytes = await _safe_download(image_url)
         if image_bytes is None:
             continue
-        if require_relevance and not _vision_breaker_open():
+        if require_relevance and not _skip_relevance():
             passes, reason = await _safe_check_relevance(llm, image_bytes, narration, slug)
             if not passes:
                 logger.info("asset_gen: pixabay image candidate %s rejected: %s", hit.get("id"), reason)

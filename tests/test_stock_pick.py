@@ -131,3 +131,40 @@ async def test_last_resort_skips_the_check_but_still_takes_a_slug(downloads, mon
     )
 
     assert pick is not None and pick[0] == "pixabay_video"
+
+
+@pytest.mark.asyncio
+async def test_skip_relevance_accepts_stock_without_calling_vision(downloads, monkeypatch):
+    """The ops lever for 2026-09-02, when every vision provider was down
+    or crawling: the 11b returned prose, the 90b 502'd, both OpenRouter
+    entries 402'd, and direct NVIDIA took 45-170s a call. Scenes hit ~12
+    minutes each - 6-9 hours per video against a 3h job_timeout, so
+    nothing shipped.
+
+    Accepting stock unverified is the same degradation the circuit
+    breaker already performs; rejecting it all instead would push
+    ai_visual_ratio to ~1.0 and fail quality_gate."""
+    async def explode(*args, **kwargs):
+        raise AssertionError("vision must not be called when the check is off")
+
+    monkeypatch.setattr(generator, "_safe_check_relevance", explode)
+    monkeypatch.setattr("shared.config.settings.asset_gen_skip_relevance", True)
+
+    pick = await generator._pick_stock_asset(
+        _Pixabay(videos=[VIDEO_HIT]), llm=None, query="q", narration="n", slug="delta_ledger",
+    )
+
+    assert pick is not None, "real stock still gets used - that is the point"
+    assert pick[0] == "pixabay_video"
+
+
+@pytest.mark.asyncio
+async def test_the_check_runs_again_once_the_lever_is_off(downloads, accepts_everything, monkeypatch):
+    """The lever must be a switch, not a one-way door."""
+    monkeypatch.setattr("shared.config.settings.asset_gen_skip_relevance", False)
+
+    await generator._pick_stock_asset(
+        _Pixabay(videos=[VIDEO_HIT]), llm=None, query="q", narration="n", slug="mind_patterns",
+    )
+
+    assert accepts_everything == ["mind_patterns"]

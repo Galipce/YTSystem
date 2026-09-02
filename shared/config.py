@@ -127,6 +127,28 @@ class Settings(BaseSettings):
     # an arq job_timeout by itself.
     nvidia_timeout: float = 120.0
 
+    # Ops lever for when every vision provider is down or crawling.
+    # asset_gen checks each stock candidate against the narration with a
+    # vision model (~6 candidates x 15-25 scenes per video). On 2026-09-02
+    # every model in the chain was unusable at once - the configured 11b
+    # returned prose instead of JSON, the 90b 502'd, both OpenRouter
+    # entries 402'd on an empty balance, and direct NVIDIA answered but
+    # took 45-170s per call. Scenes dropped to ~12 minutes each: 6-9 hours
+    # for one video against a 3h job_timeout, so nothing shipped at all.
+    #
+    # Set true and stock candidates are accepted without a check - the
+    # same degradation the circuit breaker already performs when the
+    # provider errors outright (see _safe_check_relevance: rejecting them
+    # all instead would push ai_visual_ratio to ~1.0 and fail
+    # quality_gate, shipping nothing). The breaker only trips on hard
+    # failures, which is why a provider that is merely crawling needs
+    # this separate switch.
+    #
+    # Visuals may not match their narration while this is on. Every video
+    # still passes a human review gate before upload, which is what makes
+    # the trade acceptable - turn it back off once vision recovers.
+    asset_gen_skip_relevance: bool = False
+
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
     pixabay_api_key: str = ""
