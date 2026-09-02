@@ -23,6 +23,7 @@ from pathlib import Path
 
 import httpx
 
+from shared import nvidia_tts
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
@@ -437,7 +438,7 @@ async def _bump_vision_failures(reason: str) -> None:
         )
 
 
-async def _safe_synthesize(tts: TTSClient, text: str, voice_id: str) -> bytes:
+async def _safe_synthesize(tts, text: str, voice_id: str) -> bytes:
     """Unlike relevance checks, a scene's narration audio has no fallback
     to fail closed onto - every scene needs its own audio, there's no
     "skip it and move on" that makes sense. Found live 2026-08-23: an
@@ -466,7 +467,7 @@ async def _safe_synthesize(tts: TTSClient, text: str, voice_id: str) -> bytes:
     raise last_exc
 
 
-async def _synthesize_cached(tts: TTSClient, text: str, voice_id: str, path: Path) -> bytes:
+async def _synthesize_cached(tts, text: str, voice_id: str, path: Path) -> bytes:
     """Synthesize, or reuse the audio already on disk for this exact line.
 
     Every ElevenLabs character is billed, and asset_gen re-runs the WHOLE
@@ -612,7 +613,13 @@ async def run_asset_gen() -> str | None:
     video_dir.mkdir(parents=True, exist_ok=True)
 
     kie = KieClient()
-    tts = TTSClient()
+    # NVIDIA Magpie is primary (shared/nvidia_tts.py): free on the key
+    # this repo already uses, where ElevenLabs is metered and kept hitting
+    # 0 credits mid-pipeline - a hard stop, since narration is the one
+    # asset nothing else substitutes for. ElevenLabs stays as the path
+    # when no NVIDIA key is set.
+    tts = nvidia_tts.NvidiaTTS() if nvidia_tts.configured() else TTSClient()
+    audio_ext = nvidia_tts.AUDIO_EXT if nvidia_tts.configured() else "mp3"
     pixabay = PixabayClient()
 
     scene_manifest = []
@@ -664,7 +671,7 @@ async def run_asset_gen() -> str | None:
                     "relevance_verified": False,
                 }
 
-        audio_name = f"scene_{i}.mp3"
+        audio_name = f"scene_{i}.{audio_ext}"
         await _synthesize_cached(tts, scene["narration"], voice_id, video_dir / audio_name)
 
         scene_manifest.append(
@@ -678,7 +685,7 @@ async def run_asset_gen() -> str | None:
     # services/assembler for how the video-side keeps this seamless).
     if cta_line and scene_manifest:
         last_scene = scene_manifest[-1]
-        cta_audio_name = "cta.mp3"
+        cta_audio_name = f"cta.{audio_ext}"
         await _synthesize_cached(tts, cta_line, voice_id, video_dir / cta_audio_name)
         cta_scene = {
             "narration": cta_line,
@@ -708,7 +715,7 @@ async def run_asset_gen() -> str | None:
         shorts_image_name = f"shorts_{i}.png"
         (video_dir / shorts_image_name).write_bytes(shorts_image_bytes)
 
-        shorts_audio_name = f"shorts_{i}.mp3"
+        shorts_audio_name = f"shorts_{i}.{audio_ext}"
         await _synthesize_cached(tts, shorts_scene["narration"], voice_id, video_dir / shorts_audio_name)
 
         shorts_scene_manifest.append(

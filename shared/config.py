@@ -126,6 +126,13 @@ class Settings(BaseSettings):
     # The SDK default is 10 minutes, long enough for one hung call to blow
     # an arq job_timeout by itself.
     nvidia_timeout: float = 120.0
+    # Magpie TTS, hosted free on the same nvapi- key (shared/nvidia_tts.py).
+    # Primary as of 2026-09-02 by explicit decision: ElevenLabs is metered
+    # and kept hitting 0 credits mid-pipeline, which is a hard stop -
+    # narration is the one asset nothing else can substitute for. The
+    # channel voice changes with this; that was the accepted trade.
+    nvidia_tts_voice: str = "Magpie-Multilingual.EN-US.Jason"
+    nvidia_tts_function_id: str = ""   # blank = shared/nvidia_tts.py's default
 
     # Ops lever for when every vision provider is down or crawling.
     # asset_gen checks each stock candidate against the narration with a
