@@ -60,6 +60,31 @@ def _prompt_path(slug: str, kind: str = "") -> Path:
     return versions[-1]
 
 
+# Appended to every image-generation prompt, on top of whatever the scene
+# breakdown wrote.
+#
+# The channel prompts already forbid on-image text, and that ban was
+# strengthened once to name the subjects that exist to carry words (notes,
+# signs, whiteboards, book covers, a hand writing). It still leaked: a
+# Mind Patterns video generated on 2026-09-02 at 03:40, with the
+# strengthened wording verified live in the container, produced a page of
+# a botany textbook covered in headings, figure captions and handwriting.
+#
+# Telling the model that writes the prompt not to *choose* such a subject
+# is not the same as telling the model that draws the image not to *draw*
+# letters - only the second one is an instruction the image model ever
+# sees. This is that instruction, applied at the point of generation so no
+# scene can be missing it.
+NO_TEXT_SUFFIX = (
+    " No text, letters, words, numbers, captions, labels, signage, logos or "
+    "watermarks anywhere in the image; no readable writing on any surface."
+)
+
+
+def _image_prompt(scene_prompt: str) -> str:
+    return scene_prompt.rstrip().rstrip(".") + "." + NO_TEXT_SUFFIX
+
+
 STOCK_CANDIDATES_PER_QUERY = 3
 
 # Consecutive candidates whose relevance check exhausted all its retries
@@ -498,7 +523,9 @@ async def run_asset_gen() -> str | None:
             scene_source = {"source": source, "pixabay_id": hit.get("id"), "page_url": hit.get("pageURL")}
         else:
             try:
-                image_urls = await kie.generate_image(scene["image_prompt"], aspect_ratio="16:9", resolution="1K")
+                image_urls = await kie.generate_image(
+                    _image_prompt(scene["image_prompt"]), aspect_ratio="16:9", resolution="1K"
+                )
                 visual_bytes = await _download(image_urls[0])
                 visual_name = f"scene_{i}.png"
                 (video_dir / visual_name).write_bytes(visual_bytes)
@@ -571,7 +598,7 @@ async def run_asset_gen() -> str | None:
     shorts_scene_manifest = []
     for i, shorts_scene in enumerate(breakdown["shorts_scenes"]):
         shorts_image_urls = await kie.generate_image(
-            shorts_scene["image_prompt"], aspect_ratio="9:16", resolution="1K"
+            _image_prompt(shorts_scene["image_prompt"]), aspect_ratio="9:16", resolution="1K"
         )
         shorts_image_bytes = await _download(shorts_image_urls[0])
         shorts_image_name = f"shorts_{i}.png"
