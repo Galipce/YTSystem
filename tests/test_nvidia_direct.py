@@ -63,12 +63,11 @@ def test_the_proxy_chain_survives_as_backup(configured):
     assert VISION_FALLBACK_MODELS[0] in _vision_chain("v0")
 
 
-def test_vision_is_off_by_default_even_with_a_key(monkeypatch):
-    """Measured on the real box 2026-09-02: one relevance check took
-    175.8s direct vs 114.4s through the proxy - both land on the same
-    overloaded NIM 90b deployment, so direct buys no independence for
-    vision, only latency. asset_gen makes ~150 of these per video against
-    a 3h job_timeout, so leading that chain with it is strictly worse."""
+def test_an_empty_vision_model_leaves_the_chain_alone(monkeypatch):
+    """The kill switch for the vision half, kept separate from the text
+    half because they were briefly in opposite states: on 2026-09-02 the
+    90b took 45-170s a call and had to come out of the chain, before the
+    11b was found to answer in 1.0-2.4s once asked tersely."""
     monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
     monkeypatch.setattr("shared.config.settings.nvidia_vision_model", "")
 
@@ -234,3 +233,32 @@ async def test_a_direct_failure_falls_through_to_the_proxy(monkeypatch, configur
     assert result == {"ok": True}
     assert tried[0].startswith("nvidia:"), "direct is tried first"
     assert not tried[-1].startswith("nvidia:"), "then the proxy answers"
+
+
+def test_the_direct_vision_reminder_is_terse_and_shows_an_example():
+    """meta/llama-3.2-11b-vision ignores the multi-sentence reminder tuned
+    for the proxy's larger text models and answers in prose - the same
+    "no JSON object in response" failure that got it written off as
+    unusable. Measured against a real scene frame on 2026-09-02: with a
+    terse, example-led instruction it returns valid JSON in 1.0-2.4s,
+    against 45-170s for the 90b. That gap is the difference between
+    relevance checking being affordable per video and not."""
+    llm = LLMClient.__new__(LLMClient)
+    schema = {"required": ["passes", "reason"]}
+
+    compact = llm._compact_json_reminder(schema)
+    verbose = llm._json_reminder(schema)
+
+    assert len(compact) < len(verbose), "the whole point is that it is shorter"
+    assert '{"passes": "...", "reason": "..."}' in compact, "small models need the shape shown"
+    assert "passes, reason" in compact
+    assert "```" not in compact, "a fenced block is what the big-model reminder asks for"
+
+
+def test_the_direct_vision_path_uses_the_compact_reminder():
+    import inspect
+
+    source = inspect.getsource(LLMClient._generate_json_vision_direct)
+
+    assert "_compact_json_reminder" in source
+    assert "self._json_reminder(" not in source

@@ -117,7 +117,7 @@ class Settings(BaseSettings):
     # strictly worse. Text is the opposite case and stays enabled: one call
     # per stage, measured at 7.1s, and it is the call whose failure stops
     # the pipeline outright. Set this to re-enable vision if NIM recovers.
-    nvidia_vision_model: str = ""
+    nvidia_vision_model: str = "meta/llama-3.2-11b-vision-instruct"
     # NIM chat_template_kwargs. Off, these models reason for 25s+ and leak
     # the chain-of-thought into the reply - fatal here, because every
     # reply is parsed as JSON.

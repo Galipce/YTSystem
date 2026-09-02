@@ -469,6 +469,26 @@ class LLMClient:
         text = "".join(block.text for block in response.content if block.type == "text")
         return json.loads(text, strict=False)  # see generate_json's strict=False comment
 
+    def _compact_json_reminder(self, schema: dict) -> str:
+        """The terse, example-led form small vision models need.
+
+        _json_reminder was tuned for the proxy's larger text models and is
+        several sentences long. meta/llama-3.2-11b-vision ignores it and
+        answers in prose - the same "no JSON object in response" failure
+        it gives through the proxy, which is why that model was written
+        off as unusable. Measured against a real scene frame on
+        2026-09-02: with the wording below it returns valid JSON in
+        1.0-2.4s, against 45-170s for the 90b, which is the difference
+        between relevance checking being affordable and not.
+        """
+        keys = ", ".join(schema.get("required", []))
+        example = ", ".join(f'"{k}": "..."' for k in schema.get("required", []))
+        return (
+            "\n\nYou answer only with JSON. No explanation, no preamble.\n"
+            f"Reply with exactly one JSON object, these keys only: {keys}.\n"
+            f"Like this and nothing else: {{{example}}}"
+        )
+
     async def _generate_json_vision_direct(
         self, images: list[tuple[bytes, str]], prompt: str, schema: dict,
         system: str | None, model: str, max_tokens: int,
@@ -484,7 +504,7 @@ class LLMClient:
         text = await client.complete_json_vision(
             prompt=prompt,
             images=images,
-            system=(system or "") + self._json_reminder(schema),
+            system=(system or "") + self._compact_json_reminder(schema),
             model=model,
             max_tokens=max(max_tokens, 1024),
         )
