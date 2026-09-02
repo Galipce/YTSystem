@@ -49,7 +49,41 @@ def _loads_lenient(text: str) -> dict:
     start = text.find("{")
     if start == -1:
         raise json.JSONDecodeError("no JSON object in response", text or "", 0)
-    return decoder.raw_decode(text[start:])[0]
+    body = text[start:]
+    try:
+        return decoder.raw_decode(body)[0]
+    except ValueError:
+        return decoder.raw_decode(_repair_bare_values(body))[0]
+
+
+# A value position: right after a colon (optionally spaced), or after an
+# opening bracket or comma inside an array.
+_BARE_VALUE_RE = re.compile(r'(?<=[:\[,])(\s*)(True|False|None|Yes|No|yes|no|true|false|null)(\s*)(?=[,}\]])')
+_PY_TO_JSON = {"True": "true", "False": "false", "None": "null"}
+
+
+def _repair_bare_values(text: str) -> str:
+    """Rewrite the unquoted values free models put in value positions.
+
+    They answer a boolean field with Python's `True`/`False`/`None`, or
+    with a bare `no`, none of which is JSON - seen live 2026-09-02 as
+    "Expecting value: line 1 column 12 (char 11)", which is the offset
+    right after `{"passes": `. A whole relevance check then fell through
+    the entire vision chain, and one such check was measured at 473s.
+
+    Only value positions are touched (after a colon, or after `[`/`,`
+    inside an array), and only this fixed set of tokens, so prose inside
+    a string - "the image shows no people" - is never rewritten.
+    """
+    def sub(match: re.Match) -> str:
+        lead, token, trail = match.group(1), match.group(2), match.group(3)
+        if token in _PY_TO_JSON:
+            return f"{lead}{_PY_TO_JSON[token]}{trail}"
+        if token in {"true", "false", "null"}:
+            return match.group(0)      # already valid JSON, leave it alone
+        return f'{lead}"{token}"{trail}'   # bare yes/no -> a string the caller coerces
+
+    return _BARE_VALUE_RE.sub(sub, text)
 
 
 def _no_thinking_model(model: str) -> str:
