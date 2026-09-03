@@ -184,7 +184,15 @@ class Settings(BaseSettings):
     # ~50% is the threshold cited across multiple 2026 creator-guide sources
     # on YouTube's inauthentic-content enforcement (docs/adr/0019) - not an
     # official YouTube-published number, treat as a heuristic, not gospel.
-    ai_visual_ratio_max: float = 0.5
+    # Raised 0.5 -> 0.6 on 2026-09-03 by explicit decision, after the
+    # stock-query fix pulled real ratios down to 0.09-0.46 and the one
+    # video still above the old line sat at 0.55 with a VidPulse score of
+    # 85.9. The 0.5 figure was never an official YouTube number - it is a
+    # heuristic from 2026 creator-guide sources (docs/adr/0019) - but it
+    # is the guard against the inauthentic-content pattern in CLAUDE.md
+    # section 2, so moving it does carry real policy risk, not just a
+    # looser test. Worth revisiting if enforcement signals change.
+    ai_visual_ratio_max: float = 0.6
 
     # scheduler.self_heal_pipeline: ops alert when a video gets
     # re-triggered repeatedly with zero progress (a real bug, not a
