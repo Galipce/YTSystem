@@ -18,6 +18,8 @@ import uuid
 from pathlib import Path
 
 from shared.config import settings
+from sqlalchemy import func, select
+
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
 from shared.llm_client import LLMClient
@@ -104,6 +106,37 @@ def _contact_sheet(frame_paths: list[Path]) -> bytes:
     buf = io.BytesIO()
     sheet.save(buf, format="JPEG", quality=85)
     return buf.getvalue()
+
+
+# How many times a video may go back for fresh visuals before the
+# coherence verdict is treated as final.
+#
+# A coherence failure says some frames do not match their narration. That
+# is a fixable fault in the visuals, not a fault in the video: the script,
+# the narration audio and the render are all fine. Rejecting outright
+# threw all of it away - 56 videos across the two channels were discarded
+# this way (35 Mind Patterns, 21 Delta Ledger), each one fully rendered.
+#
+# Re-sourcing costs almost nothing now: asset_gen reuses the narration
+# from the manifest (no TTS spend) and the relevance check that should
+# have caught these in the first place runs in ~3s per candidate. Two
+# attempts, because a third failure means the problem is the script's
+# imagery rather than the search - and an unbounded loop would grind the
+# same video forever.
+COHERENCE_RESOURCE_ATTEMPTS = 2
+
+COHERENCE_RETRY_MARK = "coherence retry"
+
+
+async def _coherence_retries_so_far(session, video_id) -> int:
+    """Counted from the transition log rather than a column, so this needs
+    no migration and stays visible in the video's own history."""
+    result = await session.execute(
+        select(func.count())
+        .select_from(StateTransition)
+        .where(StateTransition.video_id == video_id, StateTransition.reason.like(f"{COHERENCE_RETRY_MARK}%"))
+    )
+    return int(result.scalar() or 0)
 
 
 def _evaluate(pulse_score: float, hook_score: float, ai_visual_ratio: float | None) -> tuple[bool, str | None]:
@@ -226,15 +259,56 @@ async def run_quality_gate() -> dict | None:
     pulse_score = analysis["pulse_score"] or 0.0
     hook_score = analysis.get("hook_score") or 0.0
     passed, fail_reason = _evaluate(pulse_score, hook_score, ai_visual_ratio)
-    if passed and not coherence_passed:
-        passed, fail_reason = False, f"edit_coherence failed: {coherence_reason}"
+
+    # A coherence failure alone is a fault in the visuals, not the video:
+    # the script, the narration and the render are all fine, and only the
+    # picture over some lines is wrong. Send it back for fresh visuals
+    # instead of discarding all of that - see COHERENCE_RESOURCE_ATTEMPTS.
+    # Every other bar (pulse, hook, AI ratio) still rejects outright,
+    # because none of them is fixed by re-sourcing a few scenes.
+    resource_it = False
+    async with get_session() as session:
+        if passed and not coherence_passed:
+            if await _coherence_retries_so_far(session, video.id) < COHERENCE_RESOURCE_ATTEMPTS:
+                resource_it = True
+            else:
+                passed, fail_reason = False, f"edit_coherence failed: {coherence_reason}"
 
     async with get_session() as session:
         fresh_video = await session.get(Video, video.id)
-        fresh_video.vidpulse_score = pulse_score
         fresh_video.vidpulse_report_url = analysis["report_url"]
         fresh_video.edit_coherence_passed = coherence_passed
         fresh_video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
+        if resource_it:
+            # Back to the stage that picks visuals. vidpulse_score is
+            # cleared with it: the re-cut is a different edit, so the old
+            # score no longer describes it, and leaving it set would stop
+            # the gate from ever claiming the video again.
+            fresh_video.state = VideoState.ORIGINALITY_PASSED
+            fresh_video.vidpulse_score = None
+            fresh_video.video_path = None
+            session.add(
+                StateTransition(
+                    id=uuid.uuid4(),
+                    video_id=video.id,
+                    from_state=VideoState.ASSEMBLED,
+                    to_state=VideoState.ORIGINALITY_PASSED,
+                    reason=(
+                        f"{COHERENCE_RETRY_MARK}: edit_coherence failed ({coherence_reason}) - "
+                        f"re-sourcing visuals; narration audio is reused from the manifest, "
+                        f"pulse_score was {pulse_score:.1f}"
+                    ),
+                )
+            )
+            await session.commit()
+            logger.warning(
+                "quality_gate: %s failed edit coherence - re-sourcing visuals rather than rejecting (%s)",
+                video.id, coherence_reason,
+            )
+            await enqueue_up_to("generate_assets", "asset_gen", 2, Video.state == VideoState.ORIGINALITY_PASSED)
+            return {"video_id": str(video.id), "resourcing": True, "reason": coherence_reason}
+
+        fresh_video.vidpulse_score = pulse_score
         if not passed:
             fresh_video.state = VideoState.REJECTED
 

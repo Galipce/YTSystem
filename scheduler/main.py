@@ -301,6 +301,70 @@ async def _retry_blocked_script(session, now: datetime) -> None:
     await enqueue("generate_script", queue_name="script_gen")
 
 
+# How many coherence-rejected videos to revive per tick.
+#
+# 56 fully-rendered videos were discarded on edit_coherence before that
+# became a re-source rather than a rejection (35 Mind Patterns, 21 Delta
+# Ledger). Their scripts, narration audio and renders are all still on
+# disk; only the visuals were wrong, and the check that should have
+# caught them was down when they were built.
+#
+# Two per tick, hourly. The stages behind this are the bottleneck -
+# assembler and quality_gate both run one job at a time - so reviving the
+# backlog all at once would only build a queue that starves whatever new
+# video the channel actually wants today. Slow is the point.
+COHERENCE_REVIVE_PER_TICK = 2
+
+
+async def revive_coherence_rejects(ctx) -> None:
+    """Feed old edit_coherence rejections back in for fresh visuals.
+
+    Only ever picks videos rejected for coherence alone - a low pulse
+    score or too much AI imagery is not fixed by re-sourcing scenes, and
+    those stay rejected. Oldest first, so the backlog drains in order
+    rather than the same few rows being retried.
+    """
+    async with get_session() as session:
+        rows = (await session.execute(
+            select(Video)
+            .join(StateTransition, StateTransition.video_id == Video.id)
+            .where(
+                Video.state == VideoState.REJECTED,
+                Video.assets_manifest.isnot(None),
+                StateTransition.to_state == VideoState.REJECTED,
+                StateTransition.reason.like("%edit_coherence failed%"),
+            )
+            .order_by(Video.updated_at.asc())
+            .limit(COHERENCE_REVIVE_PER_TICK)
+        )).scalars().unique().all()
+
+        for video in rows:
+            video.state = VideoState.ORIGINALITY_PASSED
+            video.vidpulse_score = None
+            video.edit_coherence_passed = None
+            video.video_path = None
+            video.claimed_at = None
+            session.add(
+                StateTransition(
+                    id=uuid.uuid4(),
+                    video_id=video.id,
+                    from_state=VideoState.REJECTED,
+                    to_state=VideoState.ORIGINALITY_PASSED,
+                    reason=(
+                        "coherence retry: revived from the backlog rejected before "
+                        "edit_coherence became a re-source. Visuals are re-picked with the "
+                        "relevance check working; narration audio is reused from the manifest."
+                    ),
+                )
+            )
+        await session.commit()
+
+    if rows:
+        logger.info("scheduler: revived %d coherence-rejected video(s) for re-sourcing", len(rows))
+        for _ in rows:
+            await enqueue("generate_assets", queue_name="asset_gen")
+
+
 async def self_heal_pipeline(ctx) -> None:
     """Cron scheduling here is best-effort: found in production (this VPS
     is shared with other projects) that individual arq cron ticks
@@ -467,5 +531,6 @@ class WorkerSettings:
         # Catch-up sweep for missed/crashed cron ticks - see self_heal_pipeline's
         # own docstring. Every 10 minutes, all hours.
         cron(self_heal_pipeline, minute=set(range(0, 60, 10))),
+        cron(revive_coherence_rejects, minute={5}),
     ]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
