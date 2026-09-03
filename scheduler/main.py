@@ -328,11 +328,17 @@ async def revive_coherence_rejects(ctx) -> None:
         rows = (await session.execute(
             select(Video)
             .join(StateTransition, StateTransition.video_id == Video.id)
+            .join(Channel, Channel.id == Video.channel_id)
             .where(
                 Video.state == VideoState.REJECTED,
                 Video.assets_manifest.isnot(None),
                 StateTransition.to_state == VideoState.REJECTED,
                 StateTransition.reason.like("%edit_coherence failed%"),
+                # A paused channel means "do not spend the pipeline on
+                # this" - and the stages behind here run one job at a
+                # time, so reviving its backlog would take the slot from
+                # the channel that is actually active.
+                Channel.status == "active",
             )
             .order_by(Video.updated_at.asc())
             .limit(COHERENCE_REVIVE_PER_TICK)

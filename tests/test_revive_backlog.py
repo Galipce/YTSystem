@@ -64,3 +64,12 @@ def test_the_revived_video_is_actually_queued():
     """Changing the row without enqueuing leaves it waiting for a cron
     tick that may be hours away."""
     assert 'enqueue("generate_assets", queue_name="asset_gen")' in _source()
+
+
+def test_a_paused_channel_is_left_alone():
+    """Pausing a channel means "do not spend the pipeline on this", and
+    the stages behind the revive run one job at a time - so reviving a
+    paused channel's backlog takes the slot from the active one."""
+    source = _source()
+
+    assert 'Channel.status == "active"' in source
