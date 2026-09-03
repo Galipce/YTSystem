@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 
 from shared.config import settings
-from shared.db import claim_oldest_video, get_session
+from shared.db import claim_oldest_video, get_channel, get_session
 from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
@@ -41,8 +41,26 @@ COHERENCE_SCHEMA = {
 }
 
 
-def _coherence_system_prompt() -> str:
-    return COHERENCE_PROMPT_PATH.read_text(encoding="utf-8")
+def _coherence_system_prompt(slug: str = "") -> str:
+    """Per-channel, falling back to the shared file.
+
+    The shared prompt opens by telling the model it is watching "a
+    psychology-explainer". Delta Ledger's business/tech videos were being
+    judged against that brief, and a server hall genuinely is unrelated to
+    a psychology explainer - on 2026-09-03 five consecutive Delta videos
+    were blocked with "frames are generic and unrelated" while scoring
+    85.9-89.6 on VidPulse and sitting well under the AI-visual ceiling.
+
+    Same fix already applied to asset_gen's relevance check, which had the
+    identical hardcoded brief.
+    """
+    directory = ROOT / "prompts" / "quality_gate"
+    versions = sorted(
+        directory.glob(f"{slug}_coherence_v*.md"),
+        key=lambda p: int(p.stem.rsplit("_v", 1)[1]),
+    ) if slug else []
+    path = versions[-1] if versions else COHERENCE_PROMPT_PATH
+    return path.read_text(encoding="utf-8")
 
 
 def _contact_sheet(frame_paths: list[Path]) -> bytes:
@@ -101,7 +119,7 @@ def _evaluate(pulse_score: float, hook_score: float, ai_visual_ratio: float | No
     return True, None
 
 
-async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict) -> tuple[bool, str]:
+async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict, slug: str = "") -> tuple[bool, str]:
     coherence_dir = video_dir / "coherence_frames"
     frame_paths = sorted(coherence_dir.glob("frame_*.jpg"), key=lambda p: int(p.stem.split("_")[1]))
     if not frame_paths:
@@ -151,7 +169,7 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
                 prompt="## Frames and their narration\n\n" + "\n".join(narration_lines),
                 images=images,
                 schema=COHERENCE_SCHEMA,
-                system=_coherence_system_prompt(),
+                system=_coherence_system_prompt(slug),
                 max_tokens=1024,
             )
             return result["passes"], result["reason"]
@@ -186,9 +204,13 @@ async def run_quality_gate() -> dict | None:
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         ai_visual_ratio = video.ai_visual_ratio
         assets_manifest = video.assets_manifest
+        channel = await get_channel(session, video.channel_id)
+        slug = channel.slug if channel else ""
 
     video_dir = MEDIA_ROOT / str(video.id)
-    coherence_passed, coherence_reason = await _check_edit_coherence(video.id, video_dir, assets_manifest)
+    coherence_passed, coherence_reason = await _check_edit_coherence(
+        video.id, video_dir, assets_manifest, slug
+    )
 
     client = VidPulseClient()
     try:
