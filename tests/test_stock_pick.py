@@ -23,12 +23,18 @@ class _Pixabay:
     def __init__(self, videos=None, images=None):
         self._videos = videos if videos is not None else []
         self._images = images if images is not None else []
+        self.pages: list[int] = []
 
-    async def search_videos(self, query, per_page=3):
-        return self._videos
+    def __init_subclass__(cls, **kw):
+        return super().__init_subclass__(**kw)
 
-    async def search_images(self, query, per_page=3):
-        return self._images
+    async def search_videos(self, query, per_page=3, page=1):
+        self.pages.append(page)
+        return self._videos if page == 1 else []
+
+    async def search_images(self, query, per_page=3, page=1):
+        self.pages.append(page)
+        return self._images if page == 1 else []
 
 
 VIDEO_HIT = {
@@ -168,3 +174,26 @@ async def test_the_check_runs_again_once_the_lever_is_off(downloads, accepts_eve
     )
 
     assert accepts_everything == ["mind_patterns"]
+
+
+@pytest.mark.asyncio
+async def test_the_default_page_is_the_first(downloads, accepts_everything):
+    """A first run must not skip past the best-matching results."""
+    pixabay = _Pixabay(videos=[VIDEO_HIT])
+
+    await generator._pick_stock_asset(pixabay, llm=None, query="q", narration="n", slug="x")
+
+    assert pixabay.pages == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_later_page_is_searched_when_asked(downloads, accepts_everything):
+    """What makes a re-source look at footage it has not already
+    rejected."""
+    pixabay = _Pixabay(videos=[VIDEO_HIT], images=[IMAGE_HIT])
+
+    await generator._pick_stock_asset(
+        pixabay, llm=None, query="q", narration="n", slug="x", page=2
+    )
+
+    assert pixabay.pages and set(pixabay.pages) == {2}
