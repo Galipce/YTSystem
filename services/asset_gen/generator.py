@@ -705,7 +705,38 @@ async def run_asset_gen() -> str | None:
                     require_relevance=False
                 )
                 if last_resort is None:
-                    raise
+                    # Neither a generated image nor any stock at all. This
+                    # is reachable for real: the prompts say abstract
+                    # slices are expected to find no stock and fall back
+                    # to generation, so an exhausted image provider makes
+                    # both paths fail at once - and raising here discards
+                    # every scene already built, which is how a drained
+                    # Kie.ai balance cost whole jobs on 2026-09-04.
+                    #
+                    # Reuse a still already sourced for an earlier scene.
+                    # A repeated picture is a real cost - it is what the
+                    # coherence check calls templated - but that check now
+                    # sends the video back for fresh visuals rather than
+                    # binning it, so a repeat is recoverable and a dead
+                    # job is not.
+                    borrowed = _borrowable_still(scene_manifest, video_dir, i)
+                    if borrowed is None:
+                        raise
+                    logger.warning(
+                        "asset_gen: scene %d has neither generated nor stock visual (%s) - "
+                        "reusing %s", i, exc, borrowed.name,
+                    )
+                    scene_manifest.append({
+                        "narration": scene["narration"],
+                        "visual": borrowed.name,
+                        "audio": f"scene_{i}.{audio_ext}",
+                        "source": "reused_still",
+                        "relevance_verified": False,
+                    })
+                    await _synthesize_cached(
+                        tts, scene["narration"], voice_id, video_dir / f"scene_{i}.{audio_ext}"
+                    )
+                    continue
                 source, visual_bytes, hit = last_resort
                 visual_name = f"scene_{i}.mp4" if source == "pixabay_video" else f"scene_{i}.jpg"
                 (video_dir / visual_name).write_bytes(visual_bytes)

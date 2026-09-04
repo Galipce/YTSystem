@@ -68,3 +68,39 @@ def test_the_long_form_video_survives_a_shorts_failure():
     assert "_borrowable_still(" in source
     assert "shipping the long-form video without a Shorts cut" in source
     assert "shorts_scene_manifest = []" in source, "an empty Shorts list, not a raised error"
+
+
+def test_a_scene_with_no_visual_at_all_reuses_rather_than_dying():
+    """Both paths fail together when the image provider is drained: the
+    prompts say abstract slices are expected to find no stock and fall
+    back to generation, so a dead generator makes stock-then-generate a
+    dead end. Raising there discards every scene already built - which is
+    how a drained Kie.ai balance cost whole jobs on 2026-09-04.
+
+    A repeated picture is a real cost; it is what the coherence check
+    calls templated. But that check now sends a video back for fresh
+    visuals instead of binning it, so a repeat is recoverable and a dead
+    job is not.
+    """
+    source = inspect.getsource(run_asset_gen)
+
+    assert 'source": "reused_still"' in source
+    assert "has neither generated nor stock visual" in source
+
+
+def test_a_reused_still_is_marked_unverified():
+    """It never passed a relevance check against its own narration, and
+    downstream has to be able to tell."""
+    source = inspect.getsource(run_asset_gen)
+
+    reuse_block = source[source.index('"reused_still"'):]
+    assert '"relevance_verified": False' in reuse_block[:400]
+
+
+def test_the_scene_still_gets_its_narration():
+    """Borrowing a picture must not cost the scene its audio - the
+    assembler pairs them by manifest entry."""
+    source = inspect.getsource(run_asset_gen)
+
+    reuse_block = source[source.index('"reused_still"'):]
+    assert "_synthesize_cached(" in reuse_block[:600]
