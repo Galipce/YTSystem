@@ -524,6 +524,25 @@ async def _synthesize_cached(tts, text: str, voice_id: str, path: Path) -> bytes
     return audio
 
 
+def _borrowable_still(scene_manifest: list[dict], video_dir: Path, index: int) -> Path | None:
+    """A long-form still the Shorts cut can reuse when none can be made.
+
+    Only stills: a stock .mp4 is a 16:9 clip whose own duration has
+    nothing to do with the Shorts line it would sit under. Picks by
+    position so consecutive Shorts scenes do not all land on the same
+    picture.
+    """
+    stills = [
+        video_dir / scene["visual"]
+        for scene in scene_manifest
+        if scene.get("visual", "").endswith((".png", ".jpg"))
+        and (video_dir / scene["visual"]).exists()
+    ]
+    if not stills:
+        return None
+    return stills[index % len(stills)]
+
+
 async def _pick_stock_asset(
     pixabay: PixabayClient, llm: LLMClient, query: str, narration: str, slug: str,
     require_relevance: bool = True,
@@ -734,12 +753,35 @@ async def run_asset_gen() -> str | None:
     # worth the extra relevance-check round trips for a handful of assets.
     shorts_scene_manifest = []
     for i, shorts_scene in enumerate(breakdown["shorts_scenes"]):
-        shorts_image_urls = await kie.generate_image(
-            _image_prompt(shorts_scene["image_prompt"]), aspect_ratio="9:16", resolution="1K"
-        )
-        shorts_image_bytes = await _download(shorts_image_urls[0])
+        # The Shorts image had no fallback, so one failure here threw away
+        # the whole long-form video built above it. Found live 2026-09-04:
+        # Kie.ai ran out of credits ("Credits insufficient") and killed
+        # jobs after ~8 minutes of completed scene work each.
+        #
+        # The long-form video is the deliverable; the Shorts cut is a
+        # companion. When no image can be generated, borrow a visual
+        # already sourced for a long-form scene rather than losing both.
         shorts_image_name = f"shorts_{i}.png"
-        (video_dir / shorts_image_name).write_bytes(shorts_image_bytes)
+        try:
+            shorts_image_urls = await kie.generate_image(
+                _image_prompt(shorts_scene["image_prompt"]), aspect_ratio="9:16", resolution="1K"
+            )
+            shorts_image_bytes = await _download(shorts_image_urls[0])
+            (video_dir / shorts_image_name).write_bytes(shorts_image_bytes)
+        except Exception as exc:
+            borrowed = _borrowable_still(scene_manifest, video_dir, i)
+            if borrowed is None:
+                logger.warning(
+                    "asset_gen: no Shorts image for scene %d and nothing to borrow (%s) - "
+                    "shipping the long-form video without a Shorts cut", i, exc,
+                )
+                shorts_scene_manifest = []
+                break
+            logger.warning(
+                "asset_gen: Shorts image generation failed for scene %d (%s) - "
+                "reusing %s from the long-form cut", i, exc, borrowed.name,
+            )
+            shorts_image_name = borrowed.name
 
         shorts_audio_name = f"shorts_{i}.{audio_ext}"
         await _synthesize_cached(tts, shorts_scene["narration"], voice_id, video_dir / shorts_audio_name)
