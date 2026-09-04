@@ -65,3 +65,42 @@ async def test_a_real_result_still_comes_back(monkeypatch):
     client = _client(monkeypatch, '{"resultUrls": ["https://cdn/img.png"]}')
 
     assert await client.wait_for_result("task-1") == ["https://cdn/img.png"]
+
+
+@pytest.mark.asyncio
+async def test_a_null_data_body_on_task_creation_is_named(monkeypatch):
+    """Seen live 2026-09-04: a 200 with "data": null from the create call.
+    Indexing it straight away raised "'NoneType' object is not
+    subscriptable" - naming neither Kie.ai nor the empty body - and killed
+    the whole job, discarding every scene already built."""
+    client = KieClient.__new__(KieClient)
+    client._api_key = "k"
+
+    class _R:
+        text = '{"data": null}'
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"data": None}
+
+    class _HTTP:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            return _R()
+
+    monkeypatch.setattr("shared.kie_client.httpx.AsyncClient", lambda **kw: _HTTP())
+
+    async def headers(self):
+        return {}
+
+    monkeypatch.setattr(KieClient, "_headers", headers)
+
+    with pytest.raises(KieTaskFailed, match="no task id"):
+        await client.create_image_task("a prompt")

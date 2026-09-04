@@ -22,6 +22,7 @@ in the asset_gen image to transcode with, and callers name the file from
 import asyncio
 import io
 import logging
+import re
 import wave
 
 from shared.config import settings
@@ -45,6 +46,54 @@ GRPC_URI = "grpc.nvcf.nvidia.com:443"
 
 def configured() -> bool:
     return bool(settings.nvidia_api_key)
+
+
+# Magpie rejects anything longer outright: "Input sentence is longer than
+# maximum sequence length: 406 > 400". One 406-character narration line
+# killed a whole asset_gen job on 2026-09-04, taking every scene already
+# built with it, because the gRPC error propagated straight out.
+MAX_CHARS = 400
+
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def _chunks(text: str, limit: int = MAX_CHARS) -> list[str]:
+    """Split narration into pieces the model will accept.
+
+    Sentence boundaries first, so the seam between two synthesised pieces
+    falls where a reader would pause anyway. A single sentence over the
+    limit is split on whitespace instead - awkward, but audible speech
+    beats a failed scene.
+    """
+    text = text.strip()
+    if len(text) <= limit:
+        return [text] if text else []
+
+    out: list[str] = []
+    current = ""
+    for part in _SENTENCE_END.split(text):
+        if len(part) > limit:
+            if current:
+                out.append(current)
+                current = ""
+            words, line = part.split(), ""
+            for word in words:
+                if len(line) + len(word) + 1 > limit:
+                    out.append(line)
+                    line = word
+                else:
+                    line = f"{line} {word}".strip()
+            if line:
+                current = line
+            continue
+        if len(current) + len(part) + 1 > limit:
+            out.append(current)
+            current = part
+        else:
+            current = f"{current} {part}".strip()
+    if current:
+        out.append(current)
+    return out
 
 
 def _to_wav(pcm: bytes) -> bytes:
@@ -83,16 +132,27 @@ class NvidiaTTS:
 
         if self._service is None:
             self._service = self._connect()
-        response = self._service.synthesize(
-            text=text,
-            voice_name=voice or None,
-            language_code="en-US",
-            sample_rate_hz=SAMPLE_RATE_HZ,
-            encoding=riva.client.AudioEncoding.LINEAR_PCM,
-        )
-        if not response.audio:
-            raise RuntimeError("NVIDIA TTS returned no audio")
-        return _to_wav(response.audio)
+
+        pieces = _chunks(text)
+        if not pieces:
+            raise RuntimeError("nothing to synthesize")
+
+        pcm = b""
+        for piece in pieces:
+            response = self._service.synthesize(
+                text=piece,
+                voice_name=voice or None,
+                language_code="en-US",
+                sample_rate_hz=SAMPLE_RATE_HZ,
+                encoding=riva.client.AudioEncoding.LINEAR_PCM,
+            )
+            if not response.audio:
+                raise RuntimeError("NVIDIA TTS returned no audio")
+            pcm += response.audio
+        # One WAV header over the joined PCM - concatenating whole WAV
+        # files instead would leave a header mid-stream that decoders read
+        # as garbage.
+        return _to_wav(pcm)
 
     async def synthesize(self, text: str, voice_id: str = "") -> bytes:
         """The riva client is synchronous gRPC.

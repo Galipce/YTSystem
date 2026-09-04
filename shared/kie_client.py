@@ -58,7 +58,15 @@ class KieClient:
                 },
             )
         resp.raise_for_status()
-        return resp.json()["data"]["taskId"]
+        data = resp.json().get("data")
+        if not data or not data.get("taskId"):
+            # Seen live 2026-09-04: a 200 with "data": null. Indexing it
+            # straight away raised "'NoneType' object is not subscriptable"
+            # from asset_gen - a message naming neither Kie.ai nor the
+            # empty body - and killed the whole job, discarding every
+            # scene already built.
+            raise KieTaskFailed(f"Kie.ai returned no task id: {resp.text[:200]}")
+        return data["taskId"]
 
     async def wait_for_result(self, task_id: str) -> list[str]:
         """Polls until the task succeeds; returns the result URLs."""
