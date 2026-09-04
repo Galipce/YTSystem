@@ -525,12 +525,12 @@ async def _synthesize_cached(tts, text: str, voice_id: str, path: Path) -> bytes
 
 
 def _borrowable_still(scene_manifest: list[dict], video_dir: Path, index: int) -> Path | None:
-    """A long-form still the Shorts cut can reuse when none can be made.
+    """A long-form visual to reuse when none can be generated.
 
-    Only stills: a stock .mp4 is a 16:9 clip whose own duration has
-    nothing to do with the Shorts line it would sit under. Picks by
-    position so consecutive Shorts scenes do not all land on the same
-    picture.
+    Stills first - a clip's own pacing has nothing to do with the line it
+    would now sit under - but a clip beats failing, and a whole video can
+    be sourced without a single still. Picks by position so consecutive
+    scenes do not all land on the same picture.
     """
     stills = [
         video_dir / scene["visual"]
@@ -538,9 +538,25 @@ def _borrowable_still(scene_manifest: list[dict], video_dir: Path, index: int) -
         if scene.get("visual", "").endswith((".png", ".jpg"))
         and (video_dir / scene["visual"]).exists()
     ]
-    if not stills:
+    if stills:
+        return stills[index % len(stills)]
+
+    # No still anywhere: Delta's searches return mostly footage, so a
+    # whole video can be sourced without one. Borrow a clip instead -
+    # stock .mp4s are already used as scene visuals throughout, and the
+    # assembler fits any of them to the scene's own narration length.
+    # Returning None here instead meant raising, which discarded the
+    # entire job; that is how a drained Kie.ai balance was still killing
+    # jobs after the still-borrowing fallback went in.
+    clips = [
+        video_dir / scene["visual"]
+        for scene in scene_manifest
+        if scene.get("visual", "").endswith(".mp4")
+        and (video_dir / scene["visual"]).exists()
+    ]
+    if not clips:
         return None
-    return stills[index % len(stills)]
+    return clips[index % len(clips)]
 
 
 async def _pick_stock_asset(

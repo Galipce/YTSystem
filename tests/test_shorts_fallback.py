@@ -35,11 +35,23 @@ def test_a_still_is_borrowed_from_the_long_form_cut(tmp_path):
     assert picked.name in {"scene_1.png", "scene_2.jpg"}
 
 
-def test_video_clips_are_never_borrowed(tmp_path):
-    """A stock .mp4 is a 16:9 clip whose duration has nothing to do with
-    the Shorts line it would sit under."""
+def test_stills_are_preferred_over_clips(tmp_path):
+    """A clip's own pacing has nothing to do with the line it would now
+    sit under, so a still is the better borrow when one exists."""
     for i in range(6):
         assert _borrowable_still(MANIFEST, _dir(tmp_path), i).suffix in {".png", ".jpg"}
+
+
+def test_a_clip_is_borrowed_when_there_is_no_still(tmp_path):
+    """Delta's searches return mostly footage, so a whole video can be
+    sourced without a single still. Returning None there meant raising,
+    which discarded the entire job - how a drained Kie.ai balance kept
+    killing jobs after the still-borrowing fallback went in."""
+    (tmp_path / "scene_0.mp4").write_bytes(b"x")
+
+    picked = _borrowable_still([{"visual": "scene_0.mp4"}], tmp_path, 0)
+
+    assert picked is not None and picked.suffix == ".mp4"
 
 
 def test_consecutive_scenes_do_not_all_get_the_same_picture(tmp_path):
@@ -58,8 +70,8 @@ def test_a_missing_file_is_not_offered(tmp_path):
 
 
 def test_nothing_to_borrow_returns_none(tmp_path):
-    assert _borrowable_still([{"visual": "scene_0.mp4"}], tmp_path, 0) is None
     assert _borrowable_still([], tmp_path, 0) is None
+    assert _borrowable_still([{"visual": "missing.mp4"}], tmp_path, 0) is None
 
 
 def test_the_long_form_video_survives_a_shorts_failure():
