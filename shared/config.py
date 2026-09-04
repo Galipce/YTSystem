@@ -192,6 +192,17 @@ class Settings(BaseSettings):
     # is the guard against the inauthentic-content pattern in CLAUDE.md
     # section 2, so moving it does carry real policy risk, not just a
     # looser test. Worth revisiting if enforcement signals change.
+    # Coherence-rejected videos older than this are left alone by the
+    # scheduler's revival. Set to 2026-08-22 by explicit direction.
+    #
+    # It matters most for Delta Ledger, whose videos argue about dated
+    # claims ("AMD said Zen 4 would arrive in Q1 2026") - re-cutting a
+    # five-week-old one spends the same render and VidPulse slot as a
+    # current story, on a story nobody is searching for any more. The
+    # first revival pass, before this existed, pulled back videos from
+    # 5 and 8 August.
+    coherence_revive_created_after: str = "2026-08-22"
+
     ai_visual_ratio_max: float = 0.6
 
     # scheduler.self_heal_pipeline: ops alert when a video gets

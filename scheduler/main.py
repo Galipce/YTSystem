@@ -339,6 +339,7 @@ async def revive_coherence_rejects(ctx) -> None:
                 # time, so reviving its backlog would take the slot from
                 # the channel that is actually active.
                 Channel.status == "active",
+                Video.created_at >= datetime.fromisoformat(settings.coherence_revive_created_after),
             )
             .order_by(Video.updated_at.asc())
             .limit(COHERENCE_REVIVE_PER_TICK)

@@ -73,3 +73,21 @@ def test_a_paused_channel_is_left_alone():
     source = _source()
 
     assert 'Channel.status == "active"' in source
+
+
+def test_stale_videos_are_left_behind():
+    """Delta Ledger argues about dated claims ("AMD said Zen 4 would
+    arrive in Q1 2026"), so re-cutting a five-week-old one spends the
+    same render and VidPulse slot as a current story, on a story nobody
+    is searching for any more. The first pass, before this cutoff
+    existed, pulled back videos created on 5 and 8 August."""
+    from shared.config import settings
+
+    assert "Video.created_at >=" in _source()
+    assert settings.coherence_revive_created_after == "2026-08-22"
+
+
+def test_the_cutoff_is_a_setting_not_a_literal():
+    """It is a judgement call about content freshness, not a constant -
+    it should move without a code change."""
+    assert "settings.coherence_revive_created_after" in _source()
