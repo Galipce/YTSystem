@@ -22,7 +22,7 @@ class PixabayClient:
     def __init__(self, api_key: str | None = None):
         self._api_key = api_key or settings.pixabay_api_key
 
-    async def search_images(self, query: str, per_page: int = 3) -> list[dict]:
+    async def search_images(self, query: str, per_page: int = 3, page: int = 1) -> list[dict]:
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.get(
                 f"{API_BASE}/",
@@ -32,12 +32,13 @@ class PixabayClient:
                     "image_type": "photo",
                     "safesearch": "true",
                     "per_page": per_page,
+                    "page": page,
                 },
             )
         resp.raise_for_status()
         return resp.json().get("hits", [])
 
-    async def search_videos(self, query: str, per_page: int = 3) -> list[dict]:
+    async def search_videos(self, query: str, per_page: int = 3, page: int = 1) -> list[dict]:
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.get(
                 f"{API_BASE}/videos/",
@@ -46,6 +47,7 @@ class PixabayClient:
                     "q": query,
                     "safesearch": "true",
                     "per_page": per_page,
+                    "page": page,
                 },
             )
         resp.raise_for_status()

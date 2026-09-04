@@ -23,6 +23,8 @@ from pathlib import Path
 
 import httpx
 
+from sqlalchemy import func, select
+
 from shared import nvidia_tts
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
@@ -561,7 +563,7 @@ def _borrowable_still(scene_manifest: list[dict], video_dir: Path, index: int) -
 
 async def _pick_stock_asset(
     pixabay: PixabayClient, llm: LLMClient, query: str, narration: str, slug: str,
-    require_relevance: bool = True,
+    require_relevance: bool = True, page: int = 1,
 ) -> tuple[str, bytes, dict] | None:
     """Tries Pixabay video candidates, then image candidates, running the
     relevance check on each; returns (source, asset_bytes, hit) for the
@@ -576,7 +578,7 @@ async def _pick_stock_asset(
         return None
 
     try:
-        video_hits = await pixabay.search_videos(query, per_page=STOCK_CANDIDATES_PER_QUERY)
+        video_hits = await pixabay.search_videos(query, per_page=STOCK_CANDIDATES_PER_QUERY, page=page)
     except Exception as exc:
         logger.warning("asset_gen: pixabay video search failed for %r: %s", query, exc)
         video_hits = []
@@ -602,7 +604,7 @@ async def _pick_stock_asset(
             return "pixabay_video", video_bytes, hit
 
     try:
-        image_hits = await pixabay.search_images(query, per_page=STOCK_CANDIDATES_PER_QUERY)
+        image_hits = await pixabay.search_images(query, per_page=STOCK_CANDIDATES_PER_QUERY, page=page)
     except Exception as exc:
         logger.warning("asset_gen: pixabay image search failed for %r: %s", query, exc)
         image_hits = []
@@ -641,6 +643,14 @@ async def run_asset_gen() -> str | None:
         cta_line = video.cta_line
         voice_id = channel.tts_voice_id
         prior_manifest = video.assets_manifest or {}
+        # Which attempt this is, so the stock search can move off the page
+        # it already picked from - see stock_page below.
+        attempt = int((await session.execute(
+            select(func.count()).select_from(StateTransition).where(
+                StateTransition.video_id == video.id,
+                StateTransition.reason.like("coherence retry%"),
+            )
+        )).scalar() or 0)
 
     # Everything below runs with no DB session/transaction open. A prior
     # version held one open for this entire function - across the LLM
@@ -654,6 +664,12 @@ async def run_asset_gen() -> str | None:
     # uses for its own long-running external call.
     llm = LLMClient()
     prior_slices = _prior_narration(prior_manifest)
+    # Pixabay returns the same top results for the same query every time,
+    # and a re-source asks the model for fresh queries over the *same*
+    # narration - so the wording barely moves and the search hands back
+    # the footage the coherence check just rejected. A retry that re-picks
+    # what it is retrying is theatre. Each attempt reads a page further in.
+    stock_page = attempt + 1
     if prior_slices:
         breakdown = await _revisual_breakdown(llm, channel.slug, prior_slices, prior_manifest)
     else:
@@ -686,7 +702,8 @@ async def run_asset_gen() -> str | None:
     scene_manifest = []
     for i, scene in enumerate(breakdown["scenes"]):
         stock_pick = await _pick_stock_asset(
-            pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug
+            pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug,
+            page=stock_page,
         )
         if stock_pick is not None:
             source, visual_bytes, hit = stock_pick
@@ -718,7 +735,7 @@ async def run_asset_gen() -> str | None:
                 )
                 last_resort = await _pick_stock_asset(
                     pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug,
-                    require_relevance=False
+                    require_relevance=False, page=stock_page,
                 )
                 if last_resort is None:
                     # Neither a generated image nor any stock at all. This
