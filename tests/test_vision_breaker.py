@@ -14,6 +14,8 @@ because rejecting it all pushes ai_visual_ratio to ~1.0 and fails
 quality_gate - "fail closed" ships nothing.
 """
 
+import asyncio
+
 import pytest
 
 from services.asset_gen import generator
@@ -131,3 +133,48 @@ async def test_an_open_breaker_stops_calling_vision_at_all(monkeypatch):
 
 async def _noop(_seconds):
     return None
+
+
+@pytest.mark.asyncio
+async def test_one_check_cannot_run_away_with_the_job(monkeypatch):
+    """VISION_SLOW_SECONDS only counts a slow check; it does not stop one.
+
+    When the vision endpoint degrades - intermittently, which is how it
+    behaves - a single check walks the whole chain through models that
+    are timing out. Checks of 533s and 1171s were recorded on 2026-09-04.
+    Four of those before the breaker opens is over an hour, on a job with
+    a 3h timeout and 30+ scenes to get through, so the job dies without
+    finishing and the video never moves.
+    """
+    from services.asset_gen.generator import VISION_CHECK_TIMEOUT_SECONDS
+
+    async def never_returns(llm, frame_bytes, narration, slug):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(generator, "_check_relevance", never_returns)
+    monkeypatch.setattr(generator, "VISION_CHECK_TIMEOUT_SECONDS", 0.05)
+
+    passes, reason = await asyncio.wait_for(
+        _safe_check_relevance(None, b"x", "n", "delta_ledger"), timeout=5
+    )
+
+    assert passes is False
+    assert "exceeded" in reason
+    assert VISION_CHECK_TIMEOUT_SECONDS <= 60, "the cap has to be short enough to matter"
+
+
+@pytest.mark.asyncio
+async def test_a_timed_out_check_counts_toward_the_breaker(monkeypatch):
+    """Otherwise a degraded provider is retried forever at full cost."""
+    from services.asset_gen.generator import VISION_BREAKER_THRESHOLD
+
+    async def never_returns(llm, frame_bytes, narration, slug):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(generator, "_check_relevance", never_returns)
+    monkeypatch.setattr(generator, "VISION_CHECK_TIMEOUT_SECONDS", 0.05)
+
+    for _ in range(VISION_BREAKER_THRESHOLD):
+        await asyncio.wait_for(_safe_check_relevance(None, b"x", "n", "delta_ledger"), timeout=5)
+
+    assert _vision_breaker_open() is True

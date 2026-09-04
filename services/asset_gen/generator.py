@@ -208,6 +208,21 @@ VISION_BREAKER_THRESHOLD = 4
 # streak, so a provider that recovers is picked straight back up.
 VISION_SLOW_SECONDS = 20.0
 
+# Hard wall-clock cap on one relevance check, including every model the
+# chain walks behind it.
+#
+# VISION_SLOW_SECONDS only *counts* a slow check toward the breaker; it
+# does not stop one. When the vision endpoint degrades - intermittently,
+# which is how it actually behaves - a single check walks the whole chain
+# through models that are timing out, and checks of 533s and 1171s were
+# recorded on 2026-09-04. Four of those before the breaker opens is over
+# an hour, on a job with a 3h timeout and 30+ scenes to get through, so
+# the job dies without finishing and the video never moves.
+#
+# 45s is generous against a healthy check (measured 1.8-6.6s) and bounds
+# the worst case to ~3 minutes before the breaker opens instead of ~70.
+VISION_CHECK_TIMEOUT_SECONDS = 45.0
+
 # Per-job, not module-global: arq runs several asset_gen jobs
 # concurrently in one container (max_jobs=10), and one video's provider
 # trouble shouldn't trip the breaker for another's.
@@ -396,7 +411,10 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
     for attempt in range(3):
         started = time.monotonic()
         try:
-            result = await _check_relevance(llm, frame_bytes, narration, slug)
+            result = await asyncio.wait_for(
+                _check_relevance(llm, frame_bytes, narration, slug),
+                timeout=VISION_CHECK_TIMEOUT_SECONDS,
+            )
             elapsed = time.monotonic() - started
             if elapsed <= VISION_SLOW_SECONDS:
                 _vision_failures.set(0)  # a fast success clears the streak
@@ -410,6 +428,14 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
             )
             await _bump_vision_failures(f"slow provider ({elapsed:.0f}s)")
             return result
+        except asyncio.TimeoutError:
+            last_exc = TimeoutError(f"relevance check exceeded {VISION_CHECK_TIMEOUT_SECONDS:.0f}s")
+            logger.warning(
+                "asset_gen: relevance check hit the %.0fs cap (attempt %d/3) - abandoning it",
+                VISION_CHECK_TIMEOUT_SECONDS, attempt + 1,
+            )
+            await _bump_vision_failures(str(last_exc))
+            return False, str(last_exc)
         except Exception as exc:
             last_exc = exc
             logger.warning(

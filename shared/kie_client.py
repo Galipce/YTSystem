@@ -76,7 +76,19 @@ class KieClient:
                 if state == "success":
                     import json
 
-                    return json.loads(data["resultJson"])["resultUrls"]
+                    urls = (json.loads(data["resultJson"]) or {}).get("resultUrls")
+                    if not urls:
+                        # Seen live 2026-09-04: state "success" with a null
+                        # resultUrls. The caller indexes [0] straight away,
+                        # so this surfaced as "'NoneType' object is not
+                        # subscriptable" from asset_gen - a message that
+                        # names neither Kie.ai nor the empty result, and
+                        # sent the scene to unverified stock without
+                        # anyone knowing why.
+                        raise KieTaskFailed(
+                            f"task {task_id} reported success with no result URLs"
+                        )
+                    return urls
                 if state.startswith("fail"):
                     raise KieTaskFailed(data.get("failMsg") or f"task {task_id} failed")
                 await asyncio.sleep(POLL_INTERVAL_SECONDS)
