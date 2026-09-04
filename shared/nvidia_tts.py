@@ -61,38 +61,55 @@ def _chunks(text: str, limit: int = MAX_CHARS) -> list[str]:
     """Split narration into pieces the model will accept.
 
     Sentence boundaries first, so the seam between two synthesised pieces
-    falls where a reader would pause anyway. A single sentence over the
-    limit is split on whitespace instead - awkward, but audible speech
-    beats a failed scene.
-    """
-    text = text.strip()
-    if len(text) <= limit:
-        return [text] if text else []
+    falls where a reader would pause anyway; then whitespace; then a hard
+    cut, for the pathological case of a single token over the limit.
 
-    out: list[str] = []
-    current = ""
-    for part in _SENTENCE_END.split(text):
-        if len(part) > limit:
-            if current:
-                out.append(current)
-                current = ""
-            words, line = part.split(), ""
-            for word in words:
-                if len(line) + len(word) + 1 > limit:
-                    out.append(line)
-                    line = word
-                else:
-                    line = f"{line} {word}".strip()
-            if line:
-                current = line
+    The post-condition is checked rather than assumed: the first version
+    of this returned an empty chunk and an unsplit 450-character one, and
+    the empty went to the model as a request. Every returned piece is
+    non-empty and within the limit, and the words are exactly the input's.
+    """
+    text = " ".join(text.split())
+    if not text:
+        return []
+    if len(text) <= limit:
+        return [text]
+
+    def hard(piece: str) -> list[str]:
+        return [piece[i:i + limit] for i in range(0, len(piece), limit)]
+
+    # sentence -> word -> hard, each level only for what is still too long
+    pieces: list[str] = []
+    for sentence in _SENTENCE_END.split(text):
+        if not sentence:
             continue
-        if len(current) + len(part) + 1 > limit:
-            out.append(current)
-            current = part
+        if len(sentence) <= limit:
+            pieces.append(sentence)
+            continue
+        line = ""
+        for word in sentence.split():
+            candidate = f"{line} {word}".strip()
+            if len(candidate) <= limit:
+                line = candidate
+                continue
+            if line:
+                pieces.append(line)
+            line = word if len(word) <= limit else ""
+            if len(word) > limit:
+                pieces.extend(hard(word))
+        if line:
+            pieces.append(line)
+
+    # pack neighbours back together where they fit, so a run of short
+    # sentences is not one request each
+    out: list[str] = []
+    for piece in pieces:
+        if out and len(out[-1]) + len(piece) + 1 <= limit:
+            out[-1] = f"{out[-1]} {piece}"
         else:
-            current = f"{current} {part}".strip()
-    if current:
-        out.append(current)
+            out.append(piece)
+
+    assert all(0 < len(c) <= limit for c in out), [len(c) for c in out]
     return out
 
 

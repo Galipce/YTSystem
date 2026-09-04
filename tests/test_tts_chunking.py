@@ -58,6 +58,31 @@ def test_a_single_overlong_sentence_is_still_split():
     assert " ".join(chunks).split() == text.split()
 
 
+def test_no_chunk_is_ever_empty():
+    """The first version emitted an empty chunk alongside an unsplit
+    450-character one, and the empty went to the model as a request."""
+    for text in ("y" * 450, "", "   ", "word " * 200, "A. B. C."):
+        assert all(chunk.strip() for chunk in _chunks(text))
+
+
+def test_a_single_token_over_the_limit_is_cut(monkeypatch):
+    """Pathological - real narration has spaces - but it must not come
+    back over the limit, which is what the model rejects."""
+    chunks = _chunks("y" * 450)
+
+    assert len(chunks) == 2
+    assert all(len(c) <= MAX_CHARS for c in chunks)
+    assert "".join(c.replace(" ", "") for c in chunks) == "y" * 450
+
+
+def test_short_sentences_are_packed_not_sent_one_by_one():
+    """A run of short sentences as one request each would be dozens of
+    round trips for a single scene."""
+    text = "One. Two. Three. Four. Five."
+
+    assert _chunks(text) == [text]
+
+
 def test_the_real_failing_length_now_splits():
     """406 characters was the exact line that killed the job."""
     text = "x" * 60 + ". " + "y" * 344
