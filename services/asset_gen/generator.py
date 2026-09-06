@@ -763,7 +763,7 @@ async def run_asset_gen() -> str | None:
                         "narration": scene["narration"],
                         "visual": borrowed.name,
                         "audio": f"scene_{i}.{audio_ext}",
-                        "source": "reused_still",
+                        "source": "reused_clip" if borrowed.suffix == ".mp4" else "reused_still",
                         "relevance_verified": False,
                     })
                     await _synthesize_cached(

@@ -429,7 +429,15 @@ async def run_assembler() -> str | None:
         if await _clip_is_reusable(clip_path, scene, video_dir):
             reused += 1
         else:
-            if scene["source"] == "pixabay_video":
+            # Branch on the file, not on the manifest's source label.
+            # The label is metadata and gains new values over time; the
+            # extension is what ffmpeg actually cares about. When
+            # "reused_still" was added for borrowed visuals it landed in
+            # this else-branch even when the borrowed file was a clip, so
+            # a video was rendered with `-loop 1` and every job died on
+            # "Option loop not found" - 257 failed assemblies over two
+            # days, with 11 videos stuck waiting behind them.
+            if visual_path.suffix.lower() == ".mp4":
                 await _render_video_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)
             else:
                 await _render_clip(visual_path, audio_path, clip_path, LONG_WIDTH, LONG_HEIGHT, hook_text)

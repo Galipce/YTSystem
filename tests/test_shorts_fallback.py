@@ -96,7 +96,8 @@ def test_a_scene_with_no_visual_at_all_reuses_rather_than_dying():
     """
     source = inspect.getsource(run_asset_gen)
 
-    assert 'source": "reused_still"' in source
+    assert '"reused_clip" if borrowed.suffix' in source, 'the borrowed visual is labelled by what it is'
+    assert 'reused_still' in source
     assert "has neither generated nor stock visual" in source
 
 
@@ -105,7 +106,7 @@ def test_a_reused_still_is_marked_unverified():
     downstream has to be able to tell."""
     source = inspect.getsource(run_asset_gen)
 
-    reuse_block = source[source.index('"reused_still"'):]
+    reuse_block = source[source.index('reused_clip'):]
     assert '"relevance_verified": False' in reuse_block[:400]
 
 
@@ -114,5 +115,5 @@ def test_the_scene_still_gets_its_narration():
     assembler pairs them by manifest entry."""
     source = inspect.getsource(run_asset_gen)
 
-    reuse_block = source[source.index('"reused_still"'):]
+    reuse_block = source[source.index('reused_clip'):]
     assert "_synthesize_cached(" in reuse_block[:600]
