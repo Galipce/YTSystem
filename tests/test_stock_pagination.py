@@ -30,9 +30,13 @@ def test_the_page_reaches_the_request():
 
 
 def test_the_picker_passes_the_page_through():
+    """Both media types are searched from the same starting page, and the
+    helper walks forward from it."""
     source = inspect.getsource(generator._pick_stock_asset)
 
-    assert source.count("page=page") == 2, "both the video and image search"
+    assert "page=first_page + offset" in source
+    assert source.count("_hits(pixabay.search_videos, page)") == 1
+    assert source.count("_hits(pixabay.search_images, page)") == 1
 
 
 def test_a_first_run_reads_the_first_page():

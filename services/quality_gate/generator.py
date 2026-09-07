@@ -272,7 +272,29 @@ async def run_quality_gate() -> dict | None:
             if await _coherence_retries_so_far(session, video.id) < COHERENCE_RESOURCE_ATTEMPTS:
                 resource_it = True
             else:
-                passed, fail_reason = False, f"edit_coherence failed: {coherence_reason}"
+                # Out of re-source attempts, but coherence does not reject.
+                #
+                # It is a judgement about pictures, and the video behind it
+                # is complete: script, narration, render, metadata. Every
+                # video already passes a human review gate before upload
+                # (CLAUDE.md section 6), so the useful thing to do with a
+                # visual doubt is show it to that human, not bin a finished
+                # video on it. Doing the opposite cost 56 videos before this
+                # was a re-source at all, and then looped the survivors.
+                #
+                # The verdict is kept on the transition and in
+                # edit_coherence_passed, so /review can surface it.
+                logger.warning(
+                    "quality_gate: %s still fails edit coherence after %d re-sources - "
+                    "passing to human review with the verdict recorded (%s)",
+                    video.id, COHERENCE_RESOURCE_ATTEMPTS, coherence_reason,
+                )
+                await notify_telegram(
+                    "⚠️ YTSystem: a video reached review with an unresolved "
+                    f"visual-coherence warning after {COHERENCE_RESOURCE_ATTEMPTS} "
+                    f"re-sources.\n\n{coherence_reason}\n\n"
+                    "Worth watching the visuals before approving."
+                )
 
     async with get_session() as session:
         fresh_video = await session.get(Video, video.id)

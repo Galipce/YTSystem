@@ -173,3 +173,21 @@ def test_delta_bar_still_rejects_business_cliche():
 
     assert "handshakes" in bar
     assert "fits any narration" in bar
+
+
+def test_mind_patterns_accepts_a_comparable_human_moment():
+    """Same calibration Delta needed, for the same reason: no stock
+    library holds the exact moment the narration describes, and judging
+    against it fails almost everything - which pushes the video onto AI
+    images or repeated stills, the two things the other gates catch."""
+    bar = _flat(_relevance_system_prompt("mind_patterns"))
+
+    assert "the exact scenario is never the test" in bar
+    assert "a real person in a situation of the same kind" in bar
+
+
+def test_mind_patterns_still_rejects_staged_filler():
+    bar = _flat(_relevance_system_prompt("mind_patterns"))
+
+    assert "fit any narration at all" in bar
+    assert "watermark" in bar

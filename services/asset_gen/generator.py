@@ -172,7 +172,22 @@ async def _revisual_breakdown(llm: LLMClient, slug: str, prior: list[str], manif
     return {"scenes": scenes, "shorts_scenes": prior_shorts}
 
 
-STOCK_CANDIDATES_PER_QUERY = 3
+# Candidates fetched per media type, per query. Videos and images are
+# both searched, so a scene is judged against up to twice this many.
+#
+# Was 3, which meant six looks total before a scene gave up and fell
+# through to generation - shallow enough that a scene could fail for lack
+# of searching rather than lack of matching footage. The relevance check
+# used to cost ~100s, which is why it was that low; it now runs in
+# 1.8-6.6s, so looking harder is affordable. The loop still stops at the
+# first candidate that passes, so a good match early costs nothing extra
+# and the deeper search only spends time on scenes that need it.
+STOCK_CANDIDATES_PER_QUERY = 10
+
+# Pages tried per media type when a whole page of candidates is rejected.
+# Pixabay orders by relevance, so page 2 is genuinely different footage
+# rather than more of the same.
+STOCK_PAGES_PER_QUERY = 2
 
 # Consecutive candidates whose relevance check exhausted all its retries
 # before this run stops calling the vision provider at all.
@@ -577,11 +592,21 @@ async def _pick_stock_asset(
     if not query.strip():
         return None
 
-    try:
-        video_hits = await pixabay.search_videos(query, per_page=STOCK_CANDIDATES_PER_QUERY, page=page)
-    except Exception as exc:
-        logger.warning("asset_gen: pixabay video search failed for %r: %s", query, exc)
-        video_hits = []
+    async def _hits(search, first_page: int) -> list[dict]:
+        """Both pages up front, so a scene is judged against everything
+        the library offers for its query rather than the first handful.
+        Pixabay orders by relevance, so page 2 is different footage, not
+        more of the same."""
+        found: list[dict] = []
+        for offset in range(STOCK_PAGES_PER_QUERY):
+            try:
+                found.extend(await search(query, per_page=STOCK_CANDIDATES_PER_QUERY, page=first_page + offset))
+            except Exception as exc:
+                logger.warning("asset_gen: pixabay search failed for %r page %d: %s", query, first_page + offset, exc)
+                break
+        return found
+
+    video_hits = await _hits(pixabay.search_videos, page)
 
     for hit in video_hits:
         video_variant = hit.get("videos", {}).get("medium") or {}
@@ -603,11 +628,7 @@ async def _pick_stock_asset(
         if video_bytes is not None:
             return "pixabay_video", video_bytes, hit
 
-    try:
-        image_hits = await pixabay.search_images(query, per_page=STOCK_CANDIDATES_PER_QUERY, page=page)
-    except Exception as exc:
-        logger.warning("asset_gen: pixabay image search failed for %r: %s", query, exc)
-        image_hits = []
+    image_hits = await _hits(pixabay.search_images, page)
 
     for hit in image_hits:
         image_url = hit.get("largeImageURL")

@@ -177,17 +177,30 @@ async def test_the_check_runs_again_once_the_lever_is_off(downloads, accepts_eve
 
 
 @pytest.mark.asyncio
-async def test_the_default_page_is_the_first(downloads, accepts_everything):
+async def test_a_first_run_starts_at_the_first_page(downloads, accepts_everything):
     """A first run must not skip past the best-matching results."""
     pixabay = _Pixabay(videos=[VIDEO_HIT])
 
     await generator._pick_stock_asset(pixabay, llm=None, query="q", narration="n", slug="x")
 
-    assert pixabay.pages == [1]
+    assert pixabay.pages[0] == 1
 
 
 @pytest.mark.asyncio
-async def test_a_later_page_is_searched_when_asked(downloads, accepts_everything):
+async def test_more_than_one_page_is_read(downloads, accepts_everything):
+    """Six candidates from one page was shallow enough that a scene could
+    fail for lack of searching rather than lack of matching footage."""
+    from services.asset_gen.generator import STOCK_PAGES_PER_QUERY
+
+    pixabay = _Pixabay(videos=[VIDEO_HIT])
+
+    await generator._pick_stock_asset(pixabay, llm=None, query="q", narration="n", slug="x")
+
+    assert pixabay.pages[:STOCK_PAGES_PER_QUERY] == list(range(1, STOCK_PAGES_PER_QUERY + 1))
+
+
+@pytest.mark.asyncio
+async def test_a_retry_starts_further_in(downloads, accepts_everything):
     """What makes a re-source look at footage it has not already
     rejected."""
     pixabay = _Pixabay(videos=[VIDEO_HIT], images=[IMAGE_HIT])
@@ -196,4 +209,4 @@ async def test_a_later_page_is_searched_when_asked(downloads, accepts_everything
         pixabay, llm=None, query="q", narration="n", slug="x", page=2
     )
 
-    assert pixabay.pages and set(pixabay.pages) == {2}
+    assert min(pixabay.pages) == 2, "never re-reads the page it just rejected"
