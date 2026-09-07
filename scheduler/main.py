@@ -19,7 +19,7 @@ from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
-from shared.queue import enqueue, trigger_idea_gen_if_room
+from shared.queue import enqueue, queue_depth, trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +151,35 @@ async def trigger_uploader(ctx) -> None:
 # At 3 per tick and a tick every 10 minutes, even a large backlog clears
 # within the hour, which is fast enough for a self-healing safety net.
 STALE_SWEEP_CAP = 3
+
+# A stale re-trigger is a bare "wake up and claim the oldest eligible
+# video" job: it carries no arguments, so any one of them does exactly
+# what all of them would. More pending than the stage can concurrently
+# run is therefore pure waste.
+#
+# Found live 2026-09-07: this swept every stale video every 10 minutes
+# and enqueued one job each, without ever looking at what was already
+# queued. With 11 videos stuck in ASSETS_READY that is ~1,580 jobs a day
+# against an assembler that consumes roughly 24 - the queue had reached
+# 273 deep and jobs were starting 24 hours after being enqueued.
+#
+# Nothing was actually blocked (each job still claims the newest eligible
+# work when it finally runs), but a 24-hour queue hides a real stall
+# completely, which is the failure mode worth preventing.
+#
+# 4 covers the widest stage cap here with room to spare.
+STALE_ENQUEUE_CEILING = 4
+
+
+def _top_up_count(stale: int, pending: int) -> int:
+    """How many wake-up jobs to add, given what is already waiting.
+
+    Tops the queue up toward the backlog rather than re-adding the whole
+    sweep each tick, and never goes negative when the queue is already
+    deeper than the ceiling.
+    """
+    return max(0, min(stale, STALE_ENQUEUE_CEILING) - pending)
+
 
 STALE_CHECKS = [
     (VideoState.IDEA, None, "script_gen", "generate_script", 20),  # services/script_gen/generator.py
@@ -493,7 +522,8 @@ async def self_heal_pipeline(ctx) -> None:
                     f"the point where a transient failure explains it - likely a real "
                     f"bug (e.g. missing channel config), check the {function_name} logs."
                 )
-            for _ in stale_rows:
+            pending = await queue_depth(queue_name)
+            for _ in range(_top_up_count(len(stale_rows), pending)):
                 await enqueue(function_name, queue_name=queue_name)
 
         await _retry_blocked_script(session, now)

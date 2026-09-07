@@ -26,6 +26,19 @@ async def enqueue(function_name: str, *args, queue_name: str | None = None, **kw
         await pool.close()
 
 
+async def queue_depth(queue_name: str) -> int:
+    """How many jobs are already waiting on a service's queue.
+
+    arq keeps a queue as a sorted set keyed by the queue name, so this is
+    the pending count - jobs enqueued and not yet picked up.
+    """
+    pool = await get_arq_pool()
+    try:
+        return int(await pool.zcard(queue_name))
+    finally:
+        await pool.close()
+
+
 async def enqueue_up_to(function_name: str, queue_name: str, max_concurrent: int, *conditions: ColumnExpressionArgument) -> int:
     """Enqueues one job per currently-eligible video, capped at
     max_concurrent - not a flat single enqueue. Chaining a stage's
