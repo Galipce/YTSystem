@@ -45,6 +45,18 @@ VIDEO_HIT = {
 IMAGE_HIT = {"id": 2, "pageURL": "https://pixabay.com/i/2", "largeImageURL": "https://cdn/i2.jpg"}
 
 
+@pytest.fixture(autouse=True)
+def relevance_on(monkeypatch):
+    """These tests are about what the relevance branch does, so they pin
+    the lever on regardless of what the deployed default happens to be.
+
+    The default itself flipped to skip-on 2026-09-07, once the only
+    vision model this check can reach was measured at coin-flip accuracy
+    - see shared/config.py. The one test below that exercises the lever
+    being on sets it for itself."""
+    monkeypatch.setattr("shared.config.settings.asset_gen_skip_relevance", False)
+
+
 @pytest.fixture
 def downloads(monkeypatch):
     async def fake_download(url):

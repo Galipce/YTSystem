@@ -29,7 +29,10 @@ from shared.nvidia_client import NvidiaDirectClient
 def configured(monkeypatch):
     monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
     monkeypatch.setattr("shared.config.settings.nvidia_text_model", "nvidia/nemotron-3-super-120b-a12b")
-    monkeypatch.setattr("shared.config.settings.nvidia_vision_model", "meta/llama-3.2-90b-vision-instruct")
+    monkeypatch.setattr(
+        "shared.config.settings.nvidia_vision_models",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning,meta/llama-3.2-11b-vision-instruct",
+    )
 
 
 @pytest.fixture
@@ -69,9 +72,44 @@ def test_an_empty_vision_model_leaves_the_chain_alone(monkeypatch):
     90b took 45-170s a call and had to come out of the chain, before the
     11b was found to answer in 1.0-2.4s once asked tersely."""
     monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
-    monkeypatch.setattr("shared.config.settings.nvidia_vision_model", "")
+    monkeypatch.setattr("shared.config.settings.nvidia_vision_models", "")
 
     assert _vision_chain("v0") == ["v0", *VISION_FALLBACK_MODELS]
+
+
+def test_every_configured_vision_model_leads_in_order(configured):
+    """One direct entry was not enough. The free vision endpoints differ
+    in both speed and care, and each one is individually flaky - so the
+    chain carries several, best-first, and a bad day for the leader costs
+    seconds instead of the whole check."""
+    chain = _vision_chain("v0")
+
+    assert chain[:2] == [
+        "nvidia:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        "nvidia:meta/llama-3.2-11b-vision-instruct",
+    ]
+    assert chain[2] == "v0", "the proxy still backs the direct models up"
+
+
+def test_a_model_listed_twice_is_tried_once(monkeypatch):
+    """The list is edited from the Dokploy panel by hand, where a
+    duplicate is an easy typo - and a duplicate entry means paying the
+    same failing model's latency twice before moving on."""
+    monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
+    monkeypatch.setattr(
+        "shared.config.settings.nvidia_vision_models", "a/one, a/one ,a/two"
+    )
+
+    assert _vision_chain("v0")[:2] == ["nvidia:a/one", "nvidia:a/two"]
+
+
+def test_whitespace_around_a_listed_model_is_stripped(monkeypatch):
+    """`a, b` is how a person writes a list; an unstripped " b" is a
+    model ID that 404s."""
+    monkeypatch.setattr("shared.config.settings.nvidia_api_key", "nvapi-test")
+    monkeypatch.setattr("shared.config.settings.nvidia_vision_models", "a/one, a/two")
+
+    assert _vision_chain("v0")[1] == "nvidia:a/two"
 
 
 def test_text_stays_on_by_default_with_a_key(monkeypatch):
@@ -262,3 +300,45 @@ def test_the_direct_vision_path_uses_the_compact_reminder():
 
     assert "_compact_json_reminder" in source
     assert "self._json_reminder(" not in source
+
+def test_a_single_image_model_is_skipped_for_a_multi_image_call(configured):
+    """quality_gate's edit-coherence check sends six frames at once, and
+    meta/llama-3.2-11b-vision-instruct answers "At most 1 image(s) may be
+    provided in one prompt" - confirmed live 2026-09-07 against the real
+    endpoint, and the 90b of the same family does it too, so it is how
+    NIM serves that family rather than a small-model limit.
+
+    It fails in ~0.5s, so this is not about latency: it is a guaranteed
+    failed round trip on every coherence check, logged as an error, in
+    front of the model that would have answered."""
+    single = _vision_chain("v0", image_count=1)
+    multi = _vision_chain("v0", image_count=6)
+
+    assert "nvidia:meta/llama-3.2-11b-vision-instruct" in single
+    assert "nvidia:meta/llama-3.2-11b-vision-instruct" not in multi
+
+
+def test_a_multi_image_capable_model_still_leads_a_multi_image_call(configured, monkeypatch):
+    """Skipping the ones that cannot must not empty the direct half of
+    the chain - the whole point of the second transport is that it works
+    when the proxy does not."""
+    monkeypatch.setattr(
+        "shared.config.settings.nvidia_vision_multi_image_models",
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+    )
+
+    assert _vision_chain("v0", image_count=6)[0] == (
+        "nvidia:nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+    )
+
+
+def test_the_proxy_still_gets_the_multi_image_call(configured, monkeypatch):
+    """The routed nemotron-nano-12b-v2-vl is the model that was verified
+    to take 6 frames - filtering the direct entries must never filter
+    it."""
+    monkeypatch.setattr("shared.config.settings.nvidia_vision_multi_image_models", "")
+
+    chain = _vision_chain("v0", image_count=6)
+
+    assert chain[0] == "v0", "nothing direct survives, so the proxy leads"
+    assert chain[1:] == VISION_FALLBACK_MODELS

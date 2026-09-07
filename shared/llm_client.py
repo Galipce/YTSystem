@@ -198,8 +198,55 @@ def _model_chain(first: str, fallbacks: list[str], direct: str = "") -> list[str
     return chain
 
 
-def _vision_chain(first: str) -> list[str]:
-    return _model_chain(first, VISION_FALLBACK_MODELS, settings.nvidia_vision_model)
+def _split_models(value: str) -> list[str]:
+    """De-duplicated, whitespace-stripped. These lists are hand-edited in
+    the Dokploy panel, where `a, b` is how a person writes a list and a
+    repeated entry is an easy typo - an unstripped " b" is a model ID
+    that 404s, and a duplicate pays the same failing model twice."""
+    seen, out = set(), []
+    for model in value.split(","):
+        model = model.strip()
+        if model and model not in seen:
+            seen.add(model)
+            out.append(model)
+    return out
+
+
+def _direct_vision_models(image_count: int = 1) -> list[str]:
+    """The configured direct vision models that can take this many images.
+
+    Most of these NIM endpoints accept exactly one image and reject the
+    rest of the request outright, so for quality_gate's six-frame
+    coherence check they are not fallbacks at all - just a guaranteed
+    failed round trip that buries the real error in the log.
+    """
+    models = _split_models(settings.nvidia_vision_models)
+    if image_count <= 1:
+        return models
+    allowed = set(_split_models(settings.nvidia_vision_multi_image_models))
+    return [m for m in models if m in allowed]
+
+
+def _vision_chain(first: str, image_count: int = 1) -> list[str]:
+    """Every direct model leads, in configured order, then the proxy.
+
+    One direct entry was not enough: the models differ in both speed and
+    care (see settings.nvidia_vision_models), and any single free
+    endpoint can start timing out on any given day - which is exactly
+    what took the whole check out on 2026-09-02. Several, ordered
+    best-first, means a bad day for one costs seconds rather than the
+    check.
+    """
+    lead = (
+        [nvidia_client.DIRECT_PREFIX + m for m in _direct_vision_models(image_count)]
+        if nvidia_client.configured() else []
+    )
+    seen, chain = set(), []
+    for m in [*lead, first, *VISION_FALLBACK_MODELS]:
+        if m and m not in seen:
+            seen.add(m)
+            chain.append(m)
+    return chain
 
 
 # Matched against the exception text. Each marker is specific enough not
@@ -472,7 +519,7 @@ class LLMClient:
             # Walk the chain rather than retrying one weak model - see
             # VISION_FALLBACK_MODELS.
             last_exc: Exception | None = None
-            chain = _vision_chain(model)
+            chain = _vision_chain(model, len(images))
             for candidate in chain:
                 try:
                     if nvidia_client.is_direct(candidate):

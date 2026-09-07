@@ -107,17 +107,75 @@ class Settings(BaseSettings):
     # despite being free - which is why the free deepseek NVIDIA offers is
     # deliberately not the default here.
     nvidia_text_model: str = "nvidia/nemotron-3-super-120b-a12b"
-    # Empty on purpose: direct NVIDIA is NOT in the vision chain by default.
-    # Measured on this box 2026-09-02, one relevance check on a real scene
-    # image: 175.8s direct vs 114.4s through the proxy - both slow, because
-    # both land on the same overloaded NIM 90b vision deployment, so direct
-    # buys no independence here, only latency. asset_gen runs ~150 of these
-    # per video against a 3h job_timeout, so leading the chain with a
-    # transport that adds ~3 minutes per call before falling through is
-    # strictly worse. Text is the opposite case and stays enabled: one call
-    # per stage, measured at 7.1s, and it is the call whose failure stops
-    # the pipeline outright. Set this to re-enable vision if NIM recovers.
-    nvidia_vision_model: str = "meta/llama-3.2-11b-vision-instruct"
+    # This setting used to be a single model, left empty on purpose:
+    # measured 2026-09-02, direct vision took 175.8s a call against the
+    # proxy's 114.4s, because both landed on the same overloaded NIM 90b
+    # deployment - direct bought no independence, only latency. That is
+    # still true of the 90b (it timed out at 180s on 2026-09-07 and is
+    # dropped below); it is not true of the smaller models, which answer
+    # in seconds. Hence a list rather than one entry.
+    # Vision chain, best-first, comma-separated so it moves without a
+    # deploy. SHIPS EMPTY, and that is a measurement, not an oversight.
+    #
+    # Benchmarked on this box 2026-09-07 the only way that settles it:
+    # every candidate judged real scene frames from finished videos, each
+    # frame asked twice - once against its own narration (correct answer
+    # PASS) and once against a narration from a different video (correct
+    # answer FAIL). A model that simply always says one thing scores ~50%
+    # and the yes-rate exposes it, which is exactly what happened:
+    #
+    #   meta/llama-3.2-11b-vision      4/8 correct, 4/8 yes, 1.8s
+    #       A coin flip. One of its stated reasons was the sentence
+    #       "The named company is never the test." - a line copied
+    #       straight out of the system prompt, not a judgment about the
+    #       image. Also caps at ONE image per request (see
+    #       nvidia_vision_multi_image_models).
+    #   nvidia/nemotron-3-nano-omni-30b   13/21 correct but only 2/21 yes
+    #       Scores above chance purely by rejecting nearly everything.
+    #       Its "correct" answers are the mismatched pairs, which it gets
+    #       for free. Leading a relevance check with this sends every
+    #       scene to AI generation, which drives ai_visual_ratio into
+    #       quality_gate's ceiling - it manufactures the exact rejections
+    #       it is supposed to prevent.
+    #   moonshotai/kimi-k3             429 rate-limited on the free tier,
+    #       and 39.9s when it did answer.
+    #   meta/llama-3.2-90b-vision      180s, timed out, twice.
+    #   google/gemma-4-31b-it          in the catalogue, never answered:
+    #       180s timeout on two consecutive attempts.
+    #   google/gemma-3-12b-it, microsoft/phi-3-vision-128k-instruct,
+    #   nvidia/cosmos-reason2-8b, nvidia/vila, moonshotai/kimi-k2.6,
+    #   google/paligemma             404 - listed but not served.
+    #
+    # That is the whole vision-capable half of the direct catalogue. The
+    # proxy side is no better: both OpenRouter entries return 402 on an
+    # empty balance, and the proxy's own 11b managed 1/3 correct with 3
+    # of 6 calls failing outright (no JSON, then a timeout).
+    #
+    # So: the machinery below takes a LIST rather than one model, because
+    # the failure that started this - one endpoint having a bad day taking
+    # out the whole check - is real and recurring. But nothing measured
+    # today has earned a place in it. Add a model here the moment one
+    # passes the benchmark above; leaving it empty keeps behaviour
+    # exactly as it is rather than putting a random number generator in
+    # front of every candidate.
+    nvidia_vision_models: str = ""
+    # Which of the models above can be sent more than one image.
+    #
+    # quality_gate's edit-coherence check sends six frames at once, and
+    # most of these endpoints refuse that outright:
+    # meta/llama-3.2-11b-vision-instruct answers "At most 1 image(s) may
+    # be provided in one prompt" - re-confirmed live 2026-09-07, and the
+    # 90b variant of the same family does it too, so it is a NIM serving
+    # limit rather than a small-model limitation.
+    #
+    # Leaving a single-image model at the front of a six-image call is
+    # only a wasted round trip (it fails in ~0.5s), but it is a
+    # guaranteed one on every such call, and it buries the real error
+    # behind a noisy one in the logs. Listed models are used for
+    # multi-image calls; everything else is skipped for those and still
+    # leads for single-image ones.
+    nvidia_vision_multi_image_models: str = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+
     # NIM chat_template_kwargs. Off, these models reason for 25s+ and leak
     # the chain-of-thought into the reply - fatal here, because every
     # reply is parsed as JSON.
@@ -154,7 +212,33 @@ class Settings(BaseSettings):
     # Visuals may not match their narration while this is on. Every video
     # still passes a human review gate before upload, which is what makes
     # the trade acceptable - turn it back off once vision recovers.
-    asset_gen_skip_relevance: bool = False
+    #
+    # DEFAULT FLIPPED TO TRUE 2026-09-07, and the reason is no longer
+    # "the providers are slow". It is that the judge does not work.
+    #
+    # Measured against real frames from finished videos, each asked
+    # against its own narration and against another video's (see
+    # nvidia_vision_models for the full table): the model this check
+    # actually runs on in production - llama-3.2-11b-vision - scored 4/8
+    # direct and 1/3 through the proxy, with half its routed calls
+    # failing outright. That is a coin flip. One of its stated reasons
+    # was a sentence lifted verbatim from the system prompt.
+    #
+    # A random judge is not a weak safeguard, it is a cost. Roughly half
+    # of genuinely matching stock gets rejected, each rejection sends
+    # that scene to AI generation, and enough of those push
+    # ai_visual_ratio into quality_gate's ceiling - so the check meant to
+    # protect quality became a generator of rejected videos. Turning it
+    # off also removes ~40 vision calls per video from asset_gen.
+    #
+    # The stock is not unfiltered without it: the per-channel scene
+    # prompts choose the search query, and that is what actually fixed
+    # the visuals (ai_visual_ratio 0.58 -> 0.03-0.15 on delta_ledger came
+    # from filmable-scene queries, not from this check).
+    #
+    # Set this back to false the moment a vision model passes the
+    # benchmark in nvidia_vision_models' comment.
+    asset_gen_skip_relevance: bool = True
 
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
