@@ -118,12 +118,23 @@ async def claim_oldest_video(
     commits immediately so the row lock is held only for this pick, not
     across the caller's subsequent (possibly slow) work.
     """
-    from shared.models import Video  # local import: shared.models imports shared.db's Base
+    from shared.models import Channel, Video  # local import: shared.models imports shared.db's Base
 
     claim_cutoff = datetime.now(timezone.utc) - timedelta(seconds=grace_seconds)
     channel_rank = func.row_number().over(partition_by=Video.channel_id, order_by=Video.created_at.asc())
     ranked = (
         select(Video.id, channel_rank.label("channel_rank"))
+        .join(Channel, Channel.id == Video.channel_id)
+        # A paused channel spends no capacity at any stage.
+        #
+        # Pausing used to stop only new ideas: idea_gen reads
+        # Channel.status, but every other stage claims by video state
+        # alone, so a paused channel's existing videos kept taking the
+        # render and quality-gate slots - both of which run one job at a
+        # time. Found live 2026-09-07: two Mind Patterns videos from 5
+        # and 8 August were occupying those slots while Delta Ledger, the
+        # channel actually being worked on, queued behind them.
+        .where(Channel.status == "active")
         .where(*conditions, (Video.claimed_at.is_(None)) | (Video.claimed_at < claim_cutoff))
         .order_by(channel_rank.asc(), Video.created_at.asc())
         .limit(20)
