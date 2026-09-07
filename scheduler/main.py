@@ -508,6 +508,23 @@ async def trigger_performance_analyzer(ctx) -> None:
 
 
 class WorkerSettings:
+    # Cron jobs land on the worker's own queue, and this one must not be
+    # arq's default.
+    #
+    # Found live 2026-09-07: the leftover M0 `worker` container (a single
+    # `noop`, now deleted) also listened on the default queue, so it
+    # raced the scheduler for every cron tick and won a good share of
+    # them - and having no such function registered, it logged
+    # "function 'cron:heartbeat' not found" and dropped the job. Measured
+    # over 25 minutes: 6 ticks swallowed against 2 run, self_heal_pipeline
+    # among them.
+    #
+    # That is the concrete cause of the "roughly half the cron ticks
+    # sometimes silently do not fire" behaviour this repo's comments have
+    # been working around for weeks. A dedicated queue means only this
+    # worker can ever take them, whatever else is later pointed at redis.
+    queue_name = "scheduler"
+
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
         # Runs early (well before idea_gen's 6:00 slot) since its analysis
