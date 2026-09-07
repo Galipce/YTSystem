@@ -91,3 +91,28 @@ def test_the_cutoff_is_a_setting_not_a_literal():
     """It is a judgement call about content freshness, not a constant -
     it should move without a code change."""
     assert "settings.coherence_revive_created_after" in _source()
+
+
+def test_a_video_that_spent_its_attempts_is_not_revived():
+    """Otherwise the revival is a loop with a guaranteed end: the gate
+    rejects outright once the budget is gone, so the video comes back,
+    renders for ~68 minutes, waits 40-90 more for VidPulse, and is
+    rejected again on the same verdict.
+
+    Seen 2026-09-06/07: one video went round three times in twelve hours
+    while eleven others queued behind it - which is why nothing shipped.
+    """
+    source = _source()
+
+    assert "COHERENCE_RESOURCE_ATTEMPTS" in source
+    assert "~Video.id.in_(" in source
+    assert 'reason.like("coherence retry%")' in source
+
+
+def test_the_budget_matches_the_gate():
+    """Reviving a video the gate will reject on sight is the loop this
+    exists to avoid, so the two numbers cannot drift apart."""
+    from scheduler.main import COHERENCE_RESOURCE_ATTEMPTS as revive_budget
+    from services.quality_gate.generator import COHERENCE_RESOURCE_ATTEMPTS as gate_budget
+
+    assert revive_budget == gate_budget

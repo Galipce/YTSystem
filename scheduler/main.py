@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import redis.asyncio as redis
 from arq import cron
 from arq.connections import RedisSettings
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from shared.config import settings
 from shared.db import get_session
@@ -313,6 +313,10 @@ async def _retry_blocked_script(session, now: datetime) -> None:
 # assembler and quality_gate both run one job at a time - so reviving the
 # backlog all at once would only build a queue that starves whatever new
 # video the channel actually wants today. Slow is the point.
+# Must match services/quality_gate's own budget: reviving a video the
+# gate will reject on sight is the loop this exists to avoid.
+COHERENCE_RESOURCE_ATTEMPTS = 2
+
 COHERENCE_REVIVE_PER_TICK = 2
 
 
@@ -340,6 +344,21 @@ async def revive_coherence_rejects(ctx) -> None:
                 # the channel that is actually active.
                 Channel.status == "active",
                 Video.created_at >= datetime.fromisoformat(settings.coherence_revive_created_after),
+                # Not a video that already spent its re-source attempts.
+                #
+                # Without this the revival is a loop with a guaranteed
+                # end: quality_gate rejects outright once the budget is
+                # gone, so the video comes back, renders for ~68 minutes,
+                # waits 40-90 more for VidPulse, and is rejected again on
+                # the same verdict. Seen on 2026-09-06/07 - one video went
+                # round three times in twelve hours while eleven others
+                # queued behind it.
+                ~Video.id.in_(
+                    select(StateTransition.video_id)
+                    .where(StateTransition.reason.like("coherence retry%"))
+                    .group_by(StateTransition.video_id)
+                    .having(func.count() >= COHERENCE_RESOURCE_ATTEMPTS)
+                ),
             )
             .order_by(Video.updated_at.asc())
             .limit(COHERENCE_REVIVE_PER_TICK)
