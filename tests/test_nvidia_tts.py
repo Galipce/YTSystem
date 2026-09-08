@@ -11,6 +11,7 @@ speech, not silence or a truncated clip.
 """
 
 import inspect
+import threading
 import wave
 import io
 
@@ -109,3 +110,60 @@ async def test_an_empty_response_is_an_error_not_a_silent_file(monkeypatch):
 
     with pytest.raises(RuntimeError):
         await tts.synthesize("hello", "")
+
+
+# ── what went wrong live on 2026-09-07 ────────────────────────────────────
+
+def test_the_chunk_cap_leaves_room_for_magpie_normalisation():
+    """Magpie's limit is 400, but it measures the text after its own
+    normalisation rather than the string we send.
+
+    Chunks capped at exactly 400 came back as "Input sentence is longer
+    than maximum sequence length: 406 > 400" - fourteen times, each a
+    failed scene. Normalisation expands numbers and currency into words,
+    so the overhead scales with the line's content and a cap set at the
+    server's own number can never hold.
+    """
+    from shared.nvidia_tts import MAX_CHARS
+
+    assert MAX_CHARS <= 360, "no headroom for normalisation expansion"
+
+
+def test_a_transport_failure_is_reraised_as_a_plain_error():
+    """grpc's errors carry a live channel, which holds an RLock.
+
+    One propagating out of the job made arq die on "cannot pickle
+    '_thread.RLock' object" while serialising the result - so the real
+    cause never reached the job record, only the serialisation error
+    did."""
+    import pickle
+    import sys
+    import types
+
+    import shared.nvidia_tts as nvidia_tts
+
+    # riva is only installed in the asset_gen image, not in the test env.
+    fake = types.ModuleType("riva")
+    fake.client = types.SimpleNamespace(
+        AudioEncoding=types.SimpleNamespace(LINEAR_PCM=1)
+    )
+    sys.modules.setdefault("riva", fake)
+    sys.modules.setdefault("riva.client", fake.client)
+
+    class _Unpicklable(Exception):
+        def __init__(self):
+            super().__init__("triton exploded")
+            self.lock = threading.RLock()      # what grpc's error holds
+
+    class _Service:
+        def synthesize(self, **kwargs):
+            raise _Unpicklable()
+
+    tts = nvidia_tts.NvidiaTTS.__new__(nvidia_tts.NvidiaTTS)
+    tts._service = _Service()
+
+    with pytest.raises(Exception) as caught:
+        tts._synthesize_blocking("a line of narration", "Magpie-Multilingual.EN-US.Sofia")
+
+    assert "triton exploded" in str(caught.value), "the real cause survives"
+    pickle.dumps(caught.value)                  # the whole point

@@ -52,7 +52,19 @@ def configured() -> bool:
 # maximum sequence length: 406 > 400". One 406-character narration line
 # killed a whole asset_gen job on 2026-09-04, taking every scene already
 # built with it, because the gRPC error propagated straight out.
-MAX_CHARS = 400
+# Magpie's own ceiling is 400, but it measures the text AFTER its own
+# normalisation, not the string we send. Found live 2026-09-07: chunks
+# capped at exactly 400 came back as
+# "Input sentence is longer than maximum sequence length: 406 > 400" -
+# fourteen times, each one a failed scene.
+#
+# Six characters was the overhead on that particular text; it is not a
+# constant. Normalisation expands numbers, currency and abbreviations
+# into words ("$5,000" -> "five thousand dollars"), so the gap scales
+# with how much of that a line contains. 320 leaves 20% of headroom,
+# which covers a heavily numeric sentence rather than just the one that
+# happened to fail.
+MAX_CHARS = 320
 
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -156,13 +168,24 @@ class NvidiaTTS:
 
         pcm = b""
         for piece in pieces:
-            response = self._service.synthesize(
-                text=piece,
-                voice_name=voice or None,
-                language_code="en-US",
-                sample_rate_hz=SAMPLE_RATE_HZ,
-                encoding=riva.client.AudioEncoding.LINEAR_PCM,
-            )
+            try:
+                response = self._service.synthesize(
+                    text=piece,
+                    voice_name=voice or None,
+                    language_code="en-US",
+                    sample_rate_hz=SAMPLE_RATE_HZ,
+                    encoding=riva.client.AudioEncoding.LINEAR_PCM,
+                )
+            except Exception as exc:
+                # grpc's own errors carry a live channel object, and that
+                # holds an RLock. Letting one propagate out of the job
+                # made arq fail on "cannot pickle '_thread.RLock' object"
+                # while serialising the result - so the real failure
+                # (Magpie rejecting the text) never reached the job
+                # record at all, and only a serialisation error did.
+                #
+                # Re-raise as a plain exception carrying the message.
+                raise RuntimeError(f"NVIDIA TTS failed: {exc}") from None
             if not response.audio:
                 raise RuntimeError("NVIDIA TTS returned no audio")
             pcm += response.audio
