@@ -123,6 +123,21 @@ def _contact_sheet(frame_paths: list[Path]) -> bytes:
 # attempts, because a third failure means the problem is the script's
 # imagery rather than the search - and an unbounded loop would grind the
 # same video forever.
+# Hard wall-clock cap on one edit-coherence attempt, including every
+# model the chain walks behind it.
+#
+# Without it a single hanging model owns the stage. Measured live
+# 2026-09-08: the routed 90b sat for exactly 30 minutes before its own
+# timeout fired (18:06:52 -> 18:36:54), and since this retries three
+# times that is 90 minutes of a single-slot stage spent to reach no
+# verdict at all - on top of the 35-51 minute VidPulse analysis already
+# paid for. Every video behind it in ASSEMBLED waits the whole time.
+#
+# 120s is generous for one call over one contact sheet; a model needing
+# longer is not worth the queue behind it. The check already fails open,
+# so a timeout costs the verdict, not the video.
+COHERENCE_CHECK_TIMEOUT_SECONDS = 120.0
+
 COHERENCE_RESOURCE_ATTEMPTS = settings.coherence_resource_attempts
 
 COHERENCE_RETRY_MARK = "coherence retry"
@@ -198,12 +213,15 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
     # (real, but not the only) quality gate, not halt the channel.
     for attempt in range(3):
         try:
-            result = await llm.generate_json_vision(
-                prompt="## Frames and their narration\n\n" + "\n".join(narration_lines),
-                images=images,
-                schema=COHERENCE_SCHEMA,
-                system=_coherence_system_prompt(slug),
-                max_tokens=1024,
+            result = await asyncio.wait_for(
+                llm.generate_json_vision(
+                    prompt="## Frames and their narration\n\n" + "\n".join(narration_lines),
+                    images=images,
+                    schema=COHERENCE_SCHEMA,
+                    system=_coherence_system_prompt(slug),
+                    max_tokens=1024,
+                ),
+                timeout=COHERENCE_CHECK_TIMEOUT_SECONDS,
             )
             return result["passes"], result["reason"]
         except Exception as exc:

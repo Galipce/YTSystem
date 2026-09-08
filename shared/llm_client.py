@@ -172,7 +172,13 @@ TEXT_FALLBACK_MODELS = [
 # Verified live 2026-08-30 21:00 UTC; open_router entries were verified
 # earlier the same day and are 402 only while that account is unfunded.
 VISION_FALLBACK_MODELS = [
-    "anthropic/nvidia_nim/meta/llama-3.2-90b-vision-instruct",  # 12.4s
+    # The 90b was here at "12.4s" and is gone, which is worth stating
+    # rather than leaving a gap: on 2026-09-08 it hung for exactly 30
+    # minutes before its own timeout fired, twice, inside a check that
+    # retries three times - 90 minutes of a single-slot stage to reach no
+    # verdict. That morning's benchmark had it timing out at 180s on one
+    # frame, direct. A chain entry that only burns the clock is worse
+    # than no entry.
     "anthropic/open_router/meta-llama/llama-4-maverick",        # 5.8s when funded
     "anthropic/open_router/google/gemma-4-31b-it",              # 16.2s when funded
 ]
