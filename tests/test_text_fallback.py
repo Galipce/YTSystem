@@ -34,9 +34,24 @@ def test_chains_span_more_than_one_provider():
     chain. This failed twice in one day, in both directions: all-nvidia
     when nvidia was timing out, then all-open_router when open_router ran
     out of credit - the second time stopping idea_gen and thumbnail_gen
-    outright, so no new videos entered the pipeline at all."""
-    for name, chain in [("text", TEXT_FALLBACK_MODELS), ("vision", VISION_FALLBACK_MODELS)]:
-        assert len({_provider(m) for m in chain}) >= 2, f"{name} chain sits on one provider"
+    outright, so no new videos entered the pipeline at all.
+
+    Asserted on the chain as actually walked, not on the fallback list in
+    isolation: the configured model leads it and counts toward the spread.
+    That distinction became real on 2026-09-08, when the routed 90b was
+    dropped for hanging 30 minutes per call and left the vision
+    *fallbacks* all on open_router - while the chain itself still opened
+    on nvidia_nim and remained spread across two providers."""
+    from shared.llm_client import (
+        DEFAULT_MODEL, DEFAULT_VISION_MODEL, _text_chain, _vision_chain,
+    )
+
+    for name, chain in [
+        ("text", _text_chain(DEFAULT_MODEL)),
+        ("vision", _vision_chain(DEFAULT_VISION_MODEL)),
+    ]:
+        routed = [m for m in chain if m.count("/") >= 2 and not m.startswith("nvidia:")]
+        assert len({_provider(m) for m in routed}) >= 2, f"{name} chain sits on one provider"
 
 
 def test_text_chain_never_repeats_a_provider_back_to_back():
