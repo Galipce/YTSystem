@@ -22,6 +22,23 @@ from shared.nvidia_tts import AUDIO_EXT, NvidiaTTS, _to_wav
 from services.asset_gen import generator
 
 
+@pytest.fixture(autouse=True)
+def _stub_riva():
+    """riva is installed only in the asset_gen image, not the test env."""
+    import sys
+    import types
+
+    if "riva" not in sys.modules:
+        fake = types.ModuleType("riva")
+        fake.client = types.SimpleNamespace(
+            AudioEncoding=types.SimpleNamespace(LINEAR_PCM=1)
+        )
+        sys.modules["riva"] = fake
+        sys.modules["riva.client"] = fake.client
+    yield
+
+
+
 def test_pcm_is_wrapped_in_a_real_wav_container():
     """Riva returns raw PCM and there is no ffmpeg in the asset_gen image
     to transcode with, so the bytes have to carry their own header."""
@@ -137,18 +154,8 @@ def test_a_transport_failure_is_reraised_as_a_plain_error():
     cause never reached the job record, only the serialisation error
     did."""
     import pickle
-    import sys
-    import types
 
     import shared.nvidia_tts as nvidia_tts
-
-    # riva is only installed in the asset_gen image, not in the test env.
-    fake = types.ModuleType("riva")
-    fake.client = types.SimpleNamespace(
-        AudioEncoding=types.SimpleNamespace(LINEAR_PCM=1)
-    )
-    sys.modules.setdefault("riva", fake)
-    sys.modules.setdefault("riva.client", fake.client)
 
     class _Unpicklable(Exception):
         def __init__(self):
@@ -167,3 +174,94 @@ def test_a_transport_failure_is_reraised_as_a_plain_error():
 
     assert "triton exploded" in str(caught.value), "the real cause survives"
     pickle.dumps(caught.value)                  # the whole point
+
+
+def test_a_piece_the_server_calls_too_long_is_split_and_retried():
+    """Magpie measures its own units, not characters.
+
+    Chunks capped at 305 characters were still rejected with
+    "406 > 400" - the same 406 each time - so the ratio moves with what
+    the line contains and no character cap can predict it. The server
+    already tells us when a piece is too long; the fix is to act on that
+    rather than guess a smaller constant.
+    """
+    import types
+
+    import shared.nvidia_tts as nvidia_tts
+
+    seen = []
+
+    class _Service:
+        def synthesize(self, text, **kwargs):
+            seen.append(text)
+            if len(text.split()) > 2:
+                raise RuntimeError(
+                    "Triton model failed: Input sentence is longer than "
+                    "maximum sequence length: 406 > 400"
+                )
+            return types.SimpleNamespace(audio=b"pcm")
+
+    tts = nvidia_tts.NvidiaTTS.__new__(nvidia_tts.NvidiaTTS)
+    tts._service = _Service()
+
+    audio = tts._synthesize_piece("one two three four five six", "voice")
+
+    assert seen[0] == "one two three four five six", "the whole piece is tried first"
+
+    accepted = [t for t in seen if len(t.split()) <= 2]
+    assert " ".join(accepted) == "one two three four five six", (
+        "the accepted pieces reconstruct the line, in order and with nothing lost"
+    )
+    assert audio == b"pcm" * len(accepted), "each one contributes its audio"
+
+
+def test_splitting_gives_up_instead_of_looping_on_a_single_word():
+    """A word that cannot be split must surface the real error, not
+    recurse forever."""
+    import types
+
+    import shared.nvidia_tts as nvidia_tts
+
+    class _Service:
+        def synthesize(self, text, **kwargs):
+            raise RuntimeError("Input sentence is longer than maximum sequence length: 406 > 400")
+
+    tts = nvidia_tts.NvidiaTTS.__new__(nvidia_tts.NvidiaTTS)
+    tts._service = _Service()
+
+    with pytest.raises(RuntimeError) as caught:
+        tts._synthesize_piece("supercalifragilistic", "voice")
+
+    assert "NVIDIA TTS failed" in str(caught.value)
+    assert "406 > 400" in str(caught.value), "the server's own reason survives"
+
+
+def test_an_unrelated_failure_is_not_split_but_raised():
+    """Splitting is a response to one specific signal. Any other failure
+    must surface immediately rather than being retried four times."""
+    import types
+
+    import shared.nvidia_tts as nvidia_tts
+
+    calls = []
+
+    class _Service:
+        def synthesize(self, text, **kwargs):
+            calls.append(text)
+            raise RuntimeError("UNAVAILABLE: connection refused")
+
+    tts = nvidia_tts.NvidiaTTS.__new__(nvidia_tts.NvidiaTTS)
+    tts._service = _Service()
+
+    with pytest.raises(RuntimeError, match="connection refused"):
+        tts._synthesize_piece("one two three four", "voice")
+
+    assert len(calls) == 1, "no split attempts for an unrelated error"
+
+
+def test_halve_splits_on_a_word_boundary():
+    from shared.nvidia_tts import _halve
+
+    assert _halve("one two three four") == ["one two", "three four"]
+    assert _halve("single") == []
+    assert _halve("") == []

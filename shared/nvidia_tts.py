@@ -69,6 +69,20 @@ MAX_CHARS = 320
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 
+def _halve(text: str) -> list[str]:
+    """Split a piece into two on a word boundary near the middle.
+
+    Returns [] when there is nothing left to split - a single word - so
+    the caller stops recursing and reports the real error instead of
+    looping.
+    """
+    words = text.split()
+    if len(words) < 2:
+        return []
+    mid = len(words) // 2
+    return [" ".join(words[:mid]), " ".join(words[mid:])]
+
+
 def _chunks(text: str, limit: int = MAX_CHARS) -> list[str]:
     """Split narration into pieces the model will accept.
 
@@ -156,6 +170,50 @@ class NvidiaTTS:
         )
         return riva.client.SpeechSynthesisService(auth)
 
+    # Magpie's "maximum sequence length" is not measured in characters.
+    # Chunks capped at 305 characters were still rejected with
+    # "406 > 400" - the same 406 every time, for the same line - so the
+    # model counts its own units (phonemes/tokens) after normalising the
+    # text, and no character cap can predict that ratio: it moves with
+    # how many numbers, symbols and abbreviations a line contains.
+    #
+    # So stop guessing and use what the server tells us. When it says a
+    # piece is too long, split that piece and retry the halves. The cap
+    # in MAX_CHARS stays as a cheap first pass that keeps this rare.
+    TOO_LONG_MARKER = "maximum sequence length"
+    MAX_SPLIT_DEPTH = 4
+
+    def _synthesize_piece(self, piece: str, voice: str, depth: int = 0) -> bytes:
+        import riva.client
+
+        try:
+            response = self._service.synthesize(
+                text=piece,
+                voice_name=voice or None,
+                language_code="en-US",
+                sample_rate_hz=SAMPLE_RATE_HZ,
+                encoding=riva.client.AudioEncoding.LINEAR_PCM,
+            )
+        except Exception as exc:
+            # grpc's own errors carry a live channel object, and that
+            # holds an RLock. Letting one propagate out of the job made
+            # arq fail on "cannot pickle '_thread.RLock' object" while
+            # serialising the result - so the real failure never reached
+            # the job record at all, and only a serialisation error did.
+            message = str(exc)
+            halves = _halve(piece)
+            if self.TOO_LONG_MARKER in message and depth < self.MAX_SPLIT_DEPTH and halves:
+                logger.info(
+                    "nvidia_tts: %d-char piece rejected as too long, splitting (depth %d)",
+                    len(piece), depth + 1,
+                )
+                return b"".join(self._synthesize_piece(h, voice, depth + 1) for h in halves)
+            raise RuntimeError(f"NVIDIA TTS failed: {message}") from None
+
+        if not response.audio:
+            raise RuntimeError("NVIDIA TTS returned no audio")
+        return response.audio
+
     def _synthesize_blocking(self, text: str, voice: str) -> bytes:
         import riva.client
 
@@ -168,27 +226,7 @@ class NvidiaTTS:
 
         pcm = b""
         for piece in pieces:
-            try:
-                response = self._service.synthesize(
-                    text=piece,
-                    voice_name=voice or None,
-                    language_code="en-US",
-                    sample_rate_hz=SAMPLE_RATE_HZ,
-                    encoding=riva.client.AudioEncoding.LINEAR_PCM,
-                )
-            except Exception as exc:
-                # grpc's own errors carry a live channel object, and that
-                # holds an RLock. Letting one propagate out of the job
-                # made arq fail on "cannot pickle '_thread.RLock' object"
-                # while serialising the result - so the real failure
-                # (Magpie rejecting the text) never reached the job
-                # record at all, and only a serialisation error did.
-                #
-                # Re-raise as a plain exception carrying the message.
-                raise RuntimeError(f"NVIDIA TTS failed: {exc}") from None
-            if not response.audio:
-                raise RuntimeError("NVIDIA TTS returned no audio")
-            pcm += response.audio
+            pcm += self._synthesize_piece(piece, voice)
         # One WAV header over the joined PCM - concatenating whole WAV
         # files instead would leave a header mid-stream that decoders read
         # as garbage.
