@@ -238,6 +238,31 @@ class Settings(BaseSettings):
     #
     # Set this back to false the moment a vision model passes the
     # benchmark in nvidia_vision_models' comment.
+    # How many times a video that fails quality_gate's edit-coherence
+    # check is sent back for fresh visuals before it simply goes to human
+    # review carrying the warning.
+    #
+    # Was 2, set to 0 on 2026-09-08 by explicit decision, on measurement.
+    # Each re-source costs a full cycle - re-source, re-render, re-analyse
+    # - and quality_gate runs one job at a time, so two rounds is roughly
+    # six hours of the only analysis slot there is. Measured that day: 43
+    # videos reached ASSEMBLED in 72 hours and exactly 1 got past it; of
+    # the 15 waiting, 9 were carrying a failed coherence verdict and every
+    # one of them was missing only its VidPulse score. Twelve analyses
+    # succeeded in 24 hours and produced one PENDING_REVIEW, because they
+    # were the same videos going round again.
+    #
+    # What tipped it: the judge doing the failing is the same family of
+    # free vision models benchmarked that morning at coin-flip accuracy
+    # (see nvidia_vision_models). Paying six hours of the pipeline's
+    # scarcest resource on that verdict, when the video goes to a human
+    # after two rounds anyway, buys nothing. At 0 the verdict is still
+    # computed, recorded on the transition and in edit_coherence_passed,
+    # and raised to the reviewer - it just no longer costs re-work.
+    #
+    # Raise it again once a vision model passes that benchmark.
+    coherence_resource_attempts: int = 0
+
     asset_gen_skip_relevance: bool = True
 
     elevenlabs_api_key: str = ""

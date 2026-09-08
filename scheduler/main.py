@@ -344,7 +344,10 @@ async def _retry_blocked_script(session, now: datetime) -> None:
 # video the channel actually wants today. Slow is the point.
 # Must match services/quality_gate's own budget: reviving a video the
 # gate will reject on sight is the loop this exists to avoid.
-COHERENCE_RESOURCE_ATTEMPTS = 2
+# The gate's own budget, read from the same setting so the two can
+# never drift - a revival that hands back a video the gate will not
+# re-source is just a re-render for nothing.
+COHERENCE_RESOURCE_ATTEMPTS = settings.coherence_resource_attempts
 
 COHERENCE_REVIVE_PER_TICK = 2
 

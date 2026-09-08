@@ -41,7 +41,33 @@ def test_the_retry_is_bounded():
     source = _source()
 
     assert "COHERENCE_RESOURCE_ATTEMPTS" in source
-    assert COHERENCE_RESOURCE_ATTEMPTS == 2
+    assert COHERENCE_RESOURCE_ATTEMPTS >= 0
+    assert isinstance(COHERENCE_RESOURCE_ATTEMPTS, int)
+
+
+def test_the_budget_is_one_setting_both_sides_read():
+    """The gate and the reviver each had their own copy of this number,
+    kept in step by a test. A revival that hands back a video the gate
+    will not re-source is a re-render for nothing, so they now read the
+    same setting and cannot drift."""
+    from scheduler.main import COHERENCE_RESOURCE_ATTEMPTS as revive_budget
+
+    assert revive_budget == COHERENCE_RESOURCE_ATTEMPTS == settings.coherence_resource_attempts
+
+
+def test_zero_attempts_sends_the_video_straight_to_review(monkeypatch):
+    """The shipped default since 2026-09-08. Each re-source costs a full
+    re-source, re-render and re-analyse against a single analysis slot -
+    roughly six hours for two rounds - and the verdict driving it comes
+    from vision models measured that morning at coin-flip accuracy. The
+    video reaches a human either way; at 0 it just gets there without
+    the re-work.
+
+    `retries < attempts` must therefore be false on the very first
+    failure, which is what routes it to the review branch."""
+    assert not (0 < settings.coherence_resource_attempts), (
+        "a first coherence failure must not trigger a re-source at the shipped default"
+    )
 
 
 def test_the_stale_score_is_cleared_with_the_re_cut():

@@ -123,7 +123,7 @@ def _contact_sheet(frame_paths: list[Path]) -> bytes:
 # attempts, because a third failure means the problem is the script's
 # imagery rather than the search - and an unbounded loop would grind the
 # same video forever.
-COHERENCE_RESOURCE_ATTEMPTS = 2
+COHERENCE_RESOURCE_ATTEMPTS = settings.coherence_resource_attempts
 
 COHERENCE_RETRY_MARK = "coherence retry"
 
