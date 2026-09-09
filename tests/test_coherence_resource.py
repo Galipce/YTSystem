@@ -55,19 +55,27 @@ def test_the_budget_is_one_setting_both_sides_read():
     assert revive_budget == COHERENCE_RESOURCE_ATTEMPTS == settings.coherence_resource_attempts
 
 
-def test_zero_attempts_sends_the_video_straight_to_review(monkeypatch):
-    """The shipped default since 2026-09-08. Each re-source costs a full
-    re-source, re-render and re-analyse against a single analysis slot -
-    roughly six hours for two rounds - and the verdict driving it comes
-    from vision models measured that morning at coin-flip accuracy. The
-    video reaches a human either way; at 0 it just gets there without
-    the re-work.
+def test_a_coherence_failure_still_costs_a_re_source(monkeypatch):
+    """The budget must not be zero.
 
-    `retries < attempts` must therefore be false on the very first
-    failure, which is what routes it to the review branch."""
-    assert not (0 < settings.coherence_resource_attempts), (
-        "a first coherence failure must not trigger a re-source at the shipped default"
+    It was set to 0 on 2026-09-08 to clear a throughput backlog: each
+    re-source is a re-render plus a re-analysis against a single slot.
+    Put back to 2 on 2026-09-09, because that reasoning weighed the cost
+    and ignored what was being skipped. The verdicts going unactioned
+    said "frames unrelated to their narration" and "the edit feels
+    templated" - CLAUDE.md section 2's inauthentic-content risk in the
+    gate's own words.
+
+    A gate that catches that is doing its job. The answer is to fix the
+    visuals, not to stop asking - and at 0 the video reached a human
+    with the fault intact, which moved the work rather than doing it."""
+    assert settings.coherence_resource_attempts >= 1, (
+        "a coherence failure must send the video back for fresh visuals"
     )
+    assert 0 < settings.coherence_resource_attempts, (
+        "`retries < attempts` has to be true on the first failure"
+    )
+
 
 
 def test_the_stale_score_is_cleared_with_the_re_cut():

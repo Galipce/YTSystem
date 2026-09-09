@@ -182,7 +182,18 @@ async def _revisual_breakdown(llm: LLMClient, slug: str, prior: list[str], manif
 # 1.8-6.6s, so looking harder is affordable. The loop still stops at the
 # first candidate that passes, so a good match early costs nothing extra
 # and the deeper search only spends time on scenes that need it.
-STOCK_CANDIDATES_PER_QUERY = 10
+# 4, not 10. Pixabay allows 100 requests a minute, and the relevance
+# check downloads one file per candidate: at 10 candidates over 2 pages
+# that is up to ~20 downloads for a single scene, and several scenes run
+# at once. Measured 2026-09-09: 279 HTTP 429s in three hours, which
+# starved scenes of stock and pushed them onto reused stills - the very
+# thing that then failed quality_gate's coherence check.
+#
+# The first response to that was to switch the relevance check off, which
+# removed the only thing looking at the picture and made the coherence
+# failures worse. This is the fix that belongs here: ask for fewer
+# candidates, keep the check.
+STOCK_CANDIDATES_PER_QUERY = 4
 
 # Pages tried per media type when a whole page of candidates is rejected.
 # Pixabay orders by relevance, so page 2 is genuinely different footage

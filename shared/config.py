@@ -213,8 +213,22 @@ class Settings(BaseSettings):
     # still passes a human review gate before upload, which is what makes
     # the trade acceptable - turn it back off once vision recovers.
     #
-    # DEFAULT FLIPPED TO TRUE 2026-09-07, and the reason is no longer
-    # "the providers are slow". It is that the judge does not work.
+    # Flipped to true 2026-09-07 and back to false on 2026-09-09.
+    #
+    # Turning it off is what started the chain that followed. With no
+    # relevance check at selection time nothing looks at the picture
+    # before it goes in the video, so quality_gate's coherence check
+    # downstream began reporting "frames unrelated to their narration"
+    # and "the edit feels templated" - which is exactly what this
+    # check exists to prevent, and exactly the risk CLAUDE.md section 2
+    # is built around.
+    #
+    # The measurement below still stands and is not the point: a weak
+    # judge is a reason to improve the judge, not to remove the only
+    # thing looking at the visuals. The 429 storm it caused is fixed at
+    # its own cause instead - see STOCK_CANDIDATES_PER_QUERY.
+    #
+    # Original note, kept because the measurement is real:
     #
     # Measured against real frames from finished videos, each asked
     # against its own narration and against another video's (see
@@ -242,7 +256,17 @@ class Settings(BaseSettings):
     # check is sent back for fresh visuals before it simply goes to human
     # review carrying the warning.
     #
-    # Was 2, set to 0 on 2026-09-08 by explicit decision, on measurement.
+    # Set to 0 on 2026-09-08 and put back to 2 on 2026-09-09.
+    #
+    # The reasoning for 0 was throughput: each re-source is a re-render
+    # and a re-analysis against a single slot. What it missed is what
+    # this gate is for. The verdicts it was skipping said "frames
+    # unrelated to their narration" and "the edit feels templated" -
+    # which is CLAUDE.md section 2's inauthentic-content risk stated in
+    # the gate's own words, not a cosmetic complaint. A gate that costs
+    # hours and catches that is doing its job; the answer is to fix the
+    # visuals, not to stop asking.
+    # Original note, kept because the cost is real:
     # Each re-source costs a full cycle - re-source, re-render, re-analyse
     # - and quality_gate runs one job at a time, so two rounds is roughly
     # six hours of the only analysis slot there is. Measured that day: 43
@@ -261,9 +285,9 @@ class Settings(BaseSettings):
     # and raised to the reviewer - it just no longer costs re-work.
     #
     # Raise it again once a vision model passes that benchmark.
-    coherence_resource_attempts: int = 0
+    coherence_resource_attempts: int = 2
 
-    asset_gen_skip_relevance: bool = True
+    asset_gen_skip_relevance: bool = False
 
     elevenlabs_api_key: str = ""
     kie_api_key: str = ""
