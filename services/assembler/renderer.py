@@ -17,6 +17,7 @@ scene's exact rendered duration.
 """
 
 import asyncio
+import logging
 import os
 import shutil
 import textwrap
@@ -26,6 +27,8 @@ from pathlib import Path
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
 from shared.queue import enqueue_up_to
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 MEDIA_ROOT = ROOT / "data" / "media"
@@ -512,18 +515,41 @@ async def run_assembler() -> str | None:
         )
         shorts_clip_paths.append(shorts_clip_path)
 
-    shorts_path_raw = video_dir / "shorts_raw.mp4"
-    if len(shorts_clip_paths) == 1:
-        shorts_path_raw = shorts_clip_paths[0]
+    # No Shorts scenes is not a failure of the video - it is a video
+    # without a Shorts cut, and the long-form render that just finished
+    # is still good.
+    #
+    # This mattered: _concat on an empty list writes a zero-byte ffmpeg
+    # filelist, ffmpeg rejects it with "Invalid data found when
+    # processing input", and the exception takes down the whole
+    # assemble_video job - discarding the long-form render completed
+    # moments earlier in the same call. Found live 2026-09-09 on a video
+    # whose manifest carried 30 long-form scenes and an empty
+    # shorts.scenes: it had been re-rendering and dying for hours,
+    # stuck in ASSETS_READY with video_path still null, because every
+    # retry repeated the same 30-scene render before hitting the same
+    # empty list. Same shape as the KeyError noted above, which cost 56
+    # minutes once.
+    shorts_path = None
+    if shorts_clip_paths:
+        shorts_path_raw = video_dir / "shorts_raw.mp4"
+        if len(shorts_clip_paths) == 1:
+            shorts_path_raw = shorts_clip_paths[0]
+        else:
+            await _concat(shorts_clip_paths, shorts_path_raw)
+        shorts_path = video_dir / "shorts.mp4"
+        await _normalize_loudness(shorts_path_raw, shorts_path)
     else:
-        await _concat(shorts_clip_paths, shorts_path_raw)
-    shorts_path = video_dir / "shorts.mp4"
-    await _normalize_loudness(shorts_path_raw, shorts_path)
+        logger.warning(
+            "assembler: %s has no Shorts scenes in its manifest - shipping the "
+            "long-form video without a Shorts cut",
+            video_id,
+        )
 
     async with get_session() as session:
         fresh_video = await session.get(Video, video_id)
         fresh_video.video_path = f"{video_id}/video.mp4"
-        fresh_video.shorts_video_path = f"{video_id}/shorts.mp4"
+        fresh_video.shorts_video_path = f"{video_id}/shorts.mp4" if shorts_path else None
         fresh_video.ai_visual_ratio = ai_visual_ratio
         fresh_video.state = VideoState.ASSEMBLED
         fresh_video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
@@ -534,7 +560,8 @@ async def run_assembler() -> str | None:
                 from_state=VideoState.ASSETS_READY,
                 to_state=VideoState.ASSEMBLED,
                 reason=(
-                    f"assembler: {len(clip_paths)} scenes rendered + concatenated, shorts clip rendered, "
+                    f"assembler: {len(clip_paths)} scenes rendered + concatenated, "
+                    f"{'shorts clip rendered' if shorts_path else 'no shorts cut (manifest had none)'}, "
                     f"loudness normalized to {LOUDNORM_TARGET_I} LUFS, "
                     f"ai_visual_ratio={ai_visual_ratio:.2f}"
                 ),
