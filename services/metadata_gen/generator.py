@@ -272,8 +272,22 @@ async def run_metadata_gen() -> str | None:
         )
 
         llm = LLMClient()
+        # 16384, not 4096. METADATA_SCHEMA asks for a lot in one object:
+        # several title variants each with a rationale, a full
+        # description, a tag list, chapter labels for every scene, plus a
+        # separate Shorts title and description.
+        #
+        # 4096 was not enough for it. Found live 2026-09-09: three models
+        # in a row returned "Unterminated string starting at: line 36" and
+        # "line 44" - the JSON cut off mid-string - and because a
+        # truncated object cannot be repaired, each one counted as a
+        # failed attempt. The job walked the whole chain and died on arq's
+        # 1800s timeout without producing metadata, which is the step a
+        # video passes through on its way to review.
+        #
+        # Matches the other large-output call in this same module.
         result_json = await llm.generate_json(
-            prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(channel.slug), max_tokens=4096
+            prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(channel.slug), max_tokens=16384
         )
 
         # Localize the actual title uploader will use (title_variants[0] -
