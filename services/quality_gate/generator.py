@@ -12,6 +12,7 @@ unedited AI-generated visuals rather than real stock), and an
 edit-coherence vision-LLM check over assembler's sampled frames.
 """
 
+import asyncio
 import io
 import logging
 import uuid
