@@ -72,9 +72,9 @@ async def enqueue_up_to(function_name: str, queue_name: str, max_concurrent: int
     return dispatched
 
 
-async def trigger_idea_gen_if_room(channel_id, max_in_flight: int = 5) -> bool:
-    """Generates a new idea for this channel only if it has fewer than
-    max_in_flight videos still actively in production. Without this,
+async def trigger_idea_gen_if_room(channel_id, max_in_flight: int = 5) -> int:
+    """Tops this channel up to max_in_flight videos in active production,
+    queueing one idea per free slot and returning how many were queued. Without this,
     idea_gen's 6h cron kept creating a new video per channel regardless
     of how backed up that channel's own pipeline already was - found
     live 2026-08-24: one channel had accumulated 32 REJECTED + a dozen
@@ -105,7 +105,22 @@ async def trigger_idea_gen_if_room(channel_id, max_in_flight: int = 5) -> bool:
         count = await session.scalar(
             select(func.count()).select_from(Video).where(Video.channel_id == channel_id, Video.state.in_(in_flight_states))
         )
-    if (count or 0) >= max_in_flight:
-        return False
-    await enqueue("generate_idea", str(channel_id), queue_name="idea_gen")
-    return True
+    # Fills the channel up to max_in_flight rather than adding a single
+    # idea per call, and returns how many it queued.
+    #
+    # Adding one at a time only holds the cap when exactly one slot frees
+    # at a time. It does not survive the cases that actually happen here:
+    # a channel unpaused with a large backlog, several videos finishing
+    # together, or a bulk re-processing pass. Measured 2026-09-11 with
+    # both channels: delta_ledger sat at 1 in production and
+    # mind_patterns at 0 new ideas for a day, because each 6h tick added
+    # one and the pipeline drained faster than that.
+    #
+    # Explicit user instruction the same day: keep 5 in flight per
+    # channel, always.
+    room = max_in_flight - (count or 0)
+    if room <= 0:
+        return 0
+    for _ in range(room):
+        await enqueue("generate_idea", str(channel_id), queue_name="idea_gen")
+    return room

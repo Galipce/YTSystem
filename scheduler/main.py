@@ -181,6 +181,81 @@ def _top_up_count(stale: int, pending: int) -> int:
     return max(0, min(stale, STALE_ENQUEUE_CEILING) - pending)
 
 
+# How long a video may sit in a working state before the stranded sweep
+# treats it as stuck. Well past the slowest stage (an assemble is ~30-60
+# min, a VidPulse analysis 35-51) plus its claim grace, so a video that
+# is merely busy is never touched.
+STRANDED_AFTER_MINUTES = 180
+
+
+async def _release_stranded(session, now: datetime) -> None:
+    """Find videos in a working state that no stage can pick up, and make
+    them claimable again.
+
+    STALE_CHECKS re-triggers a stage using the same conditions that stage
+    claims on, which means a video falling outside those conditions is
+    invisible to the stage AND to the healer meant to rescue it. It waits
+    forever and only a person notices.
+
+    That is not hypothetical. On 2026-09-11 three videos sat in ASSEMBLED
+    - rendered, thumbnailed, scored, every gate passed - because a
+    coherence re-source had left `metadata_description` set, and
+    metadata_gen claims on `metadata_description.is_(None)`. One had been
+    waiting eleven hours. The underlying field bug is fixed in
+    quality_gate, but the shape recurs whenever a claim condition and a
+    healer condition drift apart, so this catches the shape rather than
+    that one instance.
+
+    Two things get a video moving again: releasing a claim whose worker
+    died (the common case after a deploy), and re-enqueueing the stage
+    that owns its state. Anything still stuck after that is reported, not
+    silently retried - a video no stage wants is a real bug and should be
+    seen.
+    """
+    stuck_before = now - timedelta(minutes=STRANDED_AFTER_MINUTES)
+    working_states = [
+        VideoState.IDEA,
+        VideoState.SCRIPTED,
+        VideoState.ORIGINALITY_PASSED,
+        VideoState.ASSETS_READY,
+        VideoState.ASSEMBLED,
+    ]
+    rows = (await session.execute(
+        select(Video).where(Video.state.in_(working_states), Video.updated_at < stuck_before)
+    )).scalars().all()
+    if not rows:
+        return
+
+    owner = {
+        VideoState.IDEA: ("script_gen", "generate_script"),
+        VideoState.SCRIPTED: ("originality_gate", "check_originality"),
+        VideoState.ORIGINALITY_PASSED: ("asset_gen", "generate_assets"),
+        VideoState.ASSETS_READY: ("assembler", "assemble_video"),
+        VideoState.ASSEMBLED: ("quality_gate", "check_quality"),
+    }
+
+    for video in rows:
+        waited = int((now - video.updated_at).total_seconds() / 60)
+        if video.claimed_at is not None:
+            video.claimed_at = None
+        queue_name, function_name = owner[video.state]
+        pending = await queue_depth(queue_name)
+        if pending < STALE_ENQUEUE_CEILING:
+            await enqueue(function_name, queue_name=queue_name)
+        logger.warning(
+            "self_heal: %s stranded in %s for %d minutes - claim released, %s re-triggered",
+            video.id, video.state.value, waited, function_name,
+        )
+
+    await session.commit()
+    await notify_telegram(
+        f"⚠️ YTSystem: {len(rows)} video(s) sat in a working state for over "
+        f"{STRANDED_AFTER_MINUTES} minutes and had to be un-stuck by the sweep. "
+        "That usually means a claim condition and its healer have drifted apart - "
+        "worth looking at which stage owns them."
+    )
+
+
 STALE_CHECKS = [
     (VideoState.IDEA, None, "script_gen", "generate_script", 20),  # services/script_gen/generator.py
     (
@@ -530,6 +605,30 @@ async def self_heal_pipeline(ctx) -> None:
                 await enqueue(function_name, queue_name=queue_name)
 
         await _retry_blocked_script(session, now)
+        await _release_stranded(session, now)
+
+    # Hold every active channel at its in-flight target, every tick.
+    #
+    # The 6h cron and the two event points (a video reaching
+    # PENDING_REVIEW, a video being rejected) between them only refill a
+    # slot when something finishes. They do not cover a channel that is
+    # simply below target - unpaused with a backlog, several videos
+    # finishing at once, or a bulk re-processing pass. Measured
+    # 2026-09-11: delta_ledger sat at 1 in production and mind_patterns
+    # produced no new idea for a day while both had room.
+    #
+    # Ten minutes is the cadence this sweep already runs at, and
+    # trigger_idea_gen_if_room is a no-op when the channel is full, so
+    # this costs one count query per channel per tick.
+    async with get_session() as session:
+        channels = await _active_channels(session)
+    for channel in channels:
+        queued = await trigger_idea_gen_if_room(channel.id)
+        if queued:
+            logger.info(
+                "self_heal: topped %s up with %d new idea(s) to hold the in-flight target",
+                channel.slug, queued,
+            )
 
 
 async def trigger_analytics_collector(ctx) -> None:
