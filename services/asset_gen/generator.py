@@ -917,3 +917,106 @@ async def run_asset_gen() -> str | None:
     # though asset_gen's own work here is cheap.
     await enqueue_up_to("assemble_video", "assembler", 2, Video.state == VideoState.ASSETS_READY)
     return str(video_id)
+
+# ── backfilling a Shorts cut that was lost ────────────────────────────────
+
+SHORTS_ONLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "shorts_scenes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"narration": {"type": "string"}},
+                "required": ["narration"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["shorts_scenes"],
+    "additionalProperties": False,
+}
+
+
+async def backfill_shorts(video_id) -> bool:
+    """Build the Shorts cut for a finished video that never got one.
+
+    Eight videos shipped without one. All eight have a `shorts_segment`
+    written by script_gen and a complete long-form manifest, and all eight
+    were built on 2026-08-22/23 - before _borrowable_still existed. In
+    that window a single Kie.ai image failure emptied the whole Shorts
+    manifest (`shorts_scene_manifest = []; break`) and the video shipped
+    long-form only. The fallback added on 2026-09-04 stops that happening
+    again, but it does not go back for the ones already lost.
+
+    This deliberately never calls image generation. The long-form visuals
+    are already on disk, so the cut is assembled from those plus narration
+    audio - which is free now that TTS is Magpie. That removes the one
+    dependency whose failure caused this in the first place, and makes the
+    backfill cost nothing but a TTS call per line.
+
+    Returns False, without touching the video, when there is nothing to
+    fix - no segment, no long-form manifest, or a Shorts cut already
+    present.
+    """
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
+        if video is None:
+            return False
+        manifest = video.assets_manifest or {}
+        scene_manifest = manifest.get("scenes") or []
+        existing = (manifest.get("shorts") or {}).get("scenes") or []
+        segment = (video.shorts_segment or "").strip()
+        channel = await get_channel(session, video.channel_id)
+        voice_id = channel.tts_voice_id
+        slug = channel.slug
+
+    if not segment or not scene_manifest or existing:
+        logger.info(
+            "asset_gen: nothing to backfill for %s (segment=%s, long-form scenes=%d, shorts scenes=%d)",
+            video_id, bool(segment), len(scene_manifest), len(existing),
+        )
+        return False
+
+    video_dir = MEDIA_ROOT / str(video_id)
+    llm = LLMClient()
+    breakdown = await llm.generate_json(
+        prompt=f"## Shorts segment\n\n{segment}",
+        schema=SHORTS_ONLY_SCHEMA,
+        system=_system_prompt(slug),
+        max_tokens=4096,
+    )
+    shorts_scenes = breakdown.get("shorts_scenes") or []
+    if not shorts_scenes:
+        logger.warning("asset_gen: backfill for %s produced no Shorts scenes", video_id)
+        return False
+
+    tts = nvidia_tts.NvidiaTTS() if nvidia_tts.configured() else TTSClient()
+    audio_ext = getattr(tts, "AUDIO_EXT", "mp3")
+
+    shorts_scene_manifest = []
+    for i, shorts_scene in enumerate(shorts_scenes):
+        borrowed = _borrowable_still(scene_manifest, video_dir, i)
+        if borrowed is None:
+            logger.warning(
+                "asset_gen: backfill for %s has no long-form visual to borrow at scene %d", video_id, i
+            )
+            return False
+        audio_name = f"shorts_{i}.{audio_ext}"
+        await _synthesize_cached(tts, shorts_scene["narration"], voice_id, video_dir / audio_name)
+        shorts_scene_manifest.append(
+            {"narration": shorts_scene["narration"], "image": borrowed.name, "audio": audio_name}
+        )
+
+    async with get_session() as session:
+        fresh = await session.get(Video, video_id)
+        updated = dict(fresh.assets_manifest or {})
+        updated["shorts"] = {"scenes": shorts_scene_manifest}
+        fresh.assets_manifest = updated
+        await session.commit()
+
+    logger.info(
+        "asset_gen: backfilled %d Shorts scenes for %s from long-form visuals",
+        len(shorts_scene_manifest), video_id,
+    )
+    return True

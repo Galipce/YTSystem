@@ -587,3 +587,74 @@ async def run_assembler() -> str | None:
     # just got slower - but 1 is the safer default here.
     await enqueue_up_to("check_quality", "quality_gate", 1, Video.state == VideoState.ASSEMBLED, Video.vidpulse_score.is_(None))
     return str(video_id)
+
+
+async def render_shorts_only(video_id) -> bool:
+    """Render the Shorts cut for a video whose long-form is already done.
+
+    The companion to asset_gen's backfill_shorts. Videos built on
+    2026-08-22/23 lost their Shorts manifest to a Kie.ai failure that had
+    no fallback at the time, and the long-form shipped alone. Once the
+    manifest is rebuilt, this turns it into shorts.mp4 without touching
+    the long-form video, which is finished and in some cases already
+    approved.
+
+    Returns False and changes nothing when there is no Shorts manifest to
+    render, or when one has already been rendered.
+    """
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
+        if video is None:
+            return False
+        manifest = video.assets_manifest or {}
+        shorts_scenes = (manifest.get("shorts") or {}).get("scenes") or []
+        already = video.shorts_video_path
+        title = video.title or ""
+
+    if not shorts_scenes or already:
+        logger.info(
+            "assembler: no Shorts render needed for %s (scenes=%d, existing=%s)",
+            video_id, len(shorts_scenes), already,
+        )
+        return False
+
+    video_dir = MEDIA_ROOT / str(video_id)
+    clip_paths = []
+    for i, scene in enumerate(shorts_scenes):
+        clip_path = video_dir / f"shorts_clip_{i}.mp4"
+        await _render_clip(
+            video_dir / scene["image"],
+            video_dir / scene["audio"],
+            clip_path,
+            SHORTS_WIDTH,
+            SHORTS_HEIGHT,
+            hook_text=title if i == 0 else None,
+        )
+        clip_paths.append(clip_path)
+
+    raw = clip_paths[0] if len(clip_paths) == 1 else video_dir / "shorts_raw.mp4"
+    if len(clip_paths) > 1:
+        await _concat(clip_paths, raw)
+    shorts_path = video_dir / "shorts.mp4"
+    await _normalize_loudness(raw, shorts_path)
+
+    async with get_session() as session:
+        fresh = await session.get(Video, video_id)
+        fresh.shorts_video_path = f"{video_id}/shorts.mp4"
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=fresh.id,
+                from_state=fresh.state,
+                to_state=fresh.state,
+                reason=(
+                    f"assembler: Shorts cut backfilled from {len(clip_paths)} scene(s) "
+                    "built on long-form visuals - the original was lost to a Kie.ai "
+                    "failure before the borrow fallback existed"
+                ),
+            )
+        )
+        await session.commit()
+
+    logger.info("assembler: backfilled Shorts cut for %s (%d scenes)", video_id, len(clip_paths))
+    return True
