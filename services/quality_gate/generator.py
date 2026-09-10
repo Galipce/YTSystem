@@ -15,6 +15,7 @@ edit-coherence vision-LLM check over assembler's sampled frames.
 import asyncio
 import io
 import logging
+import re
 import uuid
 from pathlib import Path
 
@@ -166,6 +167,44 @@ def _evaluate(pulse_score: float, hook_score: float, ai_visual_ratio: float | No
     if ai_visual_ratio is not None and ai_visual_ratio > settings.ai_visual_ratio_max:
         return False, f"ai_visual_ratio {ai_visual_ratio:.2f} > max {settings.ai_visual_ratio_max:.2f}"
     return True, None
+
+
+# "Frame 3", "Frames 1, 2 and 7", "frames 4-6" - the verdict names them
+# in prose, and this is the only machine-readable thing in it.
+_FRAME_RE = re.compile(r"[Ff]rames?\s+((?:\d+\s*(?:,|and|-|to|&|\s)*)+)")
+
+
+def flagged_scene_indices(reason: str, video_dir: Path) -> list[int]:
+    """The scene indices a coherence verdict complained about.
+
+    The check labels the contact sheet "Frame 1..N" in the order of the
+    sampled frames, and each sampled frame is named frame_<scene>.jpg, so
+    a frame number maps back to a real scene index. Without that mapping
+    the only available response to a complaint about two frames is to
+    rebuild all fifty.
+
+    Returns [] when the verdict names no frame - "the edit feels
+    templated" with no specifics is a judgement about the whole cut, and
+    the caller falls back to re-sourcing everything.
+    """
+    coherence_dir = video_dir / "coherence_frames"
+    frame_paths = sorted(coherence_dir.glob("frame_*.jpg"), key=lambda p: int(p.stem.split("_")[1]))
+    if not frame_paths:
+        return []
+
+    positions: set[int] = set()
+    for run in _FRAME_RE.findall(reason or ""):
+        numbers = [int(n) for n in re.findall(r"\d+", run)]
+        if "-" in run or " to " in run:
+            for a, b in zip(numbers, numbers[1:]):
+                positions.update(range(a, b + 1))
+        positions.update(numbers)
+
+    scenes = []
+    for position in sorted(positions):
+        if 1 <= position <= len(frame_paths):
+            scenes.append(int(frame_paths[position - 1].stem.split("_")[1]))
+    return sorted(set(scenes))
 
 
 async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict, slug: str = "") -> tuple[bool, str]:
@@ -347,6 +386,29 @@ async def run_quality_gate() -> dict | None:
             fresh_video.video_path = None
             fresh_video.metadata_description = None
             fresh_video.metadata_chapters = None
+
+            # Hand asset_gen the scenes the verdict actually named, so it
+            # repairs those instead of rebuilding the whole video.
+            #
+            # A re-source used to redo every scene - fifty of them on some
+            # videos - because a complaint about two frames carried no way
+            # to say which two. The assembler already reuses any clip
+            # whose scene is unchanged (see _clip_is_reusable), so a
+            # targeted repair costs the flagged scenes and nothing else.
+            #
+            # An empty list means the verdict named no frame at all ("the
+            # edit feels templated"), which is a judgement about the whole
+            # cut - the full re-source is the right answer to that, and
+            # leaving the key unset is what asks for it.
+            flagged = flagged_scene_indices(coherence_reason, video_dir)
+            if flagged:
+                manifest = dict(fresh_video.assets_manifest or {})
+                manifest["revisual_scenes"] = flagged
+                fresh_video.assets_manifest = manifest
+                logger.info(
+                    "quality_gate: %s failed coherence on scenes %s - repairing those, keeping the rest",
+                    fresh_video.id, flagged,
+                )
             session.add(
                 StateTransition(
                     id=uuid.uuid4(),

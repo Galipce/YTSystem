@@ -731,8 +731,32 @@ async def run_asset_gen() -> str | None:
     audio_ext = nvidia_tts.AUDIO_EXT if nvidia_tts.configured() else "mp3"
     pixabay = PixabayClient()
 
+    # quality_gate names the scenes its coherence verdict actually
+    # complained about (see flagged_scene_indices). When it has, every
+    # other scene is kept exactly as it was: same visual, same audio,
+    # same fingerprint - so the assembler reuses those clips untouched
+    # (_clip_is_reusable) and only the repaired ones are re-encoded.
+    #
+    # A re-source used to rebuild all fifty scenes because a complaint
+    # about two frames carried no way to say which two. That is roughly
+    # an hour of work to fix two pictures, against a single-slot stage.
+    #
+    # Empty means the verdict named no frame ("the edit feels
+    # templated"), which is about the whole cut - then everything is
+    # rebuilt, as before.
+    targeted = set((prior_manifest or {}).get("revisual_scenes") or [])
+    prior_scenes = (prior_manifest or {}).get("scenes") or []
+    if targeted:
+        logger.info(
+            "asset_gen: repairing scenes %s for %s, keeping the other %d",
+            sorted(targeted), video_id, max(len(prior_scenes) - len(targeted), 0),
+        )
+
     scene_manifest = []
     for i, scene in enumerate(breakdown["scenes"]):
+        if targeted and i not in targeted and i < len(prior_scenes):
+            scene_manifest.append(prior_scenes[i])
+            continue
         stock_pick = await _pick_stock_asset(
             pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug,
             page=stock_page,
