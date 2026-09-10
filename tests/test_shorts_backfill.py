@@ -88,3 +88,19 @@ def test_both_halves_refuse_when_there_is_nothing_to_do():
     assert "if not segment or not scene_manifest or existing:" in backfill
     assert "if not shorts_scenes or already:" in render
     assert backfill.count("return False") >= 3
+
+
+def test_the_render_branches_on_the_borrowed_file_type():
+    """_borrowable_still returns a still most of the time, but falls back
+    to an .mp4 clip when a video was sourced entirely from footage - which
+    is exactly what these eight were.
+
+    _render_clip puts `-loop 1` on its input and ffmpeg answers an .mp4
+    with "Option loop not found". That cost 257 assemblies over two days
+    on the long-form path; the first version of this backfill reproduced
+    it on 2026-09-11 by calling _render_clip unconditionally."""
+    source = inspect.getsource(renderer.render_shorts_only)
+
+    assert 'visual.suffix.lower() == ".mp4"' in source
+    assert "_render_video_clip(" in source
+    assert "_render_clip(" in source, "stills still take the image path"

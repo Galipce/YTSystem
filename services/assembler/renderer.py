@@ -622,14 +622,20 @@ async def render_shorts_only(video_id) -> bool:
     clip_paths = []
     for i, scene in enumerate(shorts_scenes):
         clip_path = video_dir / f"shorts_clip_{i}.mp4"
-        await _render_clip(
-            video_dir / scene["image"],
-            video_dir / scene["audio"],
-            clip_path,
-            SHORTS_WIDTH,
-            SHORTS_HEIGHT,
-            hook_text=title if i == 0 else None,
-        )
+        visual = video_dir / scene["image"]
+        audio = video_dir / scene["audio"]
+        hook = title if i == 0 else None
+        # A borrowed visual is a still most of the time but not always:
+        # _borrowable_still falls back to a clip when a video was sourced
+        # entirely from footage, which is common on channels whose
+        # searches return video rather than photos. _render_clip puts
+        # `-loop 1` on its input, and ffmpeg answers an .mp4 with "Option
+        # loop not found" - the same failure that cost 257 assemblies over
+        # two days on the long-form path, reproduced here on 2026-09-11.
+        if visual.suffix.lower() == ".mp4":
+            await _render_video_clip(visual, audio, clip_path, SHORTS_WIDTH, SHORTS_HEIGHT, hook)
+        else:
+            await _render_clip(visual, audio, clip_path, SHORTS_WIDTH, SHORTS_HEIGHT, hook)
         clip_paths.append(clip_path)
 
     raw = clip_paths[0] if len(clip_paths) == 1 else video_dir / "shorts_raw.mp4"

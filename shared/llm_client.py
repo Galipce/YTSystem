@@ -149,10 +149,29 @@ DEFAULT_VISION_MODEL = settings.anthropic_vision_model or "claude-haiku-4-5-2025
 #
 # All verified live through this proxy before being listed; timings from
 # 2026-08-30 21:00 UTC.
+# Probed live 2026-09-11, every entry, through this proxy:
+#
+#   gpt-oss-20b      timed out at 90s
+#   deepseek-v4-flash  402, OpenRouter balance exhausted
+#   gpt-oss-120b     410 Gone - "reached its end of life on
+#                    2026-09-03T08:00:00Z". Removed: a dead model is not a
+#                    fallback, it is two guaranteed failed attempts every
+#                    time the chain walks past it.
+#   qwen3-235b       402, same balance
+#
+# So the routed half of this chain is currently unusable end to end, and
+# what actually answers is the direct NVIDIA entry that leads it
+# (nemotron-3-super-120b, verified working the same day). The two 402s
+# clear the moment OpenRouter is funded, which is why they stay.
+# Reordered when the 120b came out: with three entries and two of them on
+# open_router, the NIM one has to sit between them or the chain ends on
+# two same-provider attempts in a row - the exact shape a provider-wide
+# outage turns into wasted round trips. Putting the fast-failing entry
+# first also helps: deepseek returns its 402 in 0.4s, where gpt-oss-20b
+# spent 90s timing out on the day this was measured.
 TEXT_FALLBACK_MODELS = [
-    "anthropic/nvidia_nim/openai/gpt-oss-20b",              # 6.6s
     "anthropic/open_router/deepseek/deepseek-v4-flash",     # 1.7s when funded
-    "anthropic/nvidia_nim/openai/gpt-oss-120b",             # 21.1s
+    "anthropic/nvidia_nim/openai/gpt-oss-20b",              # 6.6s when healthy
     "anthropic/open_router/qwen/qwen3-235b-a22b",           # 3.6s when funded
 ]
 

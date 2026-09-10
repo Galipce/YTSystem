@@ -107,3 +107,17 @@ async def test_unrouted_client_does_not_walk_the_chain(monkeypatch):
 
 async def _noop(_seconds):
     return None
+
+
+def test_no_model_known_to_be_retired_is_still_listed():
+    """A model past end-of-life is not a fallback, it is two guaranteed
+    failed attempts every time the chain walks past it.
+
+    openai/gpt-oss-120b returned 410 "reached its end of life on
+    2026-09-03" and sat in this list for eight days, costing every
+    fallback walk two round trips on the way to something alive."""
+    retired = ["gpt-oss-120b", "nemotron-nano-12b-v2-vl"]
+
+    for chain in (TEXT_FALLBACK_MODELS, VISION_FALLBACK_MODELS):
+        for model in chain:
+            assert not any(dead in model for dead in retired), f"{model} is retired"
