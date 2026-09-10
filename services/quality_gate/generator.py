@@ -321,13 +321,32 @@ async def run_quality_gate() -> dict | None:
         fresh_video.edit_coherence_passed = coherence_passed
         fresh_video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         if resource_it:
-            # Back to the stage that picks visuals. vidpulse_score is
-            # cleared with it: the re-cut is a different edit, so the old
-            # score no longer describes it, and leaving it set would stop
-            # the gate from ever claiming the video again.
+            # Back to the stage that picks visuals. Everything derived
+            # from the old cut is cleared with it, for the same two
+            # reasons each time: the re-cut is a different edit, so the
+            # old value no longer describes it, and a stage that claims
+            # on "this field is still empty" can never pick the video up
+            # again while it is set.
+            #
+            # vidpulse_score was already cleared on that reasoning.
+            # metadata_description was not, and it strands the video:
+            # metadata_gen claims on `metadata_description.is_(None)`, so
+            # after a re-source the video reaches ASSEMBLED with a passing
+            # score and simply sits there - complete, through every gate,
+            # and invisible to the one stage that would advance it to
+            # PENDING_REVIEW. Found live 2026-09-11 with three videos
+            # stranded, one for eleven hours.
+            #
+            # Clearing it is also correct on its own terms rather than
+            # just unblocking the claim: metadata_chapters are real
+            # audio-derived timestamps, and the video that stranded had
+            # gone from 45 scenes to 46, so the old chapters pointed at
+            # the wrong moments in the new cut.
             fresh_video.state = VideoState.ORIGINALITY_PASSED
             fresh_video.vidpulse_score = None
             fresh_video.video_path = None
+            fresh_video.metadata_description = None
+            fresh_video.metadata_chapters = None
             session.add(
                 StateTransition(
                     id=uuid.uuid4(),
