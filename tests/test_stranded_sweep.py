@@ -48,10 +48,18 @@ def test_it_covers_every_state_a_video_can_wait_in():
 
 def test_every_swept_state_has_a_stage_that_owns_it():
     """Releasing a claim is not enough on its own - something has to be
-    told to come and take the video."""
-    source = inspect.getsource(_release_stranded)
+    told to come and take the video.
 
-    for queue in ("script_gen", "originality_gate", "asset_gen", "assembler", "quality_gate"):
+    The mapping lives in _owning_stage, which routes on how far the video
+    actually got rather than on its state alone."""
+    from scheduler.main import _owning_stage
+
+    source = inspect.getsource(_owning_stage)
+
+    for queue in (
+        "script_gen", "originality_gate", "asset_gen",
+        "assembler", "quality_gate", "thumbnail_gen", "metadata_gen",
+    ):
         assert queue in source, f"no owner mapped for {queue}"
 
 
@@ -79,3 +87,62 @@ def test_it_is_loud_rather_than_quietly_self_healing():
 
     assert "logger.warning" in source
     assert "notify_telegram" in source
+
+
+# ── routing by position, not by state ─────────────────────────────────────
+
+def _video(state, *, score=None, thumb=None, metadata=None):
+    import types
+    return types.SimpleNamespace(
+        state=state, vidpulse_score=score, thumbnail_path=thumb, metadata_description=metadata
+    )
+
+
+def test_assembled_routes_by_how_far_the_video_actually_got():
+    """ASSEMBLED belongs to three different stages depending on what the
+    video already has. The first version of this sweep routed on state
+    alone, always re-triggered quality_gate, and quality_gate claims on
+    vidpulse_score being null - so for a scored video it found nothing.
+    Seven finished videos sat four days behind that no-op, with the sweep
+    firing every ten minutes."""
+    from scheduler.main import _owning_stage
+    from shared.models import VideoState
+
+    A = VideoState.ASSEMBLED
+    assert _owning_stage(_video(A, thumb="t"))[0] == "quality_gate"
+    assert _owning_stage(_video(A, score=88.0))[0] == "thumbnail_gen"
+    assert _owning_stage(_video(A, score=88.0, thumb="t"))[0] == "metadata_gen"
+
+
+def test_a_complete_but_unclaimable_video_has_no_owner():
+    """Scored, thumbnailed and carrying metadata means every claim
+    excludes it - a bug, not a wait, and the caller repairs it."""
+    from scheduler.main import _owning_stage
+    from shared.models import VideoState
+
+    assert _owning_stage(_video(VideoState.ASSEMBLED, score=88.0, thumb="t", metadata="d")) is None
+
+
+def test_the_earlier_states_each_have_one_owner():
+    from scheduler.main import _owning_stage
+    from shared.models import VideoState
+
+    for state, queue in [
+        (VideoState.IDEA, "script_gen"),
+        (VideoState.SCRIPTED, "originality_gate"),
+        (VideoState.ORIGINALITY_PASSED, "asset_gen"),
+        (VideoState.ASSETS_READY, "assembler"),
+    ]:
+        assert _owning_stage(_video(state))[0] == queue
+
+
+def test_the_unclaimable_case_clears_the_field_that_blocks_it():
+    """Releasing a claim does not help a video no stage wants. The stale
+    metadata describes a cut a re-source replaced, and its chapters point
+    into a video that no longer exists - clearing it is both the unblock
+    and the right thing to do with it."""
+    source = inspect.getsource(_release_stranded)
+
+    assert "video.metadata_description = None" in source
+    assert "video.metadata_chapters = None" in source
+    assert '("metadata_gen", "generate_metadata")' in source

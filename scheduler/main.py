@@ -188,6 +188,38 @@ def _top_up_count(stale: int, pending: int) -> int:
 STRANDED_AFTER_MINUTES = 180
 
 
+def _owning_stage(video) -> tuple[str, str] | None:
+    """The stage whose claim this video actually matches.
+
+    Routing by state alone is not enough, and ASSEMBLED is why: the same
+    state belongs to quality_gate while vidpulse_score is null, to
+    thumbnail_gen while there is no thumbnail, and to metadata_gen once
+    both exist and the metadata does not. Re-triggering the wrong one is
+    a no-op that looks like work - which is exactly how seven finished
+    videos sat for four days behind a sweep firing every ten minutes.
+
+    None means no stage can claim it at all, which is a bug rather than a
+    wait, and the caller repairs it.
+    """
+    if video.state == VideoState.IDEA:
+        return ("script_gen", "generate_script")
+    if video.state == VideoState.SCRIPTED:
+        return ("originality_gate", "check_originality")
+    if video.state == VideoState.ORIGINALITY_PASSED:
+        return ("asset_gen", "generate_assets")
+    if video.state == VideoState.ASSETS_READY:
+        return ("assembler", "assemble_video")
+
+    # ASSEMBLED, in the order the pipeline walks it.
+    if video.vidpulse_score is None:
+        return ("quality_gate", "check_quality")
+    if video.thumbnail_path is None:
+        return ("thumbnail_gen", "generate_thumbnail")
+    if video.metadata_description is None:
+        return ("metadata_gen", "generate_metadata")
+    return None
+
+
 async def _release_stranded(session, now: datetime) -> None:
     """Find videos in a working state that no stage can pick up, and make
     them claimable again.
@@ -226,19 +258,39 @@ async def _release_stranded(session, now: datetime) -> None:
     if not rows:
         return
 
-    owner = {
-        VideoState.IDEA: ("script_gen", "generate_script"),
-        VideoState.SCRIPTED: ("originality_gate", "check_originality"),
-        VideoState.ORIGINALITY_PASSED: ("asset_gen", "generate_assets"),
-        VideoState.ASSETS_READY: ("assembler", "assemble_video"),
-        VideoState.ASSEMBLED: ("quality_gate", "check_quality"),
-    }
-
     for video in rows:
         waited = int((now - video.updated_at).total_seconds() / 60)
         if video.claimed_at is not None:
             video.claimed_at = None
-        queue_name, function_name = owner[video.state]
+
+        owner = _owning_stage(video)
+        if owner is None:
+            # Complete: scored, thumbnailed, and carrying metadata - so
+            # every stage's claim excludes it and nothing can move it.
+            #
+            # This is the case the first version of the sweep got wrong.
+            # It routed by state alone, saw ASSEMBLED and re-triggered
+            # quality_gate, which claims on vidpulse_score being null and
+            # therefore found nothing - every ten minutes, for four days,
+            # while seven finished videos sat waiting. That is the same
+            # mistake STALE_CHECKS makes, reproduced in the thing written
+            # to catch it.
+            #
+            # The metadata is stale by definition here: it describes a cut
+            # that a coherence re-source replaced, and its chapters are
+            # timestamps into a video that no longer exists. Clearing it
+            # both unblocks metadata_gen's claim and is the correct thing
+            # to do with it.
+            video.metadata_description = None
+            video.metadata_chapters = None
+            owner = ("metadata_gen", "generate_metadata")
+            logger.warning(
+                "self_heal: %s was complete but unclaimable for %d minutes - stale metadata "
+                "cleared so metadata_gen can take it",
+                video.id, waited,
+            )
+
+        queue_name, function_name = owner
         pending = await queue_depth(queue_name)
         if pending < STALE_ENQUEUE_CEILING:
             await enqueue(function_name, queue_name=queue_name)
