@@ -197,6 +197,27 @@ async def _render_clip(
     height: int,
     hook_text: str | None = None,
 ) -> None:
+    # A video handed to the still renderer is a real and recurring
+    # mistake, not a caller error worth catching once.
+    #
+    # asset_gen borrows a long-form visual whenever it cannot generate
+    # one, and _borrowable_still falls back to an .mp4 clip when a video
+    # was sourced entirely from footage - so a manifest entry named
+    # "image" is quite often "scene_0.mp4". This renderer puts `-loop 1`
+    # on its input and ffmpeg answers "Option loop not found", taking the
+    # whole assemble_video job down and discarding the long-form render
+    # finished moments earlier in the same call.
+    #
+    # That has now been found three separate times: on the long-form
+    # scene loop (257 failed assemblies over two days), in the Shorts
+    # backfill, and on the main Shorts path here. Two of those were fixed
+    # by adding a branch at the call site, and the third call site still
+    # had the bug. Dispatching here ends the class: every caller, present
+    # and future, gets the right renderer for the file it actually has.
+    if image_path.suffix.lower() == ".mp4":
+        await _render_video_clip(image_path, audio_path, out_path, width, height, hook_text)
+        return
+
     duration = await _ffprobe_duration(audio_path)
     # d=1 + matching input/output framerate advances the zoom by one step
     # per real frame; d=<total frames> (the previous, buggy version) made
