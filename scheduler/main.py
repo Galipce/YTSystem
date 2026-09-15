@@ -34,6 +34,64 @@ async def heartbeat(ctx) -> None:
         await r.aclose()
 
 
+async def check_youtube_tokens(ctx) -> None:
+    """Exercise every channel's refresh token and say so when one is dead.
+
+    The OAuth consent screen is deliberately left in "Testing" mode
+    (CLAUDE.md section 6), which expires a refresh token about every
+    seven days, and the owner renews them by hand. Nothing checked them,
+    so the failure surfaced only when a stage tried to use one - and the
+    stages that use them are the last ones in the pipeline. On 2026-09-15
+    delta_ledger and the Petrichor livestream had both been dead for some
+    time before anyone noticed; the livestream had been off air.
+
+    Deliberately a real token exchange rather than a stored expiry date.
+    A token can be revoked, or the whole OAuth client can change, and
+    neither shows up in a timestamp. One exchange per channel per day
+    costs nothing and is the only answer that cannot be stale.
+    """
+    import httpx
+
+    async with get_session() as session:
+        channels = list((await session.execute(select(Channel))).scalars().all())
+
+    dead = []
+    async with httpx.AsyncClient(timeout=30) as client:
+        for channel in channels:
+            if not (channel.youtube_refresh_token and channel.youtube_client_id):
+                continue
+            try:
+                response = await client.post(
+                    "https://oauth2.googleapis.com/token",
+                    data={
+                        "client_id": channel.youtube_client_id,
+                        "client_secret": channel.youtube_client_secret,
+                        "refresh_token": channel.youtube_refresh_token,
+                        "grant_type": "refresh_token",
+                    },
+                )
+                if response.status_code != 200:
+                    dead.append((channel.slug, response.text[:120]))
+            except Exception as exc:
+                dead.append((channel.slug, f"{type(exc).__name__}: {exc}"[:120]))
+
+    if not dead:
+        logger.info("token check: all %d channel token(s) still valid", len(channels))
+        return
+
+    for slug, detail in dead:
+        logger.error("token check: %s cannot refresh its YouTube token - %s", slug, detail)
+
+    await notify_telegram(
+        "🔑 YTSystem: "
+        + ", ".join(slug for slug, _ in dead)
+        + " cannot refresh their YouTube token. Uploads and analytics for "
+        "those channels are stopped until it is renewed "
+        "(config/get_youtube_token.py). The consent screen is in Testing "
+        "mode, so this is expected roughly weekly."
+    )
+
+
 async def _active_channels(session) -> list[Channel]:
     result = await session.execute(select(Channel).where(Channel.status == "active"))
     return list(result.scalars().all())
@@ -753,6 +811,9 @@ class WorkerSettings:
         # Video.uploaded_at (+48h/+7d), not a fixed daily slot they must
         # hit precisely - one daily check each is enough to never miss a
         # window by more than a day.
+        # Daily, and early: a dead token stops uploads and analytics,
+        # and the renewal is a manual browser step the owner has to do.
+        cron(check_youtube_tokens, hour={7}, minute={0}),
         cron(trigger_analytics_collector, hour={21}, minute={0}),
         cron(trigger_performance_analyzer, hour={21}, minute={30}),
         # Catch-up sweep for missed/crashed cron ticks - see self_heal_pipeline's
