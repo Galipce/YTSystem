@@ -552,6 +552,20 @@ async def _synthesize_cached(tts, text: str, voice_id: str, path: Path) -> bytes
     return audio
 
 
+def _already_closes_with(last_scene: dict, cta_line: str) -> bool:
+    """True when the final scene's narration already ends on the CTA line.
+
+    Whitespace is normalised because the script and the cta_line field
+    come from the same model call but not the same string - line breaks
+    and double spaces differ. endswith rather than equality because the
+    closing scene sometimes carries a sentence of lead-in before the
+    same final line.
+    """
+    spoken = " ".join((last_scene.get("narration") or "").split())
+    closing = " ".join((cta_line or "").split())
+    return bool(closing) and spoken.endswith(closing)
+
+
 def _borrowable_still(scene_manifest: list[dict], video_dir: Path, index: int) -> Path | None:
     """A long-form visual to reuse when none can be generated.
 
@@ -848,7 +862,25 @@ async def run_asset_gen() -> str | None:
     # closing narration plays over a natural extension of what's already
     # on screen - no cut, no black screen, no separate outro card (see
     # services/assembler for how the video-side keeps this seamless).
-    if cta_line and scene_manifest:
+    # Not when the script already ends on it. script_gen writes the
+    # closing beat into cta_line AND often ends the script with that same
+    # sentence, so the breakdown's final scene already carries it -
+    # appending the CTA scene then speaks the line twice, back to back,
+    # over the same picture.
+    #
+    # Found 2026-09-17 from a viewer comment on a published video
+    # (NjQZRC07TQA): "What that inventory number says on the next call -
+    # I'll be watching." plays as scene 22 and again as scene 23. 55 of
+    # 100 videos in the database carry it, 15 of them already live.
+    #
+    # Compared on normalised whitespace, and with endswith as well as
+    # equality: the final scene sometimes carries a lead-in sentence plus
+    # the closing line rather than the line alone.
+    if cta_line and scene_manifest and _already_closes_with(scene_manifest[-1], cta_line):
+        logger.info(
+            "asset_gen: script already ends on the CTA line for %s - not adding it twice", video_id
+        )
+    elif cta_line and scene_manifest:
         last_scene = scene_manifest[-1]
         cta_audio_name = f"cta.{audio_ext}"
         await _synthesize_cached(tts, cta_line, voice_id, video_dir / cta_audio_name)
