@@ -310,8 +310,24 @@ async def _release_stranded(session, now: datetime) -> None:
         VideoState.ASSETS_READY,
         VideoState.ASSEMBLED,
     ]
+    # Active channels only. A paused channel's videos are waiting on
+    # purpose - claim_oldest_video filters on Channel.status, so no stage
+    # can take them and nothing is wrong with that.
+    #
+    # Without this the sweep treats every one of them as stranded, every
+    # ten minutes, forever: release the claim, re-trigger the stage, the
+    # stage skips it because the channel is paused, repeat. Measured
+    # 2026-09-17 after mind_patterns was paused to let delta_ledger
+    # through - 179 warnings across 28 videos in three hours, and once
+    # Telegram is configured that is 179 notifications saying nothing.
     rows = (await session.execute(
-        select(Video).where(Video.state.in_(working_states), Video.updated_at < stuck_before)
+        select(Video)
+        .join(Channel, Video.channel_id == Channel.id)
+        .where(
+            Channel.status == "active",
+            Video.state.in_(working_states),
+            Video.updated_at < stuck_before,
+        )
     )).scalars().all()
     if not rows:
         return

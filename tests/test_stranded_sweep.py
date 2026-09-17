@@ -146,3 +146,19 @@ def test_the_unclaimable_case_clears_the_field_that_blocks_it():
     assert "video.metadata_description = None" in source
     assert "video.metadata_chapters = None" in source
     assert '("metadata_gen", "generate_metadata")' in source
+
+
+def test_a_paused_channels_videos_are_not_treated_as_stranded():
+    """claim_oldest_video filters on Channel.status, so a paused
+    channel's videos cannot be claimed by design - they are waiting, not
+    stuck.
+
+    Without this the sweep releases their claims and re-triggers their
+    stage every ten minutes forever, and the stage skips them every time.
+    Measured 2026-09-17 after mind_patterns was paused to let
+    delta_ledger through: 179 warnings across 28 videos in three hours,
+    each one a Telegram notification once that is configured."""
+    source = inspect.getsource(_release_stranded)
+
+    assert 'Channel.status == "active"' in source
+    assert "join(Channel" in source
