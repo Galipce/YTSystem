@@ -74,3 +74,65 @@ def test_the_guard_runs_before_the_cta_scene_is_appended():
     append = source.index("scene_manifest.append(cta_scene)")
 
     assert guard < append, "the check has to come before the append"
+
+
+# ── the breakdown repeats the line on its own ─────────────────────────────
+
+def test_a_repeated_tail_is_collapsed_to_one():
+    """The CTA guard was not enough. The breakdown emits the closing line
+    several times by itself: on 5444f041 the same 91-character line came
+    back as four consecutive scenes, and one video repeats it eight
+    times."""
+    from services.asset_gen.generator import _collapse_repeated_tail
+
+    scenes = [{"narration": "body"}] + [{"narration": CTA} for _ in range(4)]
+
+    removed = _collapse_repeated_tail(scenes)
+
+    assert removed == 3
+    assert [s["narration"] for s in scenes] == ["body", CTA]
+
+
+def test_whitespace_differences_are_still_the_same_line():
+    from services.asset_gen.generator import _collapse_repeated_tail
+
+    scenes = [{"narration": "body"}, {"narration": CTA}, {"narration": CTA.replace(" ", "  ")}]
+
+    assert _collapse_repeated_tail(scenes) == 1
+
+
+def test_a_normal_ending_is_untouched():
+    from services.asset_gen.generator import _collapse_repeated_tail
+
+    scenes = [{"narration": "one"}, {"narration": "two"}, {"narration": "three"}]
+
+    assert _collapse_repeated_tail(scenes) == 0
+    assert len(scenes) == 3
+
+
+def test_a_single_scene_video_is_safe():
+    from services.asset_gen.generator import _collapse_repeated_tail
+
+    scenes = [{"narration": "only"}]
+
+    assert _collapse_repeated_tail(scenes) == 0
+    assert len(scenes) == 1
+
+
+def test_empty_narrations_are_not_treated_as_repeats():
+    """Two scenes with no narration are not the same line said twice."""
+    from services.asset_gen.generator import _collapse_repeated_tail
+
+    scenes = [{"narration": "body"}, {"narration": ""}, {"narration": ""}]
+
+    assert _collapse_repeated_tail(scenes) == 0
+
+
+def test_the_collapse_runs_before_the_manifest_is_written():
+    """A repeat that reaches the manifest reaches the render."""
+    source = inspect.getsource(run_asset_gen)
+
+    collapse = source.index("_collapse_repeated_tail(scene_manifest)")
+    write = source.index('"scenes": scene_manifest')
+
+    assert collapse < write

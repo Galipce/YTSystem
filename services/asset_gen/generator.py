@@ -552,6 +552,37 @@ async def _synthesize_cached(tts, text: str, voice_id: str, path: Path) -> bytes
     return audio
 
 
+def _collapse_repeated_tail(scene_manifest: list[dict]) -> int:
+    """Keep one of however many identical trailing scenes there are.
+
+    The CTA guard covers the case where the script's last scene already
+    carries the closing line and asset_gen would add it once more. It
+    does not cover what the breakdown does on its own: on 5444f041 the
+    same 91-character closing line came back as four consecutive scenes,
+    and one video repeats it eight times.
+
+    Dropping them here rather than fixing the prompt is deliberate - the
+    prompt can be improved and still regress, and the cost of shipping
+    the defect is high enough (a viewer complained on a published video,
+    and repetition is the inauthentic-content shape CLAUDE.md section 2
+    is built around) that it should not depend on a model behaving.
+
+    Returns how many were removed, and mutates the list in place.
+    """
+    def spoken(scene: dict) -> str:
+        return " ".join((scene.get("narration") or "").split())
+
+    if len(scene_manifest) < 2 or not spoken(scene_manifest[-1]):
+        return 0
+
+    last = spoken(scene_manifest[-1])
+    removed = 0
+    while len(scene_manifest) > 1 and spoken(scene_manifest[-2]) == last:
+        scene_manifest.pop()
+        removed += 1
+    return removed
+
+
 def _already_closes_with(last_scene: dict, cta_line: str) -> bool:
     """True when the final scene's narration already ends on the CTA line.
 
@@ -894,6 +925,13 @@ async def run_asset_gen() -> str | None:
             if key in last_scene:
                 cta_scene[key] = last_scene[key]
         scene_manifest.append(cta_scene)
+
+    collapsed = _collapse_repeated_tail(scene_manifest)
+    if collapsed:
+        logger.warning(
+            "asset_gen: %s ended on %d repeats of the same line - kept one",
+            video_id, collapsed + 1,
+        )
 
     # Shorts cut gets its own per-scene image+audio, mirroring the
     # long-form loop above - NOT one static image over the whole segment
