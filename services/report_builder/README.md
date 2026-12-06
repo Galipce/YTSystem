@@ -10,7 +10,7 @@ CLAUDE.md section 7), so bulletins survive redeploys but aren't versioned
 in the repo. Copy out anything worth keeping long-term.
 
 Runs as its own arq worker on the `report_builder` queue (see
-`docs/adr/0002-phase1-service-topology.md`); `scheduler` enqueues
+`docs/decisions/0002-phase1-service-topology.md`); `scheduler` enqueues
 `build_report` weekly, after `niche_analyzer` has run.
 
 Run locally: `docker compose up report_builder`

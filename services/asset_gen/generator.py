@@ -4,7 +4,7 @@ a dedicated image+audio pair for the Shorts cut. Writes an
 `assets_manifest` (relative paths under data/media/<video_id>/) and moves
 the video to ASSETS_READY. `assembler` renders the actual mp4 from this.
 
-Per-scene visual sourcing (docs/adr/0019): real royalty-free stock (Pixabay
+Per-scene visual sourcing (docs/decisions/0019): real royalty-free stock (Pixabay
 video, then image) is tried first, validated by a vision-LLM relevance
 check against the scene's narration; only scenes with no passing stock
 candidate fall back to Kie.ai AI generation. This keeps the assembled

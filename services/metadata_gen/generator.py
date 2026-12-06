@@ -3,7 +3,7 @@ A/B title variants, description, tags, and chapter markers. Chapter
 timestamps are computed from the real per-scene audio durations (ffprobe),
 never invented by the LLM. Also generates YouTube's native per-language
 `localizations` (title+description, text-only - not dubbed audio, see
-docs/adr/0020) for LOCALIZATION_LANGUAGES; a translation failure doesn't
+docs/decisions/0020) for LOCALIZATION_LANGUAGES; a translation failure doesn't
 block the video from reaching PENDING_REVIEW, it just ships without
 localizations that run. Advances state to PENDING_REVIEW - the last
 automated stage before the human review gate.

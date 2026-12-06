@@ -6,7 +6,7 @@ keyword seeds) + a YouTube `mostPopular` US trending snapshot (via
 `shared.youtube_client`). Writes rows to the `trend_snapshots` table.
 
 Runs as its own arq worker on the `trend_collector` queue (see
-`docs/adr/0002-phase1-service-topology.md`); `scheduler` enqueues
+`docs/decisions/0002-phase1-service-topology.md`); `scheduler` enqueues
 `collect_trends` on a cron.
 
 **Known risk:** Google Trends via `pytrends` is an unofficial scraper and

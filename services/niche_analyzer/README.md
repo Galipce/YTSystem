@@ -12,7 +12,7 @@ policy risk (inverted) 10 + multilingual scalability 10 (both from
 Decision rule per CLAUDE.md: score >= 70 -> pilot channel candidate.
 
 Runs as its own arq worker on the `niche_analyzer` queue (see
-`docs/adr/0002-phase1-service-topology.md`); `scheduler` enqueues
+`docs/decisions/0002-phase1-service-topology.md`); `scheduler` enqueues
 `analyze_niches` daily, after `trend_collector` has run.
 
 Run locally: `docker compose up niche_analyzer`

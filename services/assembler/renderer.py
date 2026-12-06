@@ -3,7 +3,7 @@ one clip per scene concatenated into the long-form video, plus a separate
 vertical clip for the Shorts cut. Each scene's clip is either a
 Ken-Burns-style pan/zoom over a still image (AI-generated or a Pixabay
 stock photo) or a scaled/trimmed real Pixabay stock video clip, per that
-scene's `source` (see services/asset_gen/generator.py, docs/adr/0019).
+scene's `source` (see services/asset_gen/generator.py, docs/decisions/0019).
 
 The opening scene gets the video's title burned in as an on-screen hook
 for the first few seconds (retention: viewers decide whether to keep
@@ -436,7 +436,7 @@ async def run_assembler() -> str | None:
     # CTA/loudnorm/shorts passes is many minutes of ffmpeg subprocesses
     # with no DB activity in between; holding a transaction open across
     # all of it risks the same dropped-connection failure found in
-    # asset_gen (docs/adr/0019 follow-up fix). Fetch-then-release, do the
+    # asset_gen (docs/decisions/0019 follow-up fix). Fetch-then-release, do the
     # slow work, then a fresh session just to write results.
     video_dir = MEDIA_ROOT / str(video_id)
     scenes = manifest["scenes"]

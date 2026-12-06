@@ -5,7 +5,7 @@ YouTube Official Blog RSS (`blog.youtube/rss`) + Creator Insider's channel
 RSS feed. New entries (deduped by URL) land in `policy_updates`.
 
 Runs as its own arq worker on the `platform_watcher` queue (see
-`docs/adr/0002-phase1-service-topology.md`); `scheduler` enqueues
+`docs/decisions/0002-phase1-service-topology.md`); `scheduler` enqueues
 `watch_platform` on a cron.
 
 **Scope note:** M1 stores raw title/link/publish-date only — no AI

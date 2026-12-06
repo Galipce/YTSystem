@@ -4,7 +4,7 @@
 # categories with real YouTube data before merging any of them — the v3
 # attempt pre-merged finance+tech based on the scorer's own judgment,
 # and the user asked to see broader options scored empirically instead
-# of merged on assumption. See docs/adr/0004-broaden-category-research.md.
+# of merged on assumption. See docs/decisions/0004-broaden-category-research.md.
 #
 # Each is still a trend-reactive FORMAT (not a fixed topic list) — the
 # specific daily video subject comes from trend_collector's/

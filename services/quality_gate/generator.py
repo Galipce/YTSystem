@@ -5,7 +5,7 @@ being set (pass or fail) marks a video as "already gated" so it's never
 re-picked up; a video that fails stays blocked (moved to REJECTED, exactly
 like a human-rejected video) rather than silently retried forever.
 
-Extended (docs/adr/0019) with two more gate dimensions alongside the
+Extended (docs/decisions/0019) with two more gate dimensions alongside the
 VidPulse Pulse Score, both aimed at the same "inauthentic content" risk:
 an `ai_visual_ratio` ceiling (assembler-computed share of runtime that's
 unedited AI-generated visuals rather than real stock), and an
@@ -158,7 +158,7 @@ async def _coherence_retries_so_far(session, video_id) -> int:
 
 def _evaluate(pulse_score: float, hook_score: float, ai_visual_ratio: float | None) -> tuple[bool, str | None]:
     """Independent bars, any one failing blocks the video - see
-    docs/adr/0015 (pulse_score/hook_score) and docs/adr/0019
+    docs/decisions/0015 (pulse_score/hook_score) and docs/decisions/0019
     (ai_visual_ratio)."""
     if pulse_score < settings.vidpulse_score_threshold:
         return False, f"pulse_score {pulse_score:.1f} < threshold {settings.vidpulse_score_threshold:.1f}"

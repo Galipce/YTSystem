@@ -54,7 +54,7 @@ stock_footage:
   provider: pixabay
   adapter: shared/pixabay_client.py
   notes: >
-    Added 2026-08-04 (docs/adr/0019) - real royalty-free stock
+    Added 2026-08-04 (docs/decisions/0019) - real royalty-free stock
     photo/video, tried before AI generation for every asset_gen scene, to
     keep the assembled video's AI-generated-visual share down (see
     ai_visual_ratio_max in shared/config.py). Free API key, 100
@@ -70,7 +70,7 @@ content_relevance_check:
   model: claude-opus-4-8
   adapter: shared/llm_client.py (generate_json_vision)
   notes: >
-    Added 2026-08-04 (docs/adr/0019). Two call sites: asset_gen's
+    Added 2026-08-04 (docs/decisions/0019). Two call sites: asset_gen's
     per-scene stock-candidate relevance check (does this Pixabay
     photo/video genuinely match the narration), and quality_gate's
     edit-coherence check (does the finished cut, sampled at ~8 frames,

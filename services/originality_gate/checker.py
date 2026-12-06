@@ -12,7 +12,7 @@ small enough to run inside a plain worker container.
 Threshold is a heuristic (see ORIGINALITY_THRESHOLD below) calibrated on
 the first two real generated scripts in this channel (Kahneman/loss-aversion
 vs. Ainsworth/attachment) rather than guessed blind - see
-docs/adr/0005-originality-gate-embeddings.md for the actual numbers. It
+docs/decisions/0005-originality-gate-embeddings.md for the actual numbers. It
 should be revisited once more real scripts exist.
 """
 

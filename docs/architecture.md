@@ -1,0 +1,78 @@
+# Architecture
+
+> Filled at bootstrap (2026-12-06) from the code. Describes what exists; the target picture is at
+> the end. Agents read this before planning.
+
+## System overview
+
+A pipeline of single-purpose Python 3.12 services, each an arq worker on its own redis queue,
+sharing one Postgres database whose `videos.state` column is the pipeline's state machine
+(`docs/domain.md`, BR-1). `scheduler` only enqueues (cron triggers, self-heal, stranded sweep) and
+does no work itself (ADR 0002). A FastAPI + Jinja2 dashboard shows Phase 1 data, the pipeline, and
+hosts the human review gate. Everything runs under `docker-compose` (one container per service,
+`restart: unless-stopped`) on one VPS, deployed by Dokploy from `master`. Chosen for isolation and
+independent retries per stage without a heavier orchestrator.
+
+External dependencies, all behind adapters in `shared/`: YouTube Data + Analytics API, build.nvidia.com
+(free NIM text/vision models + Magpie TTS), a free-claude-code proxy (Anthropic-compatible API to
+free models), ElevenLabs (fallback TTS), Kie.ai (paid image generation), Pixabay (free stock),
+VidPulse (sibling deployment on the same VPS: video quality score), Telegram (ops alerts).
+
+## Modules / components and ownership
+
+| Module | Single responsibility | Owns |
+|---|---|---|
+| `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client`, `tts_client`, `nvidia_client`, `nvidia_tts`, `kie_client`, `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
+| `scheduler/` | Cron triggers, self-heal, stranded sweep, daily token check | Nothing — enqueues only |
+| `services/trend_collector` | Google Trends + YouTube trending/autocomplete per country | `trend_snapshots` |
+| `services/platform_watcher` | YouTube blog / Creator Insider RSS + AI summary | `policy_updates` |
+| `services/competitor_scout` | Competitor channel/video scan (yt-dlp, zero quota) | competitor insights |
+| `services/niche_analyzer` | Niche scoring model (BR-11) | `niche_scores` |
+| `services/report_builder` | Weekly bulletin | `data/bulletins/` |
+| `services/idea_gen` | Daily brief per channel (sub-niche rotation, trends, lessons) | `IDEA` videos |
+| `services/script_gen` | Narration script from a brief | `SCRIPTED` |
+| `services/originality_gate` | Embedding similarity gate (BR-2) | `ORIGINALITY_PASSED` / originality score |
+| `services/asset_gen` | Scene split, stock/AI visuals, TTS narration | `ASSETS_READY`, the manifest |
+| `services/assembler` | ffmpeg assembly, hook text, CTA overlay, Shorts cut | `ASSEMBLED`, rendered files |
+| `services/thumbnail_gen` | Thumbnail image + burned text | thumbnail |
+| `services/quality_gate` | VidPulse score + edit coherence (BR-3) | quality fields, `REJECTED` |
+| `services/metadata_gen` | Titles (A/B), description, tags, chapters, localizations | `PENDING_REVIEW` |
+| `services/uploader` | Resumable unlisted upload + thumbnail (BR-5, BR-6) | `UPLOADED`, `youtube_video_id` |
+| `services/analytics_collector` | Analytics pulls at +48h / +7d (BR-10) | `video_analytics` |
+| `services/performance_analyzer` | Classifies performance, writes lessons | `performance_lessons`, `ANALYZED` |
+| `dashboard/` | Phase 1 views, pipeline view, review gate, manual VidPulse analysis | Review decisions |
+
+Not built: `publisher` (unlisted → public at geo prime time); until then the owner publishes by hand.
+
+## Communication rules
+
+- Services talk **only** through Postgres state and by enqueueing a job on another service's redis
+  queue (by queue name, `shared/queue.py`). No service calls another service's code.
+- A stage moves a video forward by writing its state (and a `state_transitions` row); on failure the
+  video stays where it is.
+- Every outbound call (LLM, TTS, image, stock, YouTube, VidPulse, Telegram) goes through its adapter
+  in `shared/`. Model/provider choice is configuration (`shared/config.py`, `channels` columns), so a
+  model change is a one-line config change.
+
+## Forbidden dependencies (make them testable)
+
+- **FD-1** `services/<a>` never imports `services/<b>`.
+- **FD-2** `shared/` never imports `services/`, `dashboard/` or `scheduler/`.
+- **FD-3** No service or dashboard code calls an external API or SDK directly — only through a
+  `shared/` adapter.
+- **Known exception (2026-12-06):** `dashboard/app/main.py:15` imports
+  `services.uploader.generator` for the manual upload trigger. Recorded in `specs/backlog.md` to be
+  replaced by enqueueing on the uploader's queue; no new exception may be added.
+
+## Deliberately out of scope
+
+- Release/deploy automation beyond Dokploy's git-triggered redeploy (ANEW scope boundary).
+- Automatic unlisted → public promotion until the first-10-videos review (BR-5) is revisited.
+- Paid infrastructure (managed DB, object storage, GPU hosting) — cost principle, `docs/domain.md`.
+
+## Target picture (from the original project constitution)
+
+Phase 1 adds `ai_model_scout` (tracks state-of-the-art and cost of generation models, updates model
+config). Phase 2 completes `publisher` and multi-language audio tracks. Planned repo shape:
+`services/<name>/` per agent, `dashboard/`, `shared/`, `config/`, `prompts/`, `data/`, `docs/`, `tests/`.
+Historical milestones M0–M4 are recorded in `docs/current-state.md`; new work is planned as specs.

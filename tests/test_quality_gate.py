@@ -23,7 +23,7 @@ def test_evaluate_fails_on_weak_hook_even_with_good_aggregate():
 
 
 def test_evaluate_fails_on_too_much_ai_visual_even_when_scores_are_strong():
-    """docs/adr/0019's third bar, which had no test: a video can score
+    """docs/decisions/0019's third bar, which had no test: a video can score
     well and still be exactly the AI-slideshow pattern YouTube's
     inauthentic-content enforcement targets (CLAUDE.md section 2)."""
     over = settings.ai_visual_ratio_max + 0.05

@@ -1,0 +1,76 @@
+# Conventions
+
+> Filled at bootstrap (2026-12-06). Only rules that are real: every rule here should be
+> either enforced by tooling (preferred) or checked in review. Aspirations don't belong here.
+
+## Language
+- Chat language (interviews, sessions): Turkish
+- Document language (docs/, specs, plans, ADRs, review and verify reports): English
+- Always English (protocol, not prose): ANEW core files, template headings and field labels,
+  `Status:` values (Draft / Approved / In progress / Shipped), `Approved by / on:`, `Source:`.
+- Code identifiers, branch names, commit messages: English. Prompts sent to models: English unless
+  the output is for the Turkish-speaking owner (e.g. dashboard summaries).
+- Agent messages (handoff summaries, refusals, `Next:` lines): chat language; command names, file
+  paths and protocol fields verbatim.
+
+## Language & framework versions
+Python 3.12 (`python:3.12-slim` images) · FastAPI 0.111 · arq 0.26 · redis-py 5.0 · SQLAlchemy 2.0
+(async, asyncpg 0.29) · Alembic 1.13 · Pydantic 2 · pytest 8 + pytest-asyncio 0.23 · Postgres 16 ·
+Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
+(`docs/security.md`, Dependencies). `anthropic`, `openai`, `nvidia-riva-client` are unpinned today
+(backlog B-1).
+
+## Naming
+- Service: `services/<snake_case>/` with `main.py` (arq `WorkerSettings`), `generator.py` (the
+  work), `Dockerfile`, `requirements.txt`, `README.md`; registered in `docker-compose.yml`.
+- Prompts: `prompts/<service>/v<N>.md` or `prompts/<service>/<channel_slug>_v<N>.md`; code names
+  the version explicitly. A changed prompt is a new version file, not an edit of a live one.
+- Every new service ships with its own Dockerfile, a healthcheck, a `README.md` and at least a
+  smoke test, and gets `restart: unless-stopped` in `docker-compose.yml`.
+- Per-channel config: `config/channels/<slug>/`; the `channels` table is the source of truth for
+  values the code reads.
+- Migrations: `alembic/versions/NNNN_<description>.py`, sequential.
+- Tests: `tests/test_<topic>.py`, test names state the behavior (`test_a_paused_channel_...`).
+- ADRs: `docs/decisions/NNNN-<title>.md` (next number via the ADR workflow).
+
+## Error handling
+- Classify before retrying: a permanent error (bad request, unknown model, content refused) is
+  not retried; a transient one (timeout, 429, 5xx) is retried with backoff and falls through the
+  provider chain (`shared/llm_client.py`, `_is_permanent`).
+- A failed stage leaves the video in its current state with the reason logged; it never advances
+  silently. Self-heal / stranded sweep re-trigger it.
+- An optional step's failure never destroys the main output (a failed Shorts cut or thumbnail
+  keeps the long-form video).
+- Model output is untrusted input: parse leniently, then validate against the schema; a missing
+  key is an error, not a default.
+- Ops failures that need a human go to Telegram (`shared/notify.py`); secrets never appear in
+  messages or logs.
+
+## Data rules
+- Timestamps are timezone-aware UTC.
+- Primary keys are UUIDs.
+- Record reality, then the DB: commit the DB right after the real-world action succeeds (e.g. the
+  upload) and before best-effort follow-ups, so a later failure never desyncs DB and YouTube.
+- Large media and caches never enter git (`data/`, rendered video); small text reports may.
+
+## Known traps
+- Dokploy wipes `.env` on every git-triggered redeploy (back to an 11-line default, all secrets
+  gone) — after every deploy check `wc -l .env` and restore before rebuilding — from docs/current-state.md.
+- The local `.env` has `POSTGRES_HOST=localhost` / `REDIS_URL=redis://localhost:6379/0` — wrong on
+  the VPS (`postgres`, `redis://redis:6379/0`); fix both after restoring from a local copy — from docs/current-state.md.
+- `docker compose` without `-p <project>` on the VPS creates a second, empty stack — always pass
+  `-p ytsystem-ytsystem-dzhghz` (VidPulse: `-p vidpulse`) — from docs/current-state.md.
+- Free models answer with prose, fenced blocks, Python `True`/`None` or bare `yes` instead of
+  JSON — always go through `_loads_lenient` + schema check — from git history 2026-08/09.
+- Free vision models can be no better than a coin flip — benchmark a model before it enters the
+  vision chain (see `nvidia_vision_models` in `shared/config.py`) — from git history 2026-09.
+- Magpie TTS rejects text over 400 chars; Kie.ai can return an empty result body — split narration
+  and treat empty results as a named failure — from git history 2026-09.
+- OAuth consent in "Testing" → refresh tokens expire in ~7 days; the scheduler checks them daily —
+  re-mint with `config/get_youtube_token.py` — from BR-5.
+
+## Enforced by tooling
+- `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
+  real API) and the repo mounted read-only (`docs/testing.md`).
+- `tests/test_queue_isolation.py`: no two workers share a queue.
+- No linter/formatter yet (`ruff` is backlog B-5).

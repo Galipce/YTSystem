@@ -20,7 +20,7 @@ becomes `originality_score = (1 - max_similarity) * 100`.
 The threshold is a heuristic, not a CLAUDE.md-specified number — it was
 calibrated against the actual similarity between the channel's first two
 real scripts (different psychology concepts) rather than guessed blind; see
-`docs/adr/0005-originality-gate-embeddings.md`. Revisit once more real
+`docs/decisions/0005-originality-gate-embeddings.md`. Revisit once more real
 scripts exist.
 
 Every decision (pass or block) is logged as a `state_transitions` row with

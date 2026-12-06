@@ -1,7 +1,7 @@
 """arq scheduler: runs cron jobs only, never queue-consumed job functions.
 
 Cron jobs here don't do the work themselves — they enqueue a trigger job
-onto each Phase 1 service's own queue (docs/adr/0002-phase1-service-topology.md),
+onto each Phase 1 service's own queue (docs/decisions/0002-phase1-service-topology.md),
 so scheduling stays centralized while each service's container does its
 own thing in isolation.
 """

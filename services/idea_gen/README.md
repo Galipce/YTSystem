@@ -11,7 +11,7 @@ a repeat.
 Writes a new `videos` row in state `IDEA` + a `state_transitions` row.
 
 Runs as its own arq worker on the `idea_gen` queue (see
-`docs/adr/0002-phase1-service-topology.md`); `scheduler` enqueues
+`docs/decisions/0002-phase1-service-topology.md`); `scheduler` enqueues
 `generate_idea` daily, before `script_gen` runs.
 
 Run locally: `docker compose up idea_gen`

@@ -8,7 +8,7 @@ narration slice, (b) an image generation prompt, and (c) a stock-footage
 search query. Real royalty-free stock photo/video (searched by the query
 you write) is tried first for each scene; the image prompt is only used
 as a fallback when no stock result genuinely matches — see
-`docs/adr/0019-stock-footage-relevance-and-edit-checks.md` for why (a
+`docs/decisions/0019-stock-footage-relevance-and-edit-checks.md` for why (a
 video built entirely from AI-generated visuals is exactly the pattern
 YouTube's 2026 inauthentic-content enforcement targets).
 

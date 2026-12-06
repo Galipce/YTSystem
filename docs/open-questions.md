@@ -37,7 +37,7 @@ As of ADR 0003 (2026-07-24), RPM is further approximated as base-US-RPM × a per
 
 ## 7. Pixabay attribution requirement is ambiguously sourced
 
-Pixabay's Content License page states attribution is not legally required for commercial use of images/video from the API. At least one third-party API-integration guide (surfaced via web search, not Pixabay's own docs) claims the API's separate *Terms of Use* expect attribution (photographer name + link) displayed next to each image. `shared/pixabay_client.py`/`services/asset_gen/generator.py` store `pixabay_id`/`page_url` per stock scene regardless (docs/adr/0019) so attribution could be added to the video description later without re-fetching, but whether it's actually required has not been independently confirmed against Pixabay's primary Terms of Use document.
+Pixabay's Content License page states attribution is not legally required for commercial use of images/video from the API. At least one third-party API-integration guide (surfaced via web search, not Pixabay's own docs) claims the API's separate *Terms of Use* expect attribution (photographer name + link) displayed next to each image. `shared/pixabay_client.py`/`services/asset_gen/generator.py` store `pixabay_id`/`page_url` per stock scene regardless (docs/decisions/0019) so attribution could be added to the video description later without re-fetching, but whether it's actually required has not been independently confirmed against Pixabay's primary Terms of Use document.
 
 ## 8. asset_gen re-generates near-duplicate AI images instead of reusing a library
 

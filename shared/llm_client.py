@@ -517,7 +517,7 @@ class LLMClient:
         """Same contract as generate_json, plus one or more images. `images`
         is a list of (raw_bytes, media_type) pairs, e.g. (png_bytes,
         "image/png") - used by asset_gen's stock-relevance check and
-        quality_gate's edit-coherence check (see docs/adr/0019).
+        quality_gate's edit-coherence check (see docs/decisions/0019).
 
         No `thinking`/`effort` here on the direct-Anthropic path (unlike
         generate/generate_json) - DEFAULT_VISION_MODEL there is Haiku

@@ -420,7 +420,7 @@ class YouTubeClient:
     async def update_video_localizations(self, video_id: str, localizations: dict[str, dict[str, str]]) -> None:
         """videos.update(part=localizations) - YouTube's native per-language
         title+description (text only, distinct from multi-audio-track
-        dubbing - see docs/adr/0020). `localizations` is
+        dubbing - see docs/decisions/0020). `localizations` is
         {languageCode: {"title": ..., "description": ...}}; the video's
         default (English) snippet is untouched and stays the fallback for
         any language not in this map."""

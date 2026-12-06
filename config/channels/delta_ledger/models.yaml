@@ -49,7 +49,7 @@ stock_footage:
     Same provider as Mind Patterns. Expect a lower stock-hit-rate for
     this niche (data centers, earnings calls, named executives are far
     less common in a general stock library than "person looking
-    thoughtful") - the AI-generation fallback (docs/adr/0019) will carry
+    thoughtful") - the AI-generation fallback (docs/decisions/0019) will carry
     more of this channel's visual load than Mind Patterns'.
 
 content_relevance_check:

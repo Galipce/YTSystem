@@ -26,3 +26,17 @@ Thumbs.db
 # Large working videos - kept locally, never in git (see 466af26)
 assets/demo.mp4
 assets/qqqq.mp4
+
+# Editors (from ANEW)
+.idea/
+*.swp
+
+# More secrets (from ANEW)
+.env.*
+!.env.example
+
+# Logs
+*.log
+
+# Claude Code personal settings (shared settings.json IS committed)
+.claude/settings.local.json

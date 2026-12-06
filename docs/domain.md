@@ -1,0 +1,140 @@
+# Domain
+
+> Filled at bootstrap (2026-12-06) from the code and the former CLAUDE.md project constitution.
+> The shared language between the owner, the code and agents. If a term isn't here, expect the AI
+> to invent its own meaning for it.
+
+## Product & goal
+
+YTSystem is a continuously running, data-driven system that operates faceless YouTube channels end
+to end: **Phase 1 — Intelligence** (trends, platform/policy watch, competitors, niche scoring,
+weekly bulletin, dashboard) and **Phase 2 — Production pipeline** (idea → script → originality gate
+→ assets → assembly → thumbnail → quality gate → metadata → human review → upload → analytics →
+feedback loop). End goal: monetizable, policy-compliant, multilingual, profitable and sustainable
+channels.
+
+**Priorities (owner, 2026-12-06):**
+1. **Manage and grow the active channels** (Mind Patterns, Delta Ledger — `channels` table).
+2. **Then, or in parallel, launch an AI series channel** on the same infrastructure.
+
+**Target production approach (owner, 2026-12-06):** make videos using Claude skills — video-editing
+skills and YouTube skills — wherever they fit, at the lowest possible cost. Which skills, and where
+they replace or join pipeline stages, is decided per spec (cost principle below applies).
+
+**Cost principle (owner, 2026-12-06):** every component looks for the zero-cost option first — free
+tiers, local/open-source models, free stock. A paid component is allowed only with an ADR stating
+why no free option is good enough and a monthly cap. Paid today: Kie.ai images/thumbnails (credits)
+and the VPS. Cost never justifies weakening a policy guardrail or a quality gate (invariants below).
+
+The current system is the **base**, not the end state: it is to be learned first, then moved to a
+better place, one spec at a time.
+
+## Ubiquitous language
+
+| Term | Meaning | Notes / not to be confused with |
+|---|---|---|
+| Channel | A row in `channels`: one YouTube channel with its own credentials, niche, voice, script length, accent color. `status` = `active` / `paused` / `placeholder`. | Not the YouTube channel itself — its config in our DB. |
+| Paused channel | `status != active`: spends no pipeline capacity at any stage. | |
+| Niche / sub-niche | Niche = the channel's subject area (e.g. `psychology_behavior_daily`); sub-niches = rotating long-tail buckets in `config/channels/<slug>/sub_niches.yaml`. | |
+| Niche score | 0–100 score from the Phase 1 scoring model (below). | |
+| Brief / idea | `idea_gen` output: topic, angle (thesis), sub-niche, hook. | |
+| Script | Full narration from a brief (`script_gen`), with `unique_angle`. | |
+| Originality score | Cosine similarity of a script's embedding vs the channel's last N passed scripts (`originality_gate`). | |
+| Scene / manifest | `asset_gen`'s breakdown of a script into scenes, each with narration + a visual (stock or AI); the manifest records it. | |
+| Re-source | Replacing the visuals of named scenes (e.g. after a coherence verdict) without redoing the video. | |
+| AI visual ratio | Fraction of runtime that is unedited AI-generated (non-stock) visuals. | |
+| Pulse score | VidPulse's 0–100 quality score of an assembled video (sibling deployment). | |
+| Quality gate | `quality_gate`: VidPulse pulse score + edit-coherence checks on the assembled video. | Not the originality gate. |
+| Coherence verdict | Vision-model judgment whether the cut hangs together; can name scenes to re-source. | |
+| Shorts cut | Vertical short derived from a long video; optional — its failure never destroys the long video. | |
+| In-flight target | How many videos a channel keeps in production at once. | |
+| Stranded sweep / self-heal | Scheduler jobs that re-trigger videos stuck in a state. | |
+| Performance lesson | `performance_analyzer`'s structured classification of why a video under/overperformed, fed back into `idea_gen`. | |
+| Review gate | Dashboard `/review`: the human approve/reject (+ reason) before upload. | |
+
+## Business rules
+
+- **BR-1 Video state machine:** `IDEA → SCRIPTED → ORIGINALITY_PASSED → ASSETS_READY → ASSEMBLED →
+  METADATA_READY → PENDING_REVIEW → APPROVED → UPLOADED → PUBLISHED → ANALYZED` (plus `REJECTED`).
+  Every transition is logged (`state_transitions`); every state can be retried.
+- **BR-2 Originality gate:** a script below the originality threshold cannot leave production; it
+  stays `SCRIPTED` rather than advancing silently.
+- **BR-3 Quality gate:** a video whose pulse score is below `settings.vidpulse_score_threshold`
+  (`shared/config.py`; 70.0 since ADR 0015) goes to `REJECTED`, like a human rejection.
+- **BR-4 Human review:** for the first 90 days every video needs one-click human approval
+  (reject requires a reason). Automation is increased gradually once metrics and policy confidence settle.
+- **BR-5 Unlisted upload:** `uploader` always uploads `privacyStatus: unlisted`. For the first 10
+  videos the owner reviews each in YouTube Studio and makes it public by hand (decision 2026-08-04);
+  revisit afterwards. OAuth consent stays in "Testing" (refresh token re-minted ~weekly with
+  `config/get_youtube_token.py`).
+- **BR-6 AI disclosure:** videos with synthetic voice/visuals/realistic AI scenes are uploaded with
+  `status.containsSyntheticMedia = true`.
+- **BR-7 Quota:** every YouTube Data API call goes through `shared/quota.py` (10,000 units/day per
+  channel), cache-first.
+- **BR-8 Prompts:** prompts are never embedded in code; they live versioned in
+  `prompts/<service>/vN.md` and code names the active version explicitly.
+- **BR-9 Paused channels** spend no pipeline capacity at any stage.
+- **BR-10 Analytics:** analytics are pulled at publish/upload + 48h and + 7d (CTR, average view
+  duration/percentage, retention curve, traffic sources, subscriber gain); `performance_analyzer`
+  classifies the cause (hook / thumbnail / topic / retention_pacing / …) and writes a lesson for `idea_gen`.
+- **BR-11 Niche scoring (0–100):** demand 25 · competition weakness 20 · RPM/geo value 20 ·
+  producibility 15 · policy risk (inverse) 10 · multi-language scalability 10. Score ≥ 70 → pilot
+  channel (10-video experiment) → revise with real metrics.
+- **BR-12 Metadata:** title ≤ 60 chars, keyword first; description's first two lines matter most;
+  chapters from real ffprobe timestamps (the LLM never invents timestamps); natural writing in the
+  target language; A/B title/thumbnail pairs for YouTube "Test & Compare".
+- **BR-13 Thumbnail:** 1280×720, readable on mobile, ≤ 3 words, face/emotion or strong contrast;
+  consistent channel identity but different frame to frame.
+- **BR-14 Multi-language:** first, multiple audio tracks on one video (all views accrue in one
+  place); second, a separate per-country channel only where cultural adaptation is needed.
+  Localization, not translation (examples, currency, references adapted).
+- **BR-15 Geo timing:** per-country prime-time table in `config/geo-schedule.yaml`, updated from
+  real Analytics audience hours. Long-form optimized for CTV, Shorts for mobile.
+
+- **BR-16 Script structure:** every brief gets a thesis, a narrative arc and a hook; retention-led
+  structure (open loops, pattern interrupts); target ≥ 70% retention over the first 15 seconds.
+- **BR-17 Assembly variation:** assembly templates are parametric and vary per video; they never
+  repeat one-to-one (invariant 2c).
+- **BR-18 Intelligence sources, in priority order:** (1) official YouTube sources — Creator
+  Insider, YouTube Official Blog, Help Center policy changelogs, Neal Mohan's letters/talks →
+  `platform_watcher` keeps an algorithm/policy change log; (2) YouTube Data API v3 + Analytics API
+  (per-country trending, search, competitor stats, own metrics); (3) Google Trends (6 and 12 months,
+  per country/category, rising queries first); (4) secondary: Reddit/X signals and public
+  vidIQ/SocialBlade-style data, within each source's terms of service.
+- **BR-19 Intelligence outputs:** a weekly bulletin (trend changes, niche scores, competitor moves,
+  platform/policy news, recommended actions) and a live dashboard (niche scores, channel metrics,
+  pipeline status, revenue).
+
+**Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
+metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo
+prime time · 48h and 7d analytics jobs queued.
+
+## Key domain invariants — YouTube policy guardrails (non-negotiable)
+
+These outrank every design decision, cost saving and feature. Violating them defeats the system's
+reason to exist.
+
+1. **Inauthentic content policy** (renamed from "repetitious content" on 2025-07-15): mass-produced,
+   template-derived, near-identical-from-video-to-video content cannot earn in YPP. Enforcement is
+   per channel: upload frequency, format similarity and lack of editing/commentary are risk signals.
+2. **Therefore the originality engine is mandatory:** every video has (a) its own angle/thesis,
+   (b) real variation at script level — swapping only names/titles is forbidden — and (c) visual
+   language, pacing and structure that differ per video. Videos below the `originality_score`
+   threshold cannot leave production (embedding similarity vs the channel's last N scripts).
+3. **AI disclosure** is mandatory for synthetic voice/visuals/realistic AI scenes (BR-6).
+4. **No reused content:** never read out or compile other people's material. All scripts are
+   original; all visuals are generated or licensed.
+5. **Upload cadence** is human-like and fits the niche. 20 videos a day is a risk signal. Quality over volume.
+6. **Never:** misleading clickbait thumbnails/titles, sub4sub, view botting, copyrighted
+   music/clips, scraped-text reading channels.
+7. When a platform/policy detail is unknown: don't invent it — verify it on the web or record it in
+   `docs/open-questions.md`.
+
+## Sensitive areas
+
+- **YouTube credentials & upload** — `shared/youtube_client.py`, `services/uploader/`, the
+  `channels` credential columns: OAuth tokens, privacy status, synthetic-media flag.
+- **Policy guardrails & quality gates** — `originality_gate`, `quality_gate`, the review gate, the
+  invariants above: never loosened for cost or speed.
+- **Quota** — `shared/quota.py`.
+- **Deploy** — merge to `master` redeploys production (Dokploy), which wipes `.env` (`docs/conventions.md`, Known traps).

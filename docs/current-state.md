@@ -81,7 +81,7 @@ FastAPI + Jinja2, all pages now have a `viewport` meta tag and fluid (`minmax(mi
 
 ## M0 scaffold (bootstrap)
 
-Base infra: `postgres` (state+metrics), `redis` (arq queue+cache), `dashboard` (FastAPI), `worker` (legacy noop), `scheduler` (arq cron-only, enqueues onto each service's own queue — see `docs/adr/0002-phase1-service-topology.md`). Env vars loaded via `shared/config.py` (pydantic-settings) from `.env`. Postgres schema starts at `alembic/versions/0001_initial.py` (`videos` + `state_transitions`); latest migration is `0013` (see `alembic/versions/`) — always run `alembic upgrade head` after a deploy that adds one.
+Base infra: `postgres` (state+metrics), `redis` (arq queue+cache), `dashboard` (FastAPI), `worker` (legacy noop), `scheduler` (arq cron-only, enqueues onto each service's own queue — see `docs/decisions/0002-phase1-service-topology.md`). Env vars loaded via `shared/config.py` (pydantic-settings) from `.env`. Postgres schema starts at `alembic/versions/0001_initial.py` (`videos` + `state_transitions`); latest migration is `0013` (see `alembic/versions/`) — always run `alembic upgrade head` after a deploy that adds one.
 
 Shared layer (`shared/`): `config.py`, `db.py`, `models.py` (ORM — `Video`, `StateTransition`, `TrendSnapshot`, `PolicyUpdate`, `NicheScore`, `VideoAnalytics`, `PerformanceLesson`), `queue.py`, `quota.py`, `llm_client.py` (Claude adapter), `youtube_client.py`, `vidpulse_client.py`.
 
@@ -90,4 +90,4 @@ Shared layer (`shared/`): `config.py`, `db.py`, `models.py` (ORM — `Video`, `S
 ## See also
 
 - `docs/open-questions.md` — anything still genuinely unresolved.
-- `docs/adr/` — one ADR per architectural decision, numbered in order (currently through `0014`).
+- `docs/decisions/` — one ADR per architectural decision, numbered in order (currently through `0014`).

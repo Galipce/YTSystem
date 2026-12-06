@@ -79,7 +79,7 @@ class Video(Base):
     concept_anchor: Mapped[str | None] = mapped_column(String(255), nullable=True)  # idea_gen: named psychological concept
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)  # idea_gen output (concept/angle/hook, see prompts/idea_gen)
     script: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen output (narration text)
-    unique_angle: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: the comparison/contrast/takeaway the script commits to, see docs/adr/0019
+    unique_angle: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: the comparison/contrast/takeaway the script commits to, see docs/decisions/0019
     shorts_segment: Mapped[str | None] = mapped_column(Text, nullable=True)  # verbatim excerpt of `script` for the Shorts cut
     shorts_title: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen: Shorts-specific title, not the long-form title reused
     shorts_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen: written-for-viewers Shorts description, not shorts_segment's spoken narration text
@@ -91,14 +91,14 @@ class Video(Base):
     assets_manifest: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # asset_gen: scene narration/image/audio file map, see services/asset_gen
     video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
     shorts_video_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # assembler output, relative to data/media/
-    ai_visual_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)  # assembler: fraction of runtime that's unedited AI-generated (non-stock) visuals, see docs/adr/0019
-    edit_coherence_passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # quality_gate: vision-LLM check that the cut hangs together, see docs/adr/0019
+    ai_visual_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)  # assembler: fraction of runtime that's unedited AI-generated (non-stock) visuals, see docs/decisions/0019
+    edit_coherence_passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # quality_gate: vision-LLM check that the cut hangs together, see docs/decisions/0019
     thumbnail_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # thumbnail_gen output, relative to data/media/
     metadata_titles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{text, rationale}] A/B title variants
     metadata_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen output
     metadata_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: search tags
     metadata_chapters: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{label, start_s}], real audio-derived timestamps
-    localizations: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # metadata_gen: {lang_code: {title, description}}, see docs/adr/0020
+    localizations: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # metadata_gen: {lang_code: {title, description}}, see docs/decisions/0020
     contains_synthetic_media: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # AI disclosure flag, CLAUDE.md section 2
     youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output, the real YouTube video ID
     shorts_youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output: the Shorts cut's own separate YouTube video ID
