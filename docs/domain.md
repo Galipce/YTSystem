@@ -13,9 +13,17 @@ weekly bulletin, dashboard) and **Phase 2 — Production pipeline** (idea → sc
 feedback loop). End goal: monetizable, policy-compliant, multilingual, profitable and sustainable
 channels.
 
+**Governing goal (owner, 2026-12-06) — every content decision is judged by it:** content that
+(1) passes YouTube's AI / inauthentic-content rules so the channel is **accepted into YPP and stays
+monetized**, (2) **actually earns**, and (3) is **watched in high-CPM countries** (US, CA, UK, AU and
+similar), at the lowest possible cost. One idea or several in parallel; a format (e.g. an AI series)
+is a means, not the goal.
+
 **Priorities (owner, 2026-12-06):**
-1. **Manage and grow the active channels** (Mind Patterns, Delta Ledger — `channels` table).
-2. **Then, or in parallel, launch an AI series channel** on the same infrastructure.
+1. **Keep managing the active channels** (Mind Patterns, Delta Ledger — `channels` table), judged by
+   the governing goal.
+2. **Find and launch the content idea(s) that best meet the governing goal**; an AI series channel
+   is one candidate (`data/strategy_report_2026-12-06.md`), not a given.
 
 **Target production approach (owner, 2026-12-06):** make videos using Claude skills — video-editing
 skills and YouTube skills — wherever they fit, at the lowest possible cost. Which skills, and where
