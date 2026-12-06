@@ -1,3 +1,18 @@
+# ── CURRENT (refreshed 2026-12-06 from the code) ─────────────────────────
+# Documentation only: nothing parses this file. The source of truth is
+# shared/config.py, shared/llm_client.py and the `channels` table; the
+# summary lives in docs/current-state.md (Snapshot 2026-12-06).
+#   text:      build.nvidia.com nvidia/nemotron-3-super-120b-a12b first, then
+#              the free-claude-code proxy chain (TEXT_FALLBACK_MODELS) - free
+#   vision:    nvidia_vision_models + VISION_FALLBACK_MODELS - free, unreliable
+#   voice:     NVIDIA Magpie TTS (Magpie-Multilingual.EN-US.Jason) primary,
+#              ElevenLabs only as fallback (channels.tts_voice_id) - free
+#   images:    Kie.ai nano-banana-2 - PAID (credits)
+#   stock:     Pixabay - free
+# The entries below record the July/August choices and why; where they
+# name Claude Opus or ElevenLabs as primary, they are history.
+# ──────────────────────────────────────────────────────────────────────────
+
 # Documentation only - nothing in the codebase parses this file as YAML
 # (confirmed 2026-08-22: every model/provider/voice choice is a Python
 # constant or a channels-table column; this mirrors config/channels/
