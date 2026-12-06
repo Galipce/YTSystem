@@ -17,10 +17,18 @@
 - Error messages and alerts never contain secrets, tokens or full request headers.
 
 ## AuthN / AuthZ
-- Single operator (the channel owner). Target: every dashboard route that changes state (review
-  approve/reject, manual upload, VidPulse upload) is behind authentication; read-only pages may be too.
-- **Gap (2026-12-06):** the dashboard has no authentication at all — backlog B-2, high priority.
-  Zero-cost fix: HTTP Basic auth in the app or the reverse proxy's basic-auth middleware.
+- Single operator (the channel owner). The whole dashboard — pages, data endpoints, actions,
+  `/media`, unknown paths — requires the operator's HTTP Basic credentials
+  (`DASHBOARD_USERNAME`/`DASHBOARD_PASSWORD`, spec 0001, `dashboard/app/auth.py`). Public by
+  design, exactly: `/about`, `/about/<slug>`, `/privacy`, `/privacy/<slug>` (Google OAuth
+  verification), `/static/style.css` (their stylesheet), `/health` (Docker healthcheck).
+- Default deny: a new route, mount or static file is protected unless it is added to the public
+  list on purpose.
+- Never run the dashboard with a `--root-path` that starts with a public path (`/about`,
+  `/privacy`): the auth check would see the public prefix while routing serves a protected page.
+- Fail closed: missing credentials refuse every protected request (a wiped `.env` locks the
+  dashboard, it never opens it). Comparison is constant-time and case-sensitive.
+- Basic credentials need HTTPS between browser and dashboard (deploy check).
 - YouTube OAuth scopes are the minimum the services use (upload, read analytics).
 
 ## Dependencies

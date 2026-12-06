@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 
+from dashboard.app.auth import require_operator
 from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_session
@@ -38,6 +39,7 @@ def _humanize_seconds(seconds: float) -> str:
 
 
 app = FastAPI(title="YTSystem Dashboard")
+app.middleware("http")(require_operator)  # spec 0001: everything but the public pages needs the operator
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")

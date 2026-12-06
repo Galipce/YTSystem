@@ -2,8 +2,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from dashboard.app.main import app
+from shared.config import settings
 
+# Spec 0001: the dashboard requires the operator's credentials. These tests exercise the pages
+# themselves, so they sign in; authentication is proven in tests/test_dashboard_auth.py.
+_USER, _PASSWORD = "health-test-operator", "health-test-password-0123456789"
 client = TestClient(app, raise_server_exceptions=False)
+client.auth = (_USER, _PASSWORD)
+
+
+@pytest.fixture(autouse=True)
+def _operator_configured(monkeypatch):
+    monkeypatch.setattr(settings, "dashboard_username", _USER)
+    monkeypatch.setattr(settings, "dashboard_password", _PASSWORD)
 
 
 def test_health():

@@ -14,7 +14,6 @@ step 7). Nothing lands here without that decision; noise is rejected in the tria
   A decision deferred at bootstrap (its REPORT) uses Source: bootstrap <YYYY-MM-DD>.
 -->
 
-- **B-2** — The dashboard has no authentication; review approve/reject, manual upload and VidPulse upload are open to anyone who reaches it — Source: bootstrap 2026-12-06 (`dashboard/app/main.py`) — Severity: high — Recommendation: HTTP Basic auth (zero cost) on every state-changing route — Deferred by: Galip Badem, 2026-12-06, needs a spec
 - **B-3** — YouTube client secrets and refresh tokens are stored in plain text in `channels` (`shared/models.py:50-51`), against the original "encrypted at rest" rule — Source: bootstrap 2026-12-06 — Severity: medium — Recommendation: Fernet encryption with the key in `.env` (`cryptography`, free) — Deferred by: Galip Badem, 2026-12-06, needs a spec
 - **B-4** — Forbidden-dependency exception: `dashboard/app/main.py:15` imports `services.uploader.generator` — Source: bootstrap 2026-12-06 — Severity: low — Recommendation: enqueue on the uploader's queue instead (`/refactor`) — Deferred by: Galip Badem, 2026-12-06, behavior-preserving change, not bootstrap work
 - **B-5** — No linter/formatter — Source: bootstrap 2026-12-06 — Severity: low — Recommendation: add `ruff` as a `[fast]` check step with a baseline config, fix findings in its own spec — Deferred by: Galip Badem, 2026-12-06, would turn check red on day one

@@ -12,6 +12,11 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://redis:6379/0"
 
+    # Dashboard operator credentials (spec 0001, dashboard/app/auth.py). Both
+    # empty = the dashboard refuses every protected request (fail closed).
+    dashboard_username: str = ""
+    dashboard_password: str = ""
+
     youtube_api_key: str = ""
     youtube_client_id: str = ""
     youtube_client_secret: str = ""
