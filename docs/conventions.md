@@ -17,8 +17,7 @@
 Python 3.12 (`python:3.12-slim` images) · FastAPI 0.111 · arq 0.26 · redis-py 5.0 · SQLAlchemy 2.0
 (async, asyncpg 0.29) · Alembic 1.13 · Pydantic 2 · pytest 8 + pytest-asyncio 0.23 · Postgres 16 ·
 Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
-(`docs/security.md`, Dependencies). `anthropic`, `openai`, `nvidia-riva-client` are unpinned today
-(backlog B-1).
+(`docs/security.md`, Dependencies). SDKs: anthropic 2.17 · openai 3.65 · nvidia-riva-client 2.28.
 
 ## Naming
 - Service: `services/<snake_case>/` with `main.py` (arq `WorkerSettings`), `generator.py` (the
@@ -68,9 +67,12 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   and treat empty results as a named failure — from git history 2026-09.
 - OAuth consent in "Testing" → refresh tokens expire in ~7 days; the scheduler checks them daily —
   re-mint with `config/get_youtube_token.py` — from BR-5.
+- openai 3.x builds on `httpx2`, a separate package from the project's `httpx==0.27.*` — a test
+  double for an openai error needs a real `httpx2.Response` with a request — from fix B-1 review.
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
   real API) and the repo mounted read-only (`docs/testing.md`).
 - `tests/test_queue_isolation.py`: no two workers share a queue.
+- `tests/test_requirements_pinned.py`: every requirement carries a version specifier.
 - No linter/formatter yet (`ruff` is backlog B-5).

@@ -220,7 +220,7 @@ async def test_a_transient_404_is_retried(monkeypatch, configured):
             calls["n"] += 1
             if calls["n"] == 1:
                 raise openai.NotFoundError(
-                    "not found", response=_FakeResponse(404), body=None
+                    "not found", response=_http_response(404), body=None
                 )
             message = type("M", (), {"content": '{"ok": true}'})()
             return type("C", (), {"choices": [type("Ch", (), {"message": message})()]})()
@@ -233,11 +233,16 @@ async def test_a_transient_404_is_retried(monkeypatch, configured):
     assert calls["n"] == 2
 
 
-class _FakeResponse:
-    def __init__(self, status_code: int):
-        self.status_code = status_code
-        self.headers = {}
-        self.request = None
+def _http_response(status_code: int):
+    """A real response object of the HTTP library the pinned openai SDK uses.
+
+    openai 3.x builds its errors on `httpx2` and reads `response.request.headers`;
+    a hand-made stand-in with `request = None` crashed the error's constructor
+    before the retry logic under test ever ran (backlog B-1)."""
+    import httpx2
+
+    request = httpx2.Request("POST", "https://integrate.api.nvidia.com/v1/chat/completions")
+    return httpx2.Response(status_code, request=request)
 
 
 async def _noop(_seconds):

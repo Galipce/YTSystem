@@ -83,17 +83,45 @@ def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> ImageFont
     return ImageFont.truetype(FONT_PATH, MIN_FONT_SIZE)
 
 
+def _text_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont) -> int:
+    bbox = draw.textbbox((0, 0), text, font=font)
+    return bbox[2] - bbox[0]
+
+
+def _layout_text(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> tuple[str, ImageFont.FreeTypeFont]:
+    """One line when it fits at some size down to MIN_FONT_SIZE; otherwise two
+    balanced lines. Free models do not always keep thumbnail_text to 2-4
+    words, and a single line that overflows at the minimum size pushed the
+    box under YouTube's duration badge (B-1).
+
+    Limit: text that does not fit even as two lines at MIN_FONT_SIZE (one
+    huge word, or roughly 60+ capitals) still overflows - backlog B-9."""
+    font = _fit_font(draw, text, max_width)
+    words = text.split()
+    if _text_width(draw, text, font) <= max_width or len(words) < 2:
+        return text, font
+    split = min(
+        range(1, len(words)),
+        key=lambda i: max(len(" ".join(words[:i])), len(" ".join(words[i:]))),
+    )
+    wrapped = " ".join(words[:split]) + "\n" + " ".join(words[split:])
+    # Fit the two-line block itself: its width is its widest line in
+    # pixels, which need not be the line with more characters.
+    return wrapped, _fit_font(draw, wrapped, max_width)
+
+
 def burn_text(image_bytes: bytes, text: str, accent_color: tuple[int, int, int]) -> bytes:
     img = Image.open(BytesIO(image_bytes)).convert("RGB").resize(THUMBNAIL_SIZE)
     draw = ImageDraw.Draw(img)
 
-    font = _fit_font(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC) - 2 * BOX_PADDING)
-    bbox = draw.textbbox((0, 0), text, font=font)
+    text, font = _layout_text(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC) - 2 * BOX_PADDING)
+    bbox = draw.multiline_textbbox((0, 0), text, font=font)
     text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
 
     # Fixed bottom-left anchor, solid accent-color box behind the text
-    # (template T1) - never competes with YouTube's own duration badge
-    # (bottom-right) regardless of text length, and gives every thumbnail
+    # (template T1) - stays clear of YouTube's own duration badge
+    # (bottom-right) for anything that fits in two lines at MIN_FONT_SIZE
+    # (_layout_text; longer text is backlog B-9), and gives every thumbnail
     # the same instantly-recognizable two-tone treatment.
     box_left = LEFT_MARGIN
     box_bottom = THUMBNAIL_SIZE[1] - BOTTOM_MARGIN
@@ -103,7 +131,7 @@ def burn_text(image_bytes: bytes, text: str, accent_color: tuple[int, int, int])
 
     text_x = box_left + BOX_PADDING - bbox[0]
     text_y = box_top + BOX_PADDING - bbox[1]
-    draw.text((text_x, text_y), text, font=font, fill=TEXT_COLOR)
+    draw.multiline_text((text_x, text_y), text, font=font, fill=TEXT_COLOR)
 
     out = BytesIO()
     img.save(out, format="JPEG", quality=92)

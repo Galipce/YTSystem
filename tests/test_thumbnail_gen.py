@@ -48,25 +48,36 @@ def test_burn_text_produces_a_correctly_sized_jpeg():
 @pytest.mark.skipif(not _font_rendering_available(), reason="DejaVu font not available in this environment (present in the Docker image, not this host)")
 def test_burn_text_keeps_clear_of_the_duration_badge_corner():
     """Found live: a wide, perfectly-centered text's right edge reached
-    into YouTube's own bottom-right duration-badge region. A short text
-    stays centered (nothing to clamp); a wide one must be shifted left."""
+    into YouTube's own bottom-right duration-badge region. Since 272608f
+    the text sits bottom-left in an accent-color box; for any text that fits
+    in two lines at MIN_FONT_SIZE, nothing it draws - text or box - may
+    reach that corner (longer text: backlog B-9)."""
     from io import BytesIO
 
     from PIL import Image
 
-    from services.thumbnail_gen.generator import RIGHT_SAFE_MARGIN, THUMBNAIL_SIZE, burn_text
+    from services.thumbnail_gen.generator import THUMBNAIL_SIZE, burn_text
 
-    base_bytes = _blank_png()
-    result = burn_text(base_bytes, "A REALLY VERY LONG THUMBNAIL HEADLINE TEXT")
+    background = (30, 60, 90)  # _blank_png's fill
+    accent = (196, 30, 30)
+    result = burn_text(_blank_png(), "A REALLY VERY LONG THUMBNAIL HEADLINE TEXT", accent)
     img = Image.open(BytesIO(result)).convert("RGB")
-    # Sample the bottom-right corner region YouTube's duration badge
-    # occupies - it should read as the (untouched) background, not text.
-    corner = img.crop((THUMBNAIL_SIZE[0] - RIGHT_SAFE_MARGIN, THUMBNAIL_SIZE[1] - 50, THUMBNAIL_SIZE[0], THUMBNAIL_SIZE[1]))
+    # The bottom-right region YouTube's duration badge occupies.
+    corner = img.crop((THUMBNAIL_SIZE[0] - BADGE_REGION[0], THUMBNAIL_SIZE[1] - BADGE_REGION[1], THUMBNAIL_SIZE[0], THUMBNAIL_SIZE[1]))
     colors = corner.getcolors(maxcolors=100000)
-    # White (text fill) and black (stroke) should not appear in this corner.
     assert colors is not None
-    for count, color in colors:
-        assert color not in ((255, 255, 255), (0, 0, 0)) or count < 5  # allow a few anti-aliased edge pixels
+    # Every pixel there is still the background (JPEG noise aside): no white
+    # text, no black, and no accent box.
+    for _count, color in colors:
+        assert all(abs(c - b) <= JPEG_TOLERANCE for c, b in zip(color, background)), color
+
+
+# YouTube's duration badge region (width, height) in a 1280x720 thumbnail -
+# the 200 px width the old RIGHT_SAFE_MARGIN reserved for it. 100 px tall so
+# it overlaps the band the text box is drawn in (its bottom edge sits
+# BOTTOM_MARGIN = 60 px up): a 50 px band could never see the box at all.
+BADGE_REGION = (200, 100)
+JPEG_TOLERANCE = 12
 
 
 def _blank_png() -> bytes:
@@ -94,3 +105,20 @@ def test_burn_text_shrinks_long_text_to_fit():
     font = _fit_font(draw, long_text, int(THUMBNAIL_SIZE[0] * 0.9))
     bbox = draw.textbbox((0, 0), long_text, font=font, stroke_width=8)
     assert bbox[2] - bbox[0] <= THUMBNAIL_SIZE[0] * 0.9 or font.size == MIN_FONT_SIZE
+
+
+@pytest.mark.skipif(not _font_rendering_available(), reason="DejaVu font not available in this environment (present in the Docker image, not this host)")
+def test_a_wrapped_layout_is_sized_by_its_widest_line_not_its_longest():
+    """Review B-1 L-2: the font was fitted to the line with more characters,
+    so a short line of wide glyphs could overflow the width it was fitted to."""
+    from PIL import Image, ImageDraw
+
+    from services.thumbnail_gen.generator import THUMBNAIL_SIZE, _layout_text
+
+    draw = ImageDraw.Draw(Image.new("RGB", THUMBNAIL_SIZE))
+    max_width = 912
+    text, font = _layout_text(draw, "W" * 20 + " " + "I" * 40, max_width)
+
+    assert "\n" in text
+    bbox = draw.multiline_textbbox((0, 0), text, font=font)
+    assert bbox[2] - bbox[0] <= max_width
