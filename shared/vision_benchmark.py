@@ -3,8 +3,9 @@
 Haiku may run quality_gate's edit-coherence check only for a model that
 passed a benchmark built from the owner's own published videos: 20 cases,
 10 frames-with-their-own-narration (should pass) and 10 frames-with-another-
-video's-narration (should fail). Results are kept in config/benchmarks/,
-which every service image carries, so quality_gate can read them.
+video's-narration (should fail). Results are kept in config/benchmarks/;
+quality_gate's image copies that folder explicitly (plan 0005, A-1) - most
+images do not carry config/ at all.
 
 The bar (spec 0005, requirement 4): at least 85% correct overall AND at
 least 80% "passes" on the matching cases AND at least 80% "fails" on the
@@ -13,9 +14,12 @@ cannot pass by riding one side.
 """
 
 import json
+import logging
 import re
 from datetime import date
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 BENCH_DIR = Path(__file__).resolve().parents[1] / "config" / "benchmarks"
 CASES = 20
@@ -67,18 +71,36 @@ def write_result(folder: Path, model: str, cases: list[dict], today: date) -> Pa
     return path
 
 
+def _read(path: Path) -> dict | None:
+    """A kept result, or None for a file that is not one (never raises)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cases = data["cases"]
+        if not isinstance(data, dict) or not isinstance(cases, list):
+            raise ValueError("not a result object")
+        if not all(isinstance(c, dict) and isinstance(c.get("expected"), bool) for c in cases):
+            raise ValueError("malformed cases")
+        return data
+    except Exception as exc:  # a bad file must not stall quality_gate (review round 1, L-1)
+        logger.warning("vision_benchmark: ignoring %s: %s", path.name, exc)
+        return None
+
+
 def passed_for(model: str, folder: Path = BENCH_DIR) -> bool:
-    """True when a kept result for exactly this model passed the bar."""
+    """True when the NEWEST kept result for exactly this model passed.
+
+    The newest result decides (review round 1, M-1): an older pass never
+    outvotes a later failure, so re-running until something passes cannot
+    switch the gate on. The bar is re-checked from the cases, so a
+    hand-edited "passed": true does not count either."""
     if not folder.is_dir():
         return False
-    for path in sorted(folder.glob("vision-*.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        cases = data.get("cases") or []
-        # Re-check the bar from the cases themselves: a hand-edited "passed": true
-        # does not switch the gate on.
-        if data.get("model") == model and data.get("passed") is True and verdict(cases)["passed"]:
-            return True
-    return False
+    results = []
+    for path in folder.glob("vision-*.json"):
+        data = _read(path)
+        if data is not None and data.get("model") == model:
+            results.append((str(data.get("date", "")), path.name, data))
+    if not results:
+        return False
+    newest = max(results, key=lambda r: (r[0], r[1]))[2]
+    return newest.get("passed") is True and verdict(newest["cases"])["passed"]

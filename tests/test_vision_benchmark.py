@@ -168,3 +168,32 @@ def test_a_video_that_fails_to_download_is_skipped(tmp_path, capsys):
     assert len(cases) == 20
     assert "v00" not in {c["video"] for c in cases}
     assert "skipping v00" in capsys.readouterr().out
+
+
+def test_the_newest_result_decides(tmp_path):
+    # Review round 1, M-1: an older pass never outvotes a later failure.
+    good = [{"video": "a", "narration_from": "a", "expected": e, "passes": e, "reason": ""}
+            for e in [True] * 10 + [False] * 10]
+    bad = [dict(c, passes=not c["passes"]) for c in good]
+    vb.write_result(tmp_path, "claude-haiku-5-5", good, date(2026, 12, 7))
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is True
+    vb.write_result(tmp_path, "claude-haiku-5-5", bad, date(2026, 12, 8))
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is False
+    vb.write_result(tmp_path, "claude-haiku-5-5", good, date(2026, 12, 9))
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is True
+
+
+def test_bad_or_hand_edited_files_never_switch_the_gate_on(tmp_path):
+    # Review round 1, L-1 and L-3.
+    (tmp_path / "vision-2026-12-10-a.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "vision-2026-12-10-b.json").write_text(
+        json.dumps({"model": "claude-haiku-5-5", "date": "2026-12-10", "passed": True, "cases": [{"x": 1}]}),
+        encoding="utf-8")
+    (tmp_path / "vision-2026-12-10-c.json").write_text("{not json", encoding="utf-8")
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is False  # no crash
+
+    failing = [{"expected": e, "passes": not e} for e in [True] * 10 + [False] * 10]
+    (tmp_path / "vision-2026-12-11-d.json").write_text(
+        json.dumps({"model": "claude-haiku-5-5", "date": "2026-12-11", "passed": True, "cases": failing}),
+        encoding="utf-8")
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is False  # "passed": true by hand does not count
