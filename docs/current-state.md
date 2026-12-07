@@ -65,7 +65,7 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
    only then set `COHERENCE_CHECK_ENABLED=true`.
 
 **Deploy note, spec 0007 (channels re-created)** — home server:
-1. `docker compose run --rm <any app service> alembic upgrade head` (migration 0030,
+1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (only the dashboard image carries `alembic.ini`) (migration 0030,
    `published_videos`).
 2. Per channel, "YouTube access on the home server" in `docs/youtube-channel-setup.md`: own Google
    Cloud project, consent screen **In production**, Desktop OAuth client, token tool in Docker on the
