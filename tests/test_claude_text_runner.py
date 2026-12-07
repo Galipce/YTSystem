@@ -337,3 +337,18 @@ async def test_stream_json_runs_with_images():
     _, call = run_with(json.dumps({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}), 1)
     with pytest.raises(runner.SignInFailed):
         await call
+
+
+async def test_bad_images_are_refused_before_counting(token, allowance):
+    # Review round 1, L-4.
+    starter = FakeStarter()
+    async with gateway(starter, allowance) as client:
+        for images in (
+            [{"media_type": "application/pdf", "data": "QUJD"}],
+            [{"media_type": "image/jpeg"}],
+            [{"media_type": "image/jpeg", "data": ""}],
+            [{"media_type": "image/jpeg", "data": "QUJD"}] * 5,
+        ):
+            reply = await generate(client, images=images)
+            assert reply.status_code == 422, images
+    assert starter.calls == [] and await allowance.used() == 0
