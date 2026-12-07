@@ -1,0 +1,156 @@
+{
+  "model": "claude-haiku-5-5",
+  "date": "2026-12-07",
+  "passed": false,
+  "totals": {
+    "correct": 11,
+    "total": 20,
+    "matched_yes": 1,
+    "matched_total": 10,
+    "mismatched_no": 10,
+    "mismatched_total": 10,
+    "passed": false
+  },
+  "cases": [
+    {
+      "video": "5riNCf4xmJM",
+      "narration_from": "5riNCf4xmJM",
+      "expected": true,
+      "passes": false,
+      "reason": "Most frames are generic nature stock (pool water, a sprouting twig, a sleeping cat, wind-blown hair) that only loosely matches narration about dreams, memory, and simulation. Frame 2 (a figure on a rocky shore) and Frame 4 (a budding twig) have no clear link to their lines about lightning in a storm or a lived experience, which suggests the per-asset relevance check is passing weak matches."
+    },
+    {
+      "video": "Ygu91dL7KAE",
+      "narration_from": "Ygu91dL7KAE",
+      "expected": true,
+      "passes": true,
+      "reason": "All six frames are real stock footage with a consistent look and a shared throughline of time, urgency and phone-driven distraction that fits the procrastination narration. Some matches are loose: the smiling presenter in Frame 4 doesn't visually illustrate \"working better under pressure,\" and the power-strip and phone shots only weakly show \"tiny, timed\" steps and \"visible sense of\" completion."
+    },
+    {
+      "video": "6C56h-jG8QA",
+      "narration_from": "6C56h-jG8QA",
+      "expected": true,
+      "passes": false,
+      "reason": "Several frames don't match their narration: \"watching the waves roll in\" shows a sleeping man with no waves, \"applying a gentle spray of citrus scent\" shows a wasp nest with no spray, and the fried egg has no clear link to \"the external channel never fully...\". The wasp nest also repeats (Frames 1 and 6) with no clear throughline, so the sequence reads as loosely matched filler rather than an intentional edit."
+    },
+    {
+      "video": "YyKiXpa_Aqg",
+      "narration_from": "YyKiXpa_Aqg",
+      "expected": true,
+      "passes": false,
+      "reason": "Frames 2 through 5 all show the same guitar-and-office setting, so the visuals feel repetitive and only loosely tied to narration about inaction, a depressed brain, or motivation. Frame 6's silhouetted window scene barely matches \"you need to believe you will,\" and the single flat cartoon in Frame 1 clashes with the grainy stock footage around it."
+    },
+    {
+      "video": "80MFfj7bRGI",
+      "narration_from": "80MFfj7bRGI",
+      "expected": true,
+      "passes": false,
+      "reason": "Several frames are generic stock footage that doesn't illustrate its narration: the woman with earphones for \"Thinking, Fast and Slow,\" and the car on a forest path for \"example, not a composite, not a meme.\" The sampled frames don't show a clear visual throughline tied to the psychology concepts, so the edit reads as interchangeable filler and fails the relevance backstop."
+    },
+    {
+      "video": "YdieS-cY5FM",
+      "narration_from": "YdieS-cY5FM",
+      "expected": true,
+      "passes": false,
+      "reason": "Several frames are generic or weakly tied to their narration: the spaceship over a planet for \"flashing lights or playing\", the sunset ocean for \"your brain starts generating a model\", and the autumn leaves over a stream for \"coincidence\" have little visual connection to the line. The alarm clock and waking-city frames fit better, so the edit reads as loosely matched filler rather than intentionally assembled, which suggests the per-asset relevance check is passing weak matches."
+    },
+    {
+      "video": "vcqpny7eGQ4",
+      "narration_from": "vcqpny7eGQ4",
+      "expected": true,
+      "passes": false,
+      "reason": "Five of the six frames are generic stock shots of hands on keyboards or people at desks, which illustrate \"work\" in general but not the psychology of self-protection, hard conversations, or competence beliefs in the narration. The repetitive typing imagery reads as interchangeable filler, so the visuals don't carry the explainer's specific points and the edit feels templated."
+    },
+    {
+      "video": "sI0xTHc-QJY",
+      "narration_from": "sI0xTHc-QJY",
+      "expected": true,
+      "passes": false,
+      "reason": "Only Frame 1 (neuron illustration) clearly matches its narration about mental static; Frames 3-6 (foggy path, walking legs, night lake, moonlit water) are generic mood landscapes that could illustrate almost any line, and Frame 2's sitting figure is only loosely tied to \"fear of failure.\" The consistent moody stock-footage look gives a throughline, but the weak narration-to-visual relevance across most of the sequence suggests interchangeable filler and that the per-asset relevance check is letting loose matches through."
+    },
+    {
+      "video": "kSTOsiLheJM",
+      "narration_from": "kSTOsiLheJM",
+      "expected": true,
+      "passes": false,
+      "reason": "Several frames are generic or weakly tied to their narration: a sizzling burger for \"more intelligent,\" a night highway for \"it works both ways,\" and a snowy walk for \"try adding a silent\" have little visual connection to the spoken line. Only the phone and laptop frames clearly relate, so the relevance backstop is failing systemically."
+    },
+    {
+      "video": "JdGZP_7xMdU",
+      "narration_from": "JdGZP_7xMdU",
+      "expected": true,
+      "passes": false,
+      "reason": "Several frames are generic or only loosely tied to their narration: a geometry diagram for \"a Soviet psychologist\" (Frame 1), a book on desert sand for \"shows up everywhere\" (Frame 4), and an abstract silhouette matte for \"whatever you're actually trying to do\" (Frame 5). The stock footage also lacks a clear throughline, so the sequence reads as interchangeable filler rather than an intentionally assembled visual language."
+    },
+    {
+      "video": "5riNCf4xmJM",
+      "narration_from": "Ygu91dL7KAE",
+      "expected": false,
+      "passes": false,
+      "reason": "Most visuals are generic nature/lifestyle stock (pool water, a sprout, a sleeping cat, hair in wind) that don't illustrate their narration about savings, brain timing, distraction, or social media, so this looks like the final relevance backstop failing. Frames 5 and 6 both carry the identical \"sense, hit like, subscribe, and share\" line, which suggests a sync or caption-assignment error and makes the edit feel assembled without intent."
+    },
+    {
+      "video": "Ygu91dL7KAE",
+      "narration_from": "6C56h-jG8QA",
+      "expected": false,
+      "passes": false,
+      "reason": "Frame 5 (hands plugging a power strip) has no connection to the narration about feeling the sun on your skin and smelling things, and Frame 6 (a phone by a river) and Frame 2 (hands on a phone) are generic stock shots that don't illustrate dream-related brain areas or top-down storytelling. Several frames are unrelated or filler, so the sequence reads as loosely stitched rather than intentionally assembled."
+    },
+    {
+      "video": "6C56h-jG8QA",
+      "narration_from": "YyKiXpa_Aqg",
+      "expected": false,
+      "passes": false,
+      "reason": "Several frames are weakly or not related to their narration: a fried egg for \"Behavioral activation,\" a cozy fireplace room for \"brain is going to feel good signal,\" and a wasp nest for the \"like, comment and subscribe\" call to action. The wasp nest also repeats (Frames 1 and 6), so the sequence reads as stitched-together filler rather than an intentional visual throughline."
+    },
+    {
+      "video": "YyKiXpa_Aqg",
+      "narration_from": "80MFfj7bRGI",
+      "expected": false,
+      "passes": false,
+      "reason": "Most frames don't match their narration: the guitar close-up (Frame 2) for \"the math favors,\" a guitarist in an office for \"easel sits covered in dust\" (Frame 3) with no easel visible, and a guitarist again for \"depression loop\" (Frame 4). The sequence leans on one repeated office-with-guitar location across Frames 3-5, and the mix of a flat cartoon, a warm guitar close-up, and grey-scale stock reads as unrelated filler rather than a deliberate visual language."
+    },
+    {
+      "video": "80MFfj7bRGI",
+      "narration_from": "YdieS-cY5FM",
+      "expected": false,
+      "passes": false,
+      "reason": "Most frames are generic stock footage that doesn't illustrate its narration: a woman with earphones for \"flashing lights or playing,\" a masked woman pointing at a phone for \"the world from the inside out,\" a car on a forest road for \"augmented reality, but reversed,\" and a frowning man with a phone for \"they shape how your sleeping.\" Only the notebook-reading frame loosely fits \"one dreams of being,\" so this looks like a systemic relevance failure that asset_gen's per-asset check should have caught."
+    },
+    {
+      "video": "YdieS-cY5FM",
+      "narration_from": "vcqpny7eGQ4",
+      "expected": false,
+      "passes": false,
+      "reason": "Most frames are generic B-roll that doesn't illustrate the narration: a spaceship over a planet for a line about narcissists or politicians, a sunset ocean for \"boss plays,\" and autumn leaves over a stream for \"bias distorts the past.\" Only the alarm clock (frame 4) loosely fits its line, and the mix of sci-fi, stock and synthwave-style art has no clear throughline, so this reads as interchangeable filler."
+    },
+    {
+      "video": "vcqpny7eGQ4",
+      "narration_from": "sI0xTHc-QJY",
+      "expected": false,
+      "passes": false,
+      "reason": "Four of the six frames (1, 3, 5, 6) are generic close-ups of hands on keyboards, which relate to none of the narration about dreams, replayed bits, memory fading, or failure. Frame 2 (office worker) and frame 4 (woman with tablet) are only loosely connected, so the visuals read as interchangeable stock filler rather than a deliberate illustration of the psychology explanation."
+    },
+    {
+      "video": "sI0xTHc-QJY",
+      "narration_from": "kSTOsiLheJM",
+      "expected": false,
+      "passes": false,
+      "reason": "Only the neuron illustration (Frame 1) clearly matches its narration; most of the rest are generic landscape stock shots (a lakeside figure, a forest fence path, a night lake with city lights, a moonlit lake) that have no visible link to lines about workload, stress, or someone else's rudeness. That pattern points to a systemic relevance failure in asset matching, and the set reads as interchangeable nature filler rather than a deliberately chosen visual throughline."
+    },
+    {
+      "video": "kSTOsiLheJM",
+      "narration_from": "JdGZP_7xMdU",
+      "expected": false,
+      "passes": false,
+      "reason": "Most frames are generic and only loosely tied to their narration: a grilling burger for \"procrastinated on a paper,\" a phone for a schnitzel order, and a night highway for \"whatever you're actually trying to do.\" Only the laptop-user frame loosely fits its line, so the relevance backstop is failing systemically and the visuals don't form a coherent throughline."
+    },
+    {
+      "video": "JdGZP_7xMdU",
+      "narration_from": "5riNCf4xmJM",
+      "expected": false,
+      "passes": false,
+      "reason": "Several frames don't match their narration: \"cortex dims during REM, the sensory\" is paired with a geometry diagram, and \"leaves you with dreams that feel\" with a generic keyboard-typing shot. Others are only loosely related (a clock for \"low battery\", a book on sand for \"sleeping... sensory input\", silhouettes for \"finally found what you've\"). This points to a systemic relevance problem that asset_gen's per-asset check should have caught, and the visuals don't read as a deliberate sequence."
+    }
+  ]
+}

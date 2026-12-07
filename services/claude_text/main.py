@@ -15,6 +15,7 @@ import logging
 import os
 import tempfile
 from collections.abc import Callable, Mapping
+from typing import Literal
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, Request
@@ -28,6 +29,11 @@ from shared.llm_allowance import Allowance, AllowanceExhausted, SubscriptionPaus
 logger = logging.getLogger(__name__)
 
 PAUSE_WITHOUT_RESET = timedelta(hours=1)
+# One image per request - the contact sheet is all spec 0005 sends - so a
+# request's images can never add up past the CLI's 10 MB piped-stdin cap
+# (review round 2, L-2).
+MAX_IMAGES = 1
+MAX_IMAGE_BASE64 = 8_000_000  # ~6 MB of image
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -35,11 +41,20 @@ class ApiKeyPresent(RuntimeError):
     """ANTHROPIC_API_KEY in this container would bill the API, not the subscription."""
 
 
+class ImageIn(BaseModel):
+    """One image (spec 0005), validated before anything is counted (review round 1, L-4)."""
+
+    media_type: Literal["image/jpeg", "image/png", "image/webp", "image/gif"]
+    data: str = Field(min_length=1, max_length=MAX_IMAGE_BASE64)
+
+
 class GenerateRequest(BaseModel):
     prompt: str
     system: str | None = None
     json_schema: dict | None = Field(default=None, alias="schema")
     effort: str = "low"
+    # Spec 0005: [{"media_type": "image/jpeg", "data": "<base64>"}]
+    images: list[ImageIn] | None = Field(default=None, max_length=MAX_IMAGES)
 
 
 def _refusal(status: int, kind: str, message: str) -> JSONResponse:
@@ -107,6 +122,7 @@ def create_app(
                     now=clock(),
                     host_env=host_env,
                     cwd=workdir,
+                    images=[i.model_dump() for i in request.images] if request.images else None,
                 )
             except runner.UsageLimit as exc:
                 until = exc.reset_at if exc.reset_at and exc.reset_at > clock() else clock() + PAUSE_WITHOUT_RESET

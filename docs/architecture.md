@@ -24,6 +24,7 @@ VidPulse (sibling deployment on the same VPS: video quality score), Telegram (op
 |---|---|---|
 | `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client` + `llm_spend` (monthly Anthropic spend, `llm_spend_months`) + `llm_allowance` (daily Claude subscription requests and usage-limit pause, `llm_usage_days`, `llm_pauses`), `tts_client`, `kokoro_tts` (self-hosted Kokoro narration, spec 0004), `nvidia_client`, `nvidia_tts`, `kie_client`, `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
 | `services/claude_text` | The only place the Claude Code CLI runs, on the owner's subscription (spec 0003, ADR 0023): one run at a time, daily allowance, usage-limit pause; internal HTTP, no published port | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `vision_bench` (compose profile `tools`) | The vision benchmark (`scripts/vision_benchmark.py`, spec 0005): 20 cases from the owner's own videos via yt-dlp, asked through `claude_text`; results kept in `config/benchmarks/` (`shared/vision_benchmark.py`) gate quality_gate's coherence check | Nothing — run by hand |
 | `kokoro` (compose service) | Kokoro-82M narration, Kokoro-FastAPI image pinned `v0.10.0`, 2 CPUs / 2 GB, internal only (spec 0004, ADR 0022) | Nothing — stateless |
 | `scheduler/` | Cron triggers, self-heal, stranded sweep, daily token check | Nothing — enqueues only |
 | `services/trend_collector` | Google Trends + YouTube trending/autocomplete per country | `trend_snapshots` |

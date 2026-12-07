@@ -227,6 +227,13 @@ class Settings(BaseSettings):
     # are set. "legacy" = Magpie when an NVIDIA key is set, else ElevenLabs.
     tts_provider: Literal["legacy", "kokoro"] = "legacy"  # anything else fails at startup
     kokoro_url: str = "http://kokoro:8880"
+    # Spec 0005: "claude_code" = vision calls go to Claude Haiku through the
+    # claude_text service (owner's subscription), never build.nvidia.com or the
+    # proxy; the stock-relevance check is then always skipped. The edit-coherence
+    # check runs only when switched on AND a passing benchmark for
+    # claude_text_model is kept in config/benchmarks/ (shared/vision_benchmark.py).
+    vision_provider: Literal["legacy", "claude_code"] = "legacy"  # anything else fails at startup
+    coherence_check_enabled: bool = False
     kokoro_timeout_s: float = 600.0  # one narration line on CPU; long lines are split server-side
     nvidia_tts_function_id: str = ""   # blank = shared/nvidia_tts.py's default
 

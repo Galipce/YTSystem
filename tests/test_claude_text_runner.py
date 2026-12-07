@@ -302,3 +302,63 @@ async def test_at_the_allowance_the_cli_is_never_started(token, allowance, monke
     assert "allowance of 1 requests" in refused.json()["message"]
     assert len(starter.calls) == 1
     assert await allowance.used() == 1
+
+
+async def test_stream_json_runs_with_images():
+    # Spec 0005 / review round 1, L-3: the image path reads the LAST result
+    # event, ignores other lines, and classifies failures like the text path.
+    def run_with(stdout, returncode=0):
+        starter = FakeStarter([runner.ProcessResult(returncode, stdout, "")])
+        return starter, runner.run_once(
+            starter, prompt="look", system=None, schema={"type": "object"}, effort="low",
+            model="claude-haiku-5-5", token="tok", timeout=5,
+            now=datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc),
+            images=[{"media_type": "image/jpeg", "data": "QUJD"}],
+        )
+
+    lines = [
+        json.dumps({"type": "system", "subtype": "init"}),
+        "not json at all",
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "",
+                    "structured_output": {"passes": False}}),
+        json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "",
+                    "structured_output": {"passes": True}}),
+    ]
+    starter, call = run_with("\n".join(lines))
+    assert await call == {"passes": True}
+    argv = starter.calls[0]["argv"]
+    assert argv[argv.index("--input-format") + 1] == "stream-json" and "--verbose" in argv
+    message = json.loads(starter.calls[0]["stdin"])
+    assert message["message"]["content"][0]["source"] == {"type": "base64", "media_type": "image/jpeg", "data": "QUJD"}
+
+    _, call = run_with(json.dumps({"type": "system"}))  # no result event at all
+    with pytest.raises(runner.TemporaryFailure):
+        await call
+    _, call = run_with(json.dumps({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}), 1)
+    with pytest.raises(runner.SignInFailed):
+        await call
+
+
+async def test_bad_images_are_refused_before_counting(token, allowance):
+    # Review round 1, L-4.
+    starter = FakeStarter()
+    async with gateway(starter, allowance) as client:
+        for images in (
+            [{"media_type": "application/pdf", "data": "QUJD"}],
+            [{"media_type": "image/jpeg"}],
+            [{"media_type": "image/jpeg", "data": ""}],
+            [{"media_type": "image/jpeg", "data": "QUJD"}] * 5,
+        ):
+            reply = await generate(client, images=images)
+            assert reply.status_code == 422, images
+    assert starter.calls == [] and await allowance.used() == 0
+
+
+async def test_one_image_per_request(token, allowance):
+    # Review round 2, L-2: two large images could pass per-image limits and
+    # still overflow the CLI's stdin after being counted.
+    starter = FakeStarter()
+    async with gateway(starter, allowance) as client:
+        reply = await generate(client, images=[{"media_type": "image/jpeg", "data": "QUJD"}] * 2)
+    assert reply.status_code == 422
+    assert starter.calls == [] and await allowance.used() == 0
