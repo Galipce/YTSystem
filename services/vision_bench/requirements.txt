@@ -1,0 +1,2 @@
+# Same pin as niche_analyzer: public pages and captions, no Data API quota.
+yt-dlp>=2026.7.4

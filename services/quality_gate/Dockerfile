@@ -8,6 +8,8 @@ RUN pip install --no-cache-dir -r requirements-common.txt -r quality_gate-requir
 
 COPY shared/ ./shared/
 COPY prompts/quality_gate/ ./prompts/quality_gate/
+# Spec 0005: the kept vision-benchmark results gate the coherence check.
+COPY config/benchmarks/ ./config/benchmarks/
 COPY services/__init__.py ./services/__init__.py
 COPY services/quality_gate/ ./services/quality_gate/
 

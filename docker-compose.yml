@@ -77,6 +77,17 @@ services:
     cpus: 2.0
     mem_limit: 2g
 
+  # Spec 0005: the vision benchmark, run by hand only
+  # (docker compose --profile tools run --rm vision_bench python -m scripts.vision_benchmark ...).
+  vision_bench:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: services/vision_bench/Dockerfile
+    env_file: .env
+    volumes:
+      - report_data:/app/data
+
   scheduler:
     restart: unless-stopped
     build:
