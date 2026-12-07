@@ -87,8 +87,9 @@ async def check_youtube_tokens(ctx) -> None:
         + ", ".join(slug for slug, _ in dead)
         + " cannot refresh their YouTube token. Uploads and analytics for "
         "those channels are stopped until it is renewed "
-        "(config/get_youtube_token.py). The consent screen is in Testing "
-        "mode, so this is expected roughly weekly."
+        "(config/get_youtube_token.py, then scripts/bootstrap_channels.py). "
+        "The consent screen is in production, so this means the access was "
+        "revoked or the OAuth client changed."
     )
 
 

@@ -1,6 +1,6 @@
 # Spec 0007 — Re-create the channels on the home server
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0007-plan.md`
 - Self-critique: done
