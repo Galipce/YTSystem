@@ -1,6 +1,6 @@
 # Spec 0007 — Re-create the channels on the home server
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0007-plan.md`
 - Self-critique: done
@@ -24,14 +24,17 @@ uploading the pilot (the owner's call after review), the AI-series channel.
    shared set: Mind Patterns' setup refuses when its keys are missing, and refuses when they equal
    another channel's keys. Delta Ledger's keys, once present, are picked up by the same setup run and
    only then may it leave placeholder.
-3. Setup leaves Mind Patterns paused. The owner un-pauses it from the dashboard when ready; nothing
-   is produced for a paused channel (unchanged behaviour).
+3. Setup leaves Mind Patterns paused. The owner un-pauses it with an explicit activate option of the
+   same setup command, which is refused unless that run's verification succeeded (the dashboard has
+   no pause control — found at PLAN, 2026-12-07); nothing is produced for a paused channel
+   (unchanged behaviour).
 4. Setup verifies each channel's YouTube access with one read-only call that costs the least quota,
    and reports the channel's title and handle it reached; a refused or expired access is reported as
    such and the channel stays paused.
 5. The YouTube access does not expire after 7 days: the OAuth consent screen is set to "In production"
    (unverified, personal use). The written rule BR-5 changes accordingly; the weekly re-consent note
-   goes away. The daily refresh-token check (unchanged) still alerts if access is ever revoked.
+   goes away. The daily refresh-token check still alerts if access is ever revoked; its alert text
+   no longer says the consent screen is in Testing.
 6. The OAuth consent itself runs on the owner's computer in a browser, with the existing token tool
    run in a container; the resulting values are typed into the server's `.env` by the owner. No
    credential value appears in chat, specs, logs, commit history or the setup's own output (set /
@@ -44,11 +47,11 @@ uploading the pilot (the owner's call after review), the AI-series channel.
    un-pauses it, one pilot video goes through the pipeline to human review.
 
 ## User experience
-none — no user interface beyond the existing dashboard (un-pause, review). Owner flow, once per
+none — no user interface beyond the existing dashboard (review). Owner flow, once per
 channel: create a "Desktop app" OAuth client in the channel's own Google Cloud project with the
 consent screen "In production" → run the token tool on own computer and consent in the browser →
 type the values into the server's `.env` → run setup → read its report (set / missing, verified
-title and handle, videos imported) → un-pause in the dashboard.
+title and handle, videos imported) → run setup with the activate option.
 States of the setup report: keys missing (refused, nothing written for that channel); keys shared
 with another channel (refused); access refused / expired (written, stays paused, says why); verified
 (written, paused, title + handle shown); import found N new videos / none new.
@@ -78,7 +81,8 @@ with another channel (refused); access refused / expired (written, stays paused,
 - [ ] AC-3 — Setup output and logs show only "set" / "missing" for every credential, never a value
   (checked with known fake values).
 - [ ] AC-4 — Verification makes one read-only YouTube call per channel and reports title and handle;
-  a refused access is reported and the channel stays paused.
+  a refused access is reported and the channel stays paused; the activate option un-pauses only
+  after a successful verification in the same run, and is refused otherwise.
 - [ ] AC-5 — Import adds the channel's published videos (id, title, date) without any YouTube Data
   API call; a second run adds none; an imported video is never picked up by any production stage,
   review or upload.
