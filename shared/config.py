@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # the monthly cap below - never to the free-model proxy or build.nvidia.com,
     # whatever anthropic_base_url / nvidia_api_key say. "legacy" = the routed /
     # NIM behaviour documented below, unchanged. Vision is NOT switched by
-    # this (spec 0004): it keeps following anthropic_base_url.
+    # this (spec 0005): it keeps following anthropic_base_url.
     text_provider: Literal["legacy", "anthropic", "claude_code"] = "legacy"  # anything else fails at startup
     claude_text_model: str = "claude-haiku-5-5"
     # Spec 0003 / ADR 0023. "claude_code" = every text request goes to the

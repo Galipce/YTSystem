@@ -71,9 +71,16 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   double for an openai error needs a real `httpx2.Response` with a request — from fix B-1 review.
 - Text and vision follow different switches: `TEXT_PROVIDER=anthropic` moves only text to Claude;
   emptying `ANTHROPIC_BASE_URL` would also send vision straight to Anthropic, unbenchmarked (spec
-  0004) — from plan 0002.
+  0005) — from plan 0002.
 - The Anthropic SDK raises `httpx2` errors too (like openai 3.x) — a test double for
   `anthropic.BadRequestError` needs an `httpx2.Response` with a request — from plan 0002.
+- `claude -p` uses `ANTHROPIC_API_KEY` whenever it is set, even when signed in with the
+  subscription, and `--bare` ignores the subscription token — on `TEXT_PROVIDER=claude_code` the
+  key stays empty and `--bare` is never passed (`claude_text` refuses to start with a key) — from
+  plan 0003.
+- The Claude Code CLI version is pinned in `services/claude_text/Dockerfile` (autoupdater off):
+  its flags and JSON output are not a stable API; upgrade it deliberately and re-run the live smoke
+  call — from plan 0003.
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
