@@ -94,6 +94,9 @@ class Allowance:
         today's allowance is used up."""
         until = await self.paused_until()
         if until is not None:
+            # A pause alert Telegram did not take is tried again by every
+            # refused request until it is delivered (review round 1, L-1).
+            await self._pause_alert()
             raise SubscriptionPaused(
                 f"Claude subscription usage limit reached: text generation is paused until {_when(until)}"
             )
@@ -133,17 +136,24 @@ class Allowance:
                     await session.execute(update(LlmPause).where(LlmPause.id == PAUSE_ROW).values(values))
             await session.commit()
 
+        await self._pause_alert()
+
+    async def _pause_alert(self) -> None:
+        """One alert per pause, naming its reset time; claimed like the others."""
         claim = (
             update(LlmPause)
-            .where(LlmPause.id == PAUSE_ROW, LlmPause.alert_sent_at.is_(None))
+            .where(LlmPause.id == PAUSE_ROW, LlmPause.alert_sent_at.is_(None), LlmPause.until > self._now())
             .values(alert_sent_at=self._now())
-            .returning(LlmPause.id)
+            .returning(LlmPause.until, LlmPause.reason)
         )
         release = update(LlmPause).where(LlmPause.id == PAUSE_ROW).values(alert_sent_at=None)
-        text = (
-            f"YTSystem: Claude subscription usage limit reached ({reason}). Text generation is paused "
-            f"until {_when(until)}."
-        )
+
+        def text(row) -> str:
+            return (
+                f"YTSystem: Claude subscription usage limit reached ({row[1]}). Text generation is "
+                f"paused until {_when(row[0])}."
+            )
+
         await self._claimed_send(claim, release, text, "pause")
 
     async def _add(self, day: str) -> int:
@@ -195,12 +205,14 @@ class Allowance:
             )
         await self._claimed_send(claim, release, text, kind)
 
-    async def _claimed_send(self, claim, release, text: str, kind: str) -> None:
+    async def _claimed_send(self, claim, release, text, kind: str) -> None:
         async with self._session_factory() as session:
-            claimed = (await session.execute(claim)).first() is not None
+            row = (await session.execute(claim)).first()
             await session.commit()
-        if not claimed:
+        if row is None:
             return
+        if callable(text):  # the message needs what the claim returned
+            text = text(row)
         delivered = False
         try:
             delivered = await self._notify(text)
