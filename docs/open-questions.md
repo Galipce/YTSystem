@@ -62,3 +62,19 @@ evaluation purposes, not in production." §6.3: Generated Content is owned by th
 own license says otherwise. → The current text, vision and Magpie TTS path for monetized channels is
 outside these terms. Replacing it (a compliant free or capped-paid path) is an owner decision; the
 document carries no version/date line.
+
+**Decision (2026-12-07):** ADR 0022 — Claude Haiku 5.5 + self-hosted Kokoro-82M, $15/month prepaid cap.
+
+## 10. Home Linux machine instead of the VPS
+
+Owner decision (2026-12-07): the VPS stays off; one of the owner's own computers is converted to Linux and
+used as the server. Unresolved before the first deploy there:
+- Hardware: CPU cores, RAM, disk — Kokoro, ffmpeg assembly, Postgres, redis, live streaming and VidPulse
+  share it (the stack runs 20 containers today).
+- Deploy path: keep Dokploy (merge to `master` = deploy, `.env` wipe trap) or plain `docker compose`
+  from a checkout.
+- Reachability: the dashboard needs HTTPS (`docs/security.md`); a home IP is usually not public →
+  tunnel (Cloudflare Tunnel or Tailscale, both free) instead of opening router ports.
+- Uptime: power/network outages stop crons and uploads; arq jobs must resume after a reboot
+  (`restart: unless-stopped`).
+- Upside: a residential IP may stop the Google Trends 429s and yt-dlp blocks seen from the VPS.
