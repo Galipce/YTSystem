@@ -9,6 +9,8 @@ import json
 import logging
 import re
 
+import httpx
+
 from anthropic import (
     APIConnectionError,
     AsyncAnthropic,
@@ -333,6 +335,28 @@ class ClaudeRefusal(RuntimeError):
     """stop_reason == "refusal": asking the same prompt again will not help."""
 
 
+# Subscription text path (TEXT_PROVIDER=claude_code, spec 0003): the
+# claude_text service answers with a `kind`. These never clear on a retry:
+# a missing token, today's allowance, a usage-limit pause, a failed sign-in.
+_CLAUDE_CODE_PERMANENT = {"missing_token", "allowance", "paused", "usage_limit", "sign_in"}
+
+
+class ClaudeCodeRefused(RuntimeError):
+    """claude_text refused or failed for a reason a retry cannot fix (spec 0003)."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+
+
+class ClaudeCodeTemporary(RuntimeError):
+    """claude_text unreachable, or the CLI crashed, timed out or was overloaded."""
+
+
+class ClaudeCodeInvalidAnswer(ValueError):
+    """The CLI answered without the structured output the schema asked for."""
+
+
 # Claude text path (TEXT_PROVIDER=anthropic, spec 0002, requirement 7): an
 # allow-list of what may get the second attempt; every other error fails at
 # once. Anthropic answers "credit balance is too low" as a 400, a linked
@@ -402,9 +426,64 @@ class LLMClient:
     _text_client: AsyncAnthropic | None = None
     _spend: llm_spend.SpendLedger | None = None
 
+    # Subscription path (spec 0003): tests swap in an in-process transport.
+    _claude_code_transport: httpx.AsyncBaseTransport | None = None
+
     @property
     def _claude_text_mode(self) -> bool:
         return settings.text_provider == "anthropic"
+
+    @property
+    def _claude_code_mode(self) -> bool:
+        return settings.text_provider == "claude_code"
+
+    async def _claude_code_once(
+        self, prompt: str, system: str | None, schema: dict | None, effort: str
+    ) -> str | dict:
+        """One request to the claude_text service = one CLI attempt."""
+        body = {"prompt": prompt, "system": system, "schema": schema, "effort": effort}
+        try:
+            async with httpx.AsyncClient(
+                transport=self._claude_code_transport, timeout=settings.claude_wait_timeout_s
+            ) as http:
+                reply = await http.post(f"{settings.claude_text_url.rstrip('/')}/generate", json=body)
+        except httpx.HTTPError as exc:
+            raise ClaudeCodeTemporary(f"claude_text unreachable or too slow: {exc!r}") from exc
+        if reply.status_code == 200:
+            return reply.json()["result"]
+        try:
+            detail = reply.json()
+        except ValueError:
+            detail = {}
+        kind = detail.get("kind", "temporary")
+        message = detail.get("message") or f"claude_text answered {reply.status_code}"
+        if kind in _CLAUDE_CODE_PERMANENT:
+            raise ClaudeCodeRefused(kind, message)
+        if kind == "invalid_answer":
+            raise ClaudeCodeInvalidAnswer(message)
+        raise ClaudeCodeTemporary(message)
+
+    async def _claude_code(
+        self, prompt: str, system: str | None, schema: dict | None, effort: str
+    ) -> str | dict:
+        """Two attempts, as on every other path; a refusal (ClaudeCodeRefused)
+        fails at once. A JSON answer missing required keys counts as a failed
+        attempt."""
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                result = await self._claude_code_once(prompt, system, schema, effort)
+                if schema is None:
+                    return result
+                if not isinstance(result, dict):
+                    raise ClaudeCodeInvalidAnswer("structured output is not a JSON object")
+                return _require_schema_keys(result, schema)
+            except (ClaudeCodeTemporary, ValueError) as exc:
+                last_exc = exc
+                logger.warning("llm_client: claude_code request failed (attempt %d/2): %s", attempt + 1, exc)
+                if attempt == 0:
+                    await asyncio.sleep(2)
+        raise last_exc
 
     def _claude_text(self) -> tuple[AsyncAnthropic, str]:
         """The client and model for the Claude text path, or a clear error
@@ -475,6 +554,8 @@ class LLMClient:
         max_tokens: int = 4096,
         effort: str = "high",
     ) -> str:
+        if self._claude_code_mode:
+            return await self._claude_code(prompt, system, None, effort)
         if self._claude_text_mode:
             response = await self._claude_create(
                 max_tokens=max_tokens,
@@ -503,6 +584,10 @@ class LLMClient:
         max_tokens: int = 2048,
         effort: str = "low",
     ) -> dict:
+        # TEXT_PROVIDER=claude_code: the owner's subscription through the
+        # claude_text service (spec 0003); `model` is ignored here too.
+        if self._claude_code_mode:
+            return await self._claude_code(prompt, system, schema, effort)
         # TEXT_PROVIDER=anthropic: Claude only, `model` is ignored in favour
         # of CLAUDE_TEXT_MODEL (spec 0002). No caller passes one today.
         if self._claude_text_mode:
