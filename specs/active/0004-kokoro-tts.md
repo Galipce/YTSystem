@@ -1,6 +1,6 @@
 # Spec 0004 — Narration on a self-hosted Kokoro voice
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0004-plan.md`
 - Self-critique: done

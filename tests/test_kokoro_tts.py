@@ -1,0 +1,120 @@
+"""Spec 0004 — narration on the self-hosted Kokoro voice (AC-1 to AC-5).
+
+No network: the kokoro service is an httpx MockTransport, and the old
+providers (Magpie on build.nvidia.com, ElevenLabs) are tripwires.
+"""
+
+import json
+from types import SimpleNamespace
+
+import httpx
+import pytest
+
+from services.asset_gen import generator
+from shared import kokoro_tts
+from shared.config import settings
+
+WAV = b"RIFF\x00\x00\x00\x00WAVEfmt "
+
+
+class Kokoro:
+    """Fake kokoro service: records every speech request."""
+
+    def __init__(self, status=200):
+        self.status = status
+        self.requests: list[dict] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/audio/speech":
+            self.requests.append(json.loads(request.content))
+            if self.status != 200:
+                return httpx.Response(self.status, text="model error")
+            return httpx.Response(200, content=WAV)
+        return httpx.Response(404)
+
+
+@pytest.fixture
+def kokoro(monkeypatch):
+    """TTS_PROVIDER=kokoro, with NVIDIA and ElevenLabs keys still present."""
+    service = Kokoro()
+    monkeypatch.setattr(settings, "tts_provider", "kokoro")
+    monkeypatch.setattr(settings, "nvidia_api_key", "nvapi-test")
+    monkeypatch.setattr(settings, "elevenlabs_api_key", "el-test")
+    monkeypatch.setattr(kokoro_tts.KokoroTTS, "default_transport", httpx.MockTransport(service))
+
+    def tripwire(*args, **kwargs):
+        raise AssertionError("a narration provider other than Kokoro was used")
+
+    monkeypatch.setattr(generator.nvidia_tts, "NvidiaTTS", tripwire)
+    monkeypatch.setattr(generator, "TTSClient", tripwire)
+
+    async def no_sleep(_seconds):
+        return None
+
+    monkeypatch.setattr(generator.asyncio, "sleep", no_sleep)
+    return service
+
+
+def channel(voice="am_michael", slug="mind_patterns"):
+    return SimpleNamespace(slug=slug, tts_voice_id=voice)
+
+
+async def test_kokoro_speaks_every_line_in_the_channel_voice(kokoro, tmp_path):
+    tts, ext = generator._narration_tts(channel())
+    assert isinstance(tts, kokoro_tts.KokoroTTS) and ext == "wav"
+
+    lines = ["First scene line.", "Second scene line.", "And the closing call to action."]
+    for i, line in enumerate(lines):
+        audio = await generator._synthesize_cached(tts, line, "am_michael", tmp_path / f"scene_{i}.{ext}")
+        assert audio == WAV
+
+    assert [r["input"] for r in kokoro.requests] == lines
+    assert {r["voice"] for r in kokoro.requests} == {"am_michael"}
+    assert {r["model"] for r in kokoro.requests} == {"kokoro"}
+    assert {r["response_format"] for r in kokoro.requests} == {"wav"}
+
+
+async def test_channel_without_voice_fails_before_kokoro(kokoro):
+    for empty in (None, "", "  "):
+        with pytest.raises(kokoro_tts.MissingVoice, match="delta_ledger"):
+            generator._narration_tts(channel(voice=empty, slug="delta_ledger"))
+    assert kokoro.requests == []
+
+
+async def test_kokoro_failing_three_times_fails_the_step(kokoro, tmp_path):
+    kokoro.status = 500
+    tts, ext = generator._narration_tts(channel())
+    with pytest.raises(kokoro_tts.KokoroUnavailable):
+        await generator._synthesize_cached(tts, "A line.", "am_michael", tmp_path / f"scene_0.{ext}")
+    assert len(kokoro.requests) == 3
+    assert not (tmp_path / f"scene_0.{ext}").exists()
+
+
+async def test_a_long_line_goes_whole_in_one_request(kokoro, tmp_path):
+    long_line = " ".join(f"Sentence number {n} keeps the narration going for a while." for n in range(60))
+    assert len(long_line) > 3000
+    tts, ext = generator._narration_tts(channel())
+    await generator._synthesize_cached(tts, long_line, "am_michael", tmp_path / f"scene_0.{ext}")
+    assert len(kokoro.requests) == 1
+    assert kokoro.requests[0]["input"] == long_line
+
+
+async def test_cache_reuse_and_respeak_on_change(kokoro, tmp_path):
+    tts, ext = generator._narration_tts(channel())
+    path = tmp_path / f"scene_0.{ext}"
+
+    await generator._synthesize_cached(tts, "Same line.", "am_michael", path)
+    await generator._synthesize_cached(tts, "Same line.", "am_michael", path)
+    assert len(kokoro.requests) == 1  # unchanged line, voice and provider: reused
+
+    await generator._synthesize_cached(tts, "Edited line.", "am_michael", path)
+    assert len(kokoro.requests) == 2  # text changed
+    await generator._synthesize_cached(tts, "Edited line.", "bf_emma", path)
+    assert len(kokoro.requests) == 3  # voice changed
+
+    # Audio another provider left for the same line and voice id is not reused.
+    other = tmp_path / f"scene_1.{ext}"
+    other.write_bytes(b"old magpie audio")
+    other.with_suffix(".txt").write_text("am_michael\nOld provider line.", encoding="utf-8")
+    assert await generator._synthesize_cached(tts, "Old provider line.", "am_michael", other) == WAV
+    assert len(kokoro.requests) == 4
