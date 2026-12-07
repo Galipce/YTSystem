@@ -36,7 +36,7 @@ no engagement — three weeks after 2026-08-05.
 ### Models & providers (zero-cost decision, 2026-09)
 | Task | Provider (in code) | Cost |
 |---|---|---|
-| Text (idea, script, metadata, summaries) | build.nvidia.com direct `nvidia/nemotron-3-super-120b-a12b` first, then the free-claude-code proxy chain (`TEXT_FALLBACK_MODELS`: deepseek-v4-flash via OpenRouter, gpt-oss-20b via NIM, qwen3-235b via OpenRouter) | free (OpenRouter entries 402 while unfunded) |
+| Text (idea, script, metadata, summaries) | **`TEXT_PROVIDER=anthropic` (spec 0002, ADR 0022):** Claude Haiku 5.5 direct, `$15/month` cap in `llm_spend_months`, Telegram at 70%. `legacy`: build.nvidia.com direct `nvidia/nemotron-3-super-120b-a12b` first, then the free-claude-code proxy chain (`TEXT_FALLBACK_MODELS`: deepseek-v4-flash via OpenRouter, gpt-oss-20b via NIM, qwen3-235b via OpenRouter) | ~$2–4/month (anthropic) · free (legacy, not allowed in production) |
 | Vision (stock relevance, edit coherence) | `nvidia_vision_models` list + proxy `VISION_FALLBACK_MODELS`; free models are unreliable — see `shared/config.py` comments | free |
 | Narration | NVIDIA Magpie TTS (`Magpie-Multilingual.EN-US.Jason`), ElevenLabs only as fallback | free |
 | Images, thumbnails | Kie.ai `nano-banana-2` | **paid** (credits) |
@@ -142,7 +142,7 @@ FastAPI + Jinja2, all pages now have a `viewport` meta tag and fluid (`minmax(mi
 
 Base infra: `postgres` (state+metrics), `redis` (arq queue+cache), `dashboard` (FastAPI), `worker` (legacy noop), `scheduler` (arq cron-only, enqueues onto each service's own queue — see `docs/decisions/0002-phase1-service-topology.md`). Env vars loaded via `shared/config.py` (pydantic-settings) from `.env`. Postgres schema starts at `alembic/versions/0001_initial.py` (`videos` + `state_transitions`); latest migration is `0013` (see `alembic/versions/`) — always run `alembic upgrade head` after a deploy that adds one.
 
-Shared layer (`shared/`): `config.py`, `db.py`, `models.py` (ORM — `Video`, `StateTransition`, `TrendSnapshot`, `PolicyUpdate`, `NicheScore`, `VideoAnalytics`, `PerformanceLesson`), `queue.py`, `quota.py`, `llm_client.py` (Claude adapter), `youtube_client.py`, `vidpulse_client.py`.
+Shared layer (`shared/`): `config.py`, `db.py`, `models.py` (ORM — `Video`, `StateTransition`, `TrendSnapshot`, `PolicyUpdate`, `NicheScore`, `LlmSpendMonth`, `VideoAnalytics`, `PerformanceLesson`), `queue.py`, `quota.py`, `llm_client.py` (Claude adapter), `youtube_client.py`, `vidpulse_client.py`.
 
 **Finding at session start (2026-07-24):** the repo was completely empty except `CLAUDE.md` — no compose file, no git repo, none of the infrastructure CLAUDE.md §3 described as already existing. M0 proceeded as a from-zero bootstrap rather than a migration. (See `docs/open-questions.md` #1 for the original discrepancy note.)
 

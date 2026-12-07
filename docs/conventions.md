@@ -69,6 +69,11 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   re-mint with `config/get_youtube_token.py` — from BR-5.
 - openai 3.x builds on `httpx2`, a separate package from the project's `httpx==0.27.*` — a test
   double for an openai error needs a real `httpx2.Response` with a request — from fix B-1 review.
+- Text and vision follow different switches: `TEXT_PROVIDER=anthropic` moves only text to Claude;
+  emptying `ANTHROPIC_BASE_URL` would also send vision straight to Anthropic, unbenchmarked (spec
+  0004) — from plan 0002.
+- The Anthropic SDK raises `httpx2` errors too (like openai 3.x) — a test double for
+  `anthropic.BadRequestError` needs an `httpx2.Response` with a request — from plan 0002.
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
