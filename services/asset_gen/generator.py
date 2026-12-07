@@ -264,8 +264,14 @@ def _vision_breaker_open() -> bool:
 def _skip_relevance() -> bool:
     """Either the breaker tripped on hard failures, or an operator turned
     the check off because every provider is crawling rather than erroring
-    (settings.asset_gen_skip_relevance)."""
-    return settings.asset_gen_skip_relevance or _vision_breaker_open()
+    (settings.asset_gen_skip_relevance), or vision runs on the owner's
+    subscription: ~40 calls per video would use up the daily allowance, so
+    the stock-relevance check stays off there (spec 0005, requirement 1)."""
+    return (
+        settings.asset_gen_skip_relevance
+        or settings.vision_provider == "claude_code"
+        or _vision_breaker_open()
+    )
 
 SCENE_SCHEMA = {
     "type": "object",
@@ -433,7 +439,7 @@ async def _safe_check_relevance(llm: LLMClient, frame_bytes: bytes, narration: s
     closed" ships nothing at all. Unverified real stock at least keeps
     that ratio low enough to pass, and the Telegram alert plus this
     log line make the degradation visible instead of silent."""
-    if settings.asset_gen_skip_relevance or _vision_breaker_open():
+    if _skip_relevance():
         return False, "relevance check skipped - vision unavailable"
 
     for attempt in range(3):

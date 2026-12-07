@@ -19,12 +19,13 @@ import re
 import uuid
 from pathlib import Path
 
+from shared import vision_benchmark
 from shared.config import settings
 from sqlalchemy import func, select
 
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
-from shared.llm_client import LLMClient
+from shared.llm_client import ClaudeCodeRefused, LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.vidpulse_client import VidPulseClient
 
@@ -207,7 +208,38 @@ def flagged_scene_indices(reason: str, video_dir: Path) -> list[int]:
     return sorted(set(scenes))
 
 
+# Every reason starting with this marks a check that did not run (spec 0005);
+# the review history then says SKIPPED, never PASS.
+COHERENCE_NOT_RUN = "edit-coherence check not run"
+
+
+def _coherence_label(passed: bool, reason: str) -> str:
+    """How the verdict reads in the video's history (StateTransition)."""
+    if not passed:
+        return f"FAIL ({reason})"
+    if reason.startswith(COHERENCE_NOT_RUN) or reason.endswith("skipped") or " - skipped" in reason:
+        return f"SKIPPED ({reason})"
+    return "PASS"
+
+
+def _haiku_gate() -> str | None:
+    """On VISION_PROVIDER=claude_code: why the check may not run, or None."""
+    if settings.vision_provider != "claude_code":
+        return None
+    if not settings.coherence_check_enabled:
+        return f"{COHERENCE_NOT_RUN} - switched off (COHERENCE_CHECK_ENABLED=false)"
+    model = settings.claude_text_model
+    if not vision_benchmark.passed_for(model):
+        return f"{COHERENCE_NOT_RUN} - no passing vision benchmark for {model} in config/benchmarks/"
+    return None
+
+
 async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict, slug: str = "") -> tuple[bool, str]:
+    blocked = _haiku_gate()
+    if blocked:
+        logger.info("quality_gate: %s for %s", blocked, video_id)
+        return True, blocked
+
     coherence_dir = video_dir / "coherence_frames"
     frame_paths = sorted(coherence_dir.glob("frame_*.jpg"), key=lambda p: int(p.stem.split("_")[1]))
     if not frame_paths:
@@ -264,6 +296,11 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
                 timeout=COHERENCE_CHECK_TIMEOUT_SECONDS,
             )
             return result["passes"], result["reason"]
+        except ClaudeCodeRefused as exc:
+            # Pause, used-up allowance, sign-in: no retry buys an answer
+            # (spec 0005, requirement 6) - skip now, with the reason.
+            logger.warning("quality_gate: edit-coherence check refused for %s: %s", video_id, exc)
+            return True, f"{COHERENCE_NOT_RUN} - {exc.kind}: {exc}"
         except Exception as exc:
             logger.warning(
                 "quality_gate: edit-coherence vision call failed for %s (attempt %d/3): %s",
@@ -443,7 +480,7 @@ async def run_quality_gate() -> dict | None:
                 reason=(
                     f"quality_gate: VidPulse pulse_score={pulse_score:.1f} hook_score={hook_score:.1f} "
                     f"ai_visual_ratio={ai_visual_ratio if ai_visual_ratio is not None else 'n/a'} "
-                    f"edit_coherence={'PASS' if coherence_passed else f'FAIL ({coherence_reason})'} "
+                    f"edit_coherence={_coherence_label(coherence_passed, coherence_reason)} "
                     f"-> {'PASS' if passed else f'BLOCKED ({fail_reason}, will not be published)'} "
                     f"report={analysis['report_url']}"
                 ),
