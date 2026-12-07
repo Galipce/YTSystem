@@ -222,6 +222,13 @@ def _coherence_label(passed: bool, reason: str) -> str:
     return "PASS"
 
 
+def _subscription_timeout() -> float:
+    """On claude_code the call may wait its turn behind a text request and
+    then run: cutting it off earlier throws away a counted answer and asks
+    again (review round 1, L-2)."""
+    return max(COHERENCE_CHECK_TIMEOUT_SECONDS, settings.claude_wait_timeout_s + 10)
+
+
 def _haiku_gate() -> str | None:
     """On VISION_PROVIDER=claude_code: why the check may not run, or None."""
     if settings.vision_provider != "claude_code":
@@ -293,7 +300,8 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
                     system=_coherence_system_prompt(slug),
                     max_tokens=1024,
                 ),
-                timeout=COHERENCE_CHECK_TIMEOUT_SECONDS,
+                timeout=COHERENCE_CHECK_TIMEOUT_SECONDS if settings.vision_provider != "claude_code"
+                else _subscription_timeout(),
             )
             return result["passes"], result["reason"]
         except ClaudeCodeRefused as exc:

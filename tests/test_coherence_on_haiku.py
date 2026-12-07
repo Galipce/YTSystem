@@ -174,3 +174,13 @@ async def test_refusals_and_bad_answers_skip_with_reason(haiku, allowance, monke
     assert quality_gate._coherence_label(passed, reason).startswith("SKIPPED (")
 
 
+
+
+def test_the_gate_waits_longer_than_claude_text_on_claude_code(monkeypatch):
+    # Review round 1, L-2.
+    import inspect
+
+    monkeypatch.setattr(settings, "claude_wait_timeout_s", 140.0)
+    assert quality_gate._subscription_timeout() > settings.claude_wait_timeout_s
+    source = inspect.getsource(quality_gate._check_edit_coherence)
+    assert 'settings.vision_provider != "claude_code"' in source and "_subscription_timeout()" in source
