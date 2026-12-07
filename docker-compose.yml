@@ -68,6 +68,15 @@ services:
       postgres:
         condition: service_healthy
 
+  # Spec 0004 / ADR 0022: self-hosted Kokoro-82M narration (Kokoro-FastAPI,
+  # Apache-2.0), pinned. No published port and no secret in its environment;
+  # CPU and memory capped so Postgres and claude_text keep working while it speaks.
+  kokoro:
+    restart: unless-stopped
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0
+    cpus: 2.0
+    mem_limit: 2g
+
   scheduler:
     restart: unless-stopped
     build:
