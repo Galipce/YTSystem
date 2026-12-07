@@ -191,13 +191,16 @@ class SpendLedger:
                 f"{month}. Text generation is paused until next month or a higher "
                 "ANTHROPIC_MONTHLY_CAP_USD."
             )
+        delivered = False
         try:
             delivered = await self._notify(text)
         except Exception as exc:  # an alert must never break generation
             logger.error("llm_spend: %s alert failed: %s", kind, exc)
-            delivered = False
-        if not delivered:
-            release = update(LlmSpendMonth).where(LlmSpendMonth.month == month).values({column: None})
-            async with self._session_factory() as session:
-                await session.execute(release)
-                await session.commit()
+        finally:
+            # Also on cancellation (job timeout, shutdown mid-send): an alert
+            # counts as sent only once delivered (review round 1, L-3).
+            if not delivered:
+                release = update(LlmSpendMonth).where(LlmSpendMonth.month == month).values({column: None})
+                async with self._session_factory() as session:
+                    await session.execute(release)
+                    await session.commit()

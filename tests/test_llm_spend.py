@@ -152,3 +152,31 @@ async def test_new_month_and_raised_cap_reopen(session_factory, cap):
         await ledger.ensure_open()
     assert len(seventy(telegram)) == 2
     assert len(at_cap(telegram)) == 2
+
+
+async def test_a_cancelled_alert_send_is_retried_later(session_factory, cap):
+    # Review round 1, L-3: a job timeout during the Telegram call must not
+    # leave the alert marked as sent.
+    class Hanging(Telegram):
+        def __init__(self):
+            super().__init__()
+            self.hang = True
+
+        async def __call__(self, text):
+            if self.hang:
+                self.hang = False
+                self.attempts.append(text)
+                await asyncio.sleep(3600)
+            return await super().__call__(text)
+
+    telegram = Hanging()
+    ledger = SpendLedger(session_factory=session_factory, notify=telegram, now=Clock())
+    task = asyncio.create_task(ledger.add(Decimal("7.50")))
+    while not telegram.attempts:
+        await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    await ledger.add(Decimal("0.10"))
+    assert len(seventy(telegram)) == 1
