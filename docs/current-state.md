@@ -80,6 +80,15 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, VidPulse on the home server (VidPulse ADR 0005, 2026-12-08)** — quality_gate's Pulse
+Score comes from VidPulse (`~/vidpulse`, its own compose project, branch with gate mode) on the same
+Docker network (`ytsystem_default`, alias `vidpulse`): `LLM_PROVIDER=claude_code` (one request per
+analysis through this repo's `claude_text`, counted in the daily allowance), `ANALYSIS_MODE=gate`
+(hook frame + first 30 s of words, hook score only), no API key. YTSystem `.env`:
+`VIDPULSE_API_BASE=http://vidpulse:8001`. The effective bar is stricter than on the VPS (SEO no
+longer counted as 100) — thresholds re-checked in the weekly report reviews. competitor_scout is not
+started (B-17).
+
 ### Process
 - Since 2026-12-06 the repo runs on **ANEW (v1.35 since 2026-12-07), lite mode** (`AGENTS.md`): spec → plan →
   build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one
