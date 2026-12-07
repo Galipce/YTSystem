@@ -1,9 +1,9 @@
 # Spec 0004 — Narration on a self-hosted Kokoro voice
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0004-plan.md`
-- Self-critique: pending
+- Self-critique: done
 
 ## Intent
 Narration — every scene line and the closing call to action — is still spoken by NVIDIA Magpie on
@@ -20,22 +20,25 @@ re-creating the channels (after 0005), and any change to how narration is writte
 1. A voice-provider setting selects Kokoro. With it, every narration line of a video (scenes and the
    closing call to action) is spoken by the self-hosted Kokoro service; nothing is sent to
    build.nvidia.com or ElevenLabs, even when their keys are present.
-2. Each channel has its own Kokoro voice, used for all its videos. A channel with no Kokoro voice
-   chosen fails its narration step with a message naming the channel — no default voice is used
-   silently.
-3. A video is never narrated in two voices. If Kokoro cannot speak a line after the usual retries,
-   the narration step fails (the scheduler retries the job later); no other provider takes over for
-   that line or that video. [NEEDS CLARIFICATION: is there any fallback provider at all when Kokoro is down for a long time — recommendation: none; the video waits]
+2. Each channel has its own Kokoro voice, used for all its videos; no two channels share a voice
+   (the same voice on several channels is an inauthentic-content signal). A channel with no Kokoro
+   voice chosen fails its narration step with a message naming the channel — no default voice is
+   used silently.
+3. A video is never narrated in two voices. If Kokoro cannot speak a line after three attempts (as
+   today), the narration step fails and the scheduler retries the job later. There is no fallback
+   provider: while Kokoro is down, videos wait.
 4. Narration lines of any length the script produces are spoken in full — no line is cut or rejected
    for its length.
 5. Audio already produced for an identical line in the same voice is reused (as today); a changed
    line, a changed voice or a changed provider produces new audio.
 6. The Kokoro service runs on the home server inside a fixed CPU and memory limit, so the database,
-   `claude_text` and the other services keep working while it speaks. A typical video's narration is
-   ready within [NEEDS CLARIFICATION: the time limit for a ~10-minute narration on the home server — recommendation: 20 minutes, measured once on the real machine].
-7. Before a channel's first Kokoro video, the owner can produce short listening samples of the
-   candidate voices for a fixed text, listen to them, and record the chosen voice for that channel.
-   Choosing a different voice later is an explicit owner action and applies to new videos only.
+   `claude_text` and the other services keep working while it speaks. A ~10-minute narration is
+   ready within 20 minutes on the home server.
+7. Before a channel's first Kokoro video, the owner can produce short listening samples of every
+   American and British English Kokoro voice for a fixed text, without any channel existing in the
+   database. The chosen voice is recorded in the channel setup, so a channel created or re-created
+   from it carries its voice. Choosing a different voice later is an explicit owner action and
+   applies to new videos only. Speech speed stays at Kokoro's default.
 8. AI disclosure is unchanged: Kokoro narration counts as synthetic voice (BR-6).
 
 ## User experience
@@ -50,27 +53,30 @@ re-creating the channels (after 0005), and any change to how narration is writte
 - Licence: Kokoro-82M and its voices are Apache-2.0; the speech front-end (espeak-ng, GPL) runs as
   part of the service, not linked into our code.
 - Out of scope: vision checks (spec 0005); re-creating channels and their YouTube authorisation;
-  voice cloning or custom voices; non-English narration; removing the Magpie / ElevenLabs code (kept,
-  switched off).
+  voice cloning or custom voices; non-English narration; per-channel speed; pronunciation fixes for
+  names or abbreviations (heard in samples → own change); removing the Magpie / ElevenLabs code
+  (kept, switched off).
 - Host: the owner's home server (Ryzen 3 3200U, 4 cores, 5.2 GB RAM); `claude_text` and Postgres
   share it.
+- Self-critique G1–G8 folded in as recommended; spec approved by Galip Badem, 2026-12-07.
 
 ## Acceptance criteria
 - [ ] AC-1 — With the Kokoro setting and NVIDIA and ElevenLabs keys present, every scene line and the
   call to action of a video reach the Kokoro service in the channel's voice; neither other provider
   is called.
 - [ ] AC-2 — A channel without a Kokoro voice fails narration with a message naming the channel, and
-  Kokoro is never called.
-- [ ] AC-3 — When Kokoro fails a line on every retry, the narration step fails; no line of that video
-  is produced by another provider.
+  Kokoro is never called; a channel setup that gives two channels the same voice is refused.
+- [ ] AC-3 — When Kokoro fails a line on all three attempts, the narration step fails; no line of
+  that video is produced by another provider.
 - [ ] AC-4 — The longest narration line the script schema allows comes back as one complete audio
   file for that line.
 - [ ] AC-5 — A repeated run reuses audio for unchanged lines in the same voice and provider, and
   re-speaks a line whose text, voice or provider changed.
 - [ ] AC-6 — The Kokoro service runs with a CPU and memory limit on the home server, and a ~10-minute
-  narration is measured once there within the agreed time.
-- [ ] AC-7 — The sample command writes one file per candidate voice for the fixed text; an unknown
-  voice is refused with the known list; an unreachable service writes nothing and says so.
+  narration is measured once there within 20 minutes.
+- [ ] AC-7 — With an empty database, the sample command writes one file per American and British
+  English voice for the fixed text; an unknown voice is refused with the known list; an unreachable
+  service writes nothing and says so. A channel created from the channel setup carries its voice.
 - [ ] AC-8 — Videos narrated by Kokoro are still uploaded with the synthetic-media flag set.
 
 ## Definition of Done
