@@ -67,6 +67,9 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   and treat empty results as a named failure — from git history 2026-09.
 - Each channel's OAuth consent screen must be "In production" — a "Testing" screen expires the
   refresh token in ~7 days; the scheduler checks every channel's token daily — from BR-5 / plan 0007.
+- YouTube's metadata limits and the channel's metadata rules live only in `shared/youtube_metadata.py`,
+  checked on the text YouTube receives (chapter lines, the Short footer included); never cut a field
+  to fit — send it back or block it — from plan 0008.
 - Two channels must never reach the same YouTube channel (the wrong brand account picked at
   consent): channel setup refuses both — from plan 0007 (review round 1, M-2).
 - openai 3.x builds on `httpx2`, a separate package from the project's `httpx==0.27.*` — a test

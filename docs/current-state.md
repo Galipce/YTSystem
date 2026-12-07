@@ -74,6 +74,12 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
    --import-published`; on "verified", the same with `--activate mind_patterns`.
 4. Delta Ledger stays placeholder until its own channel and OAuth client exist.
 
+**Deploy note, spec 0008 (metadata validation + channel audit)** — home server:
+1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0031,
+   `videos.metadata_validation`); rebuild `metadata_gen`, `uploader`, `dashboard`, `channel_setup`.
+2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
+   — read the checklist; every `attention` line is the owner's decision before activation.
+
 ### Process
 - Since 2026-12-06 the repo runs on **ANEW (v1.35 since 2026-12-07), lite mode** (`AGENTS.md`): spec → plan →
   build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one
