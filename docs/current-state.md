@@ -51,6 +51,19 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
    in `scripts/bootstrap_channels.py` in its own commit, before the channels are re-created.
 4. Until then narration refuses for a channel without a voice — by design (spec 0004, AC-2).
 
+**Deploy note, spec 0005 (vision on the subscription)** — home server:
+1. `.env`: `VISION_PROVIDER=claude_code`, `COHERENCE_CHECK_ENABLED=false`. Nothing visual goes to
+   build.nvidia.com any more; the stock-relevance check is off on this provider.
+2. Benchmark 2026-12-07 (Mind Patterns, 20 cases, 20 requests): **claude-haiku-5-5 FAILED** —
+   11/20 correct; mismatched 10/10 rejected, but own-narration cases only 1/10 accepted
+   (`config/benchmarks/vision-2026-12-07-claude-haiku-5-5.json`). So the edit-coherence check stays
+   off; every video's history says `edit_coherence=SKIPPED (...)` and human review is the visual
+   check. Haiku's reasons name concrete weak matches in the published videos; the benchmark also
+   pairs frames with 3–5-word auto-caption fragments, not whole narration lines (B-14).
+3. Re-run: `docker compose --profile tools run --rm vision_bench python -m scripts.vision_benchmark
+   --channel <url>`; copy the result into `config/benchmarks/`, commit it, rebuild quality_gate, and
+   only then set `COHERENCE_CHECK_ENABLED=true`.
+
 ### Process
 - Since 2026-12-06 the repo runs on **ANEW (v1.35 since 2026-12-07), lite mode** (`AGENTS.md`): spec → plan →
   build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one

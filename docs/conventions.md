@@ -87,6 +87,11 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - Kokoro voice ids (`am_michael`, `bf_emma`) are not ElevenLabs or Magpie ids: on `TTS_PROVIDER=kokoro`
   `channels.tts_voice_id` must hold a Kokoro id (set via `KOKORO_VOICES` in
   `scripts/bootstrap_channels.py`), and no two channels share one — from plan 0004.
+- Vision follows `VISION_PROVIDER`, text follows `TEXT_PROVIDER` — on `claude_code` an image goes to
+  the CLI only as a stream-json user message (`--input-format stream-json`), and the stock-relevance
+  check is always off (it would use up the daily allowance) — from plan 0005.
+- quality_gate's image copies only `config/benchmarks/`, not all of `config/` — a new file the gate
+  must read needs its own COPY line — from plan 0005 (A-1).
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
