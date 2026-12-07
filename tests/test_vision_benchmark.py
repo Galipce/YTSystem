@@ -153,3 +153,18 @@ def test_at_most_40_requests(tmp_path, capsys):
                      ask=honest, sheet=lambda paths: b"sheet", model="claude-haiku-5-5", today=date(2026, 12, 7))
     assert code == 0 and len(asked) == 20
     assert vb.passed_for("claude-haiku-5-5", tmp_path / "out")
+
+
+def test_a_video_that_fails_to_download_is_skipped(tmp_path, capsys):
+    # Seen live 2026-12-07: a caption download timed out and ended the run.
+    class Flaky(FakeSource):
+        def captions(self, video_id):
+            if video_id == "v00":
+                raise RuntimeError("The read operation timed out")
+            return super().captions(video_id)
+
+    source = Flaky(make_videos(11))
+    cases = bench.build_cases(source, "https://www.youtube.com/@mindpatternspsych", tmp_path, sheet=lambda p: b"s")
+    assert len(cases) == 20
+    assert "v00" not in {c["video"] for c in cases}
+    assert "skipping v00" in capsys.readouterr().out

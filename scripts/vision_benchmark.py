@@ -58,11 +58,18 @@ def build_cases(source, channel_url: str, workdir: Path, sheet: Callable[[list[P
             break
         if (video.get("duration") or 0) < MIN_DURATION_S:
             continue
-        captions = source.captions(video["id"])
-        if not captions:
+        # A page that times out or refuses is skipped, not fatal: there are
+        # more videos than the benchmark needs (seen live 2026-12-07: a
+        # caption download timed out and ended the first run).
+        try:
+            captions = source.captions(video["id"])
+            if not captions:
+                continue
+            times = pick_times(video["duration"])
+            frames = source.frames(video["id"], times, workdir)
+        except Exception as exc:
+            print(f"skipping {video['id']}: {exc}")
             continue
-        times = pick_times(video["duration"])
-        frames = source.frames(video["id"], times, workdir)
         usable.append({"id": video["id"], "times": times, "captions": captions, "sheet": sheet(frames)})
 
     cases = []
