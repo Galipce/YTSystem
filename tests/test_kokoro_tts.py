@@ -199,3 +199,27 @@ def test_narration_clients_are_built_only_in_narration_tts():
             if getattr(call.func, "id", None) == "_synthesize_cached":
                 assert getattr(call.args[0], "id", None) == "tts", entry.__name__
                 assert getattr(call.args[2], "id", None) == "voice_id", entry.__name__
+
+
+def test_wav_fix_walks_chunks():
+    # Review round 1, L-4: a LIST chunk whose payload contains "data" before
+    # the samples, and a chunk after them, must not confuse the fix.
+    import struct
+
+    def chunk(cid: bytes, payload: bytes) -> bytes:
+        return cid + struct.pack("<I", len(payload)) + payload + (b"\x00" if len(payload) & 1 else b"")
+
+    fmt = chunk(b"fmt ", struct.pack("<HHIIHH", 1, 1, 24000, 48000, 2, 16))
+    info = chunk(b"LIST", b"INFOdata in a tag")
+    pcm = b"\x02\x00" * 2400
+    tail = chunk(b"id3 ", b"tag")
+    body = b"WAVE" + fmt + info + b"data" + b"\xff\xff\xff\xff" + pcm
+    streamed = b"RIFF" + b"\xff\xff\xff\xff" + body
+    fixed = kokoro_tts.fix_wav_sizes(streamed)
+    data_at = 12 + len(fmt) + len(info)
+    assert fixed[:data_at] == b"RIFF" + struct.pack("<I", len(streamed) - 8) + streamed[8:data_at]
+    assert struct.unpack("<I", fixed[data_at + 4:data_at + 8])[0] == len(pcm)
+
+    good = b"RIFF" + struct.pack("<I", 4 + len(fmt) + 8 + len(pcm) + len(tail)) + b"WAVE" + fmt \
+        + b"data" + struct.pack("<I", len(pcm)) + pcm + tail
+    assert kokoro_tts.fix_wav_sizes(good) == good  # a correct header (with a trailing chunk) is kept

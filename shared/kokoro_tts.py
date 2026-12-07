@@ -48,12 +48,30 @@ def fix_wav_sizes(audio: bytes) -> bytes:
     rewritten to the real ones; the audio itself is untouched."""
     if len(audio) < 12 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
         return audio
-    data_at = audio.find(b"data", 12)
-    if data_at < 0 or data_at + 8 > len(audio):
-        return audio
+    # Walk the chunks rather than search for b"data": a LIST/INFO payload may
+    # hold those bytes, and a chunk after the samples must not be counted as
+    # audio (review round 1, L-4). Only an unknown or overlong data size is
+    # rewritten - a correct header is returned as it is.
+    at = 12
+    while at + 8 <= len(audio):
+        chunk_id = audio[at:at + 4]
+        size = struct.unpack("<I", audio[at + 4:at + 8])[0]
+        if chunk_id == b"data":
+            available = len(audio) - at - 8
+            if size <= available:
+                return audio if struct.unpack("<I", audio[4:8])[0] == len(audio) - 8 else _riff_size(audio)
+            fixed = bytearray(audio)
+            fixed[at + 4:at + 8] = struct.pack("<I", available)
+            return _riff_size(bytes(fixed))
+        if size > len(audio) - at - 8:  # a broken non-data chunk: leave the file alone
+            return audio
+        at += 8 + size + (size & 1)
+    return audio
+
+
+def _riff_size(audio: bytes) -> bytes:
     fixed = bytearray(audio)
     fixed[4:8] = struct.pack("<I", len(audio) - 8)
-    fixed[data_at + 4:data_at + 8] = struct.pack("<I", len(audio) - data_at - 8)
     return bytes(fixed)
 
 
