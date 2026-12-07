@@ -288,3 +288,17 @@ async def test_the_real_starter_kills_a_process_past_its_time_limit(monkeypatch)
         [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"], b"ok", {}, ".", 10
     )
     assert done == runner.ProcessResult(0, "OK", "")
+
+
+async def test_at_the_allowance_the_cli_is_never_started(token, allowance, monkeypatch):
+    # VERIFY round 1, G-1 (AC-5): the gateway refuses at the cap before the CLI starts.
+    monkeypatch.setattr(settings, "claude_daily_request_cap", 1)
+    starter = FakeStarter()
+    async with gateway(starter, allowance) as client:
+        assert (await generate(client)).status_code == 200
+        refused = await generate(client)
+    assert refused.status_code == 429
+    assert refused.json()["kind"] == "allowance"
+    assert "allowance of 1 requests" in refused.json()["message"]
+    assert len(starter.calls) == 1
+    assert await allowance.used() == 1
