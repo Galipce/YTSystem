@@ -118,3 +118,31 @@ async def test_cache_reuse_and_respeak_on_change(kokoro, tmp_path):
     other.with_suffix(".txt").write_text("am_michael\nOld provider line.", encoding="utf-8")
     assert await generator._synthesize_cached(tts, "Old provider line.", "am_michael", other) == WAV
     assert len(kokoro.requests) == 4
+
+
+def test_streaming_wav_header_gets_its_real_sizes():
+    # Kokoro-FastAPI v0.10.0 answers with RIFF/data sizes of 0xFFFFFFFF (seen
+    # live 2026-12-07); the assembler times scenes from the file, so the
+    # adapter must hand back a header that matches the audio.
+    import io
+    import struct
+    import wave
+
+    pcm = b"\x01\x00" * 24000  # 1 s of 16-bit mono at 24 kHz
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(24000)
+        w.writeframes(pcm)
+    streamed = bytearray(buf.getvalue())
+    streamed[4:8] = b"\xff\xff\xff\xff"
+    data_at = bytes(streamed).find(b"data")
+    streamed[data_at + 4:data_at + 8] = b"\xff\xff\xff\xff"
+
+    fixed = kokoro_tts.fix_wav_sizes(bytes(streamed))
+    assert struct.unpack("<I", fixed[4:8])[0] == len(fixed) - 8
+    with wave.open(io.BytesIO(fixed)) as w:
+        assert w.getnframes() / w.getframerate() == 1.0
+    assert fixed[data_at + 8:] == pcm  # audio untouched
+    assert kokoro_tts.fix_wav_sizes(b"not a wav") == b"not a wav"

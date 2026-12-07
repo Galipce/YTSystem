@@ -9,6 +9,8 @@ Kokoro voice ids (`am_michael`, `bf_emma`, ...) are not ElevenLabs or Magpie
 ids: `channels.tts_voice_id` must hold a Kokoro id on this provider.
 """
 
+import struct
+
 import httpx
 
 from shared.config import settings
@@ -24,6 +26,23 @@ class MissingVoice(RuntimeError):
 
 class KokoroUnavailable(RuntimeError):
     """The kokoro service could not be reached or did not answer with audio."""
+
+
+def fix_wav_sizes(audio: bytes) -> bytes:
+    """Kokoro-FastAPI writes a streaming WAV header: the RIFF and data sizes
+    are 0xFFFFFFFF ("unknown"), so a 15 s line reads as ~50 hours to any tool
+    that trusts the header. Seen live 2026-12-07 on v0.10.0. asset_gen and
+    the assembler time scenes from these files (ffprobe), so the sizes are
+    rewritten to the real ones; the audio itself is untouched."""
+    if len(audio) < 12 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        return audio
+    data_at = audio.find(b"data", 12)
+    if data_at < 0 or data_at + 8 > len(audio):
+        return audio
+    fixed = bytearray(audio)
+    fixed[4:8] = struct.pack("<I", len(audio) - 8)
+    fixed[data_at + 4:data_at + 8] = struct.pack("<I", len(audio) - data_at - 8)
+    return bytes(fixed)
 
 
 def require_voice(channel) -> str:
@@ -61,7 +80,7 @@ class KokoroTTS:
             raise KokoroUnavailable(f"kokoro unreachable: {exc!r}") from exc
         if reply.status_code != 200 or not reply.content:
             raise KokoroUnavailable(f"kokoro answered {reply.status_code}: {reply.text[:200]}")
-        return reply.content
+        return fix_wav_sizes(reply.content)
 
     async def voices(self) -> list[str]:
         try:
