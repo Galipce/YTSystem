@@ -14,6 +14,7 @@ import logging
 import random
 import re
 import uuid
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from sqlalchemy import select
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
+from shared.youtube_metadata import hard_breaks, validate
 from shared.queue import trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
@@ -35,7 +37,7 @@ QUERY_CANDIDATES_LOOKBACK = timedelta(days=14)
 
 
 def _prompt_path(slug: str) -> Path:
-    return ROOT / "prompts" / "metadata_gen" / f"{slug}_v1.md"
+    return ROOT / "prompts" / "metadata_gen" / f"{slug}_v2.md"  # v2: `keyword` per variant (spec 0008)
 
 
 def _sources_path(slug: str) -> Path:
@@ -71,8 +73,12 @@ METADATA_SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"text": {"type": "string"}, "rationale": {"type": "string"}},
-                "required": ["text", "rationale"],
+                "properties": {
+                    "text": {"type": "string"},
+                    "keyword": {"type": "string"},  # the matched search phrase, verbatim; "" if none (spec 0008)
+                    "rationale": {"type": "string"},
+                },
+                "required": ["text", "keyword", "rationale"],
                 "additionalProperties": False,
             },
         },
@@ -170,12 +176,14 @@ async def _video_specific_candidates(concept_anchor: str) -> str:
     return "\n".join(f"- {s}" for s in suggestions[:10])
 
 
-async def _generate_localizations(llm: LLMClient, title: str, description: str) -> dict | None:
+async def _generate_localizations(
+    llm: LLMClient, title: str, description: str, fix_note: str = ""
+) -> dict | None:
     """Best-effort - a translation-call failure must not block the video
     from reaching PENDING_REVIEW over a nice-to-have layer."""
     try:
         localizations = await llm.generate_json(
-            prompt=f"## Title\n\n{title}\n\n## Description\n\n{description}",
+            prompt=f"## Title\n\n{title}\n\n## Description\n\n{description}{fix_note}",
             schema=LOCALIZATION_SCHEMA,
             system=LOCALIZATION_PROMPT_PATH.read_text(encoding="utf-8"),
             # 18 languages x (title + full description) + JSON structural
@@ -186,16 +194,11 @@ async def _generate_localizations(llm: LLMClient, title: str, description: str) 
             max_tokens=16384,
         )
         # YouTube hard-caps video titles at 100 chars - found for real
-        # (2026-08-20): a French translation of an English title well
-        # under 60 chars came back at 101 and videos.update(localizations)
-        # rejected the WHOLE call (all 18 languages) with a generic
-        # "invalidVideoMetadata" 400, no field-level detail. Clamp here
-        # rather than trust every language's translation to stay in
-        # budget just because the source did.
-        for entry in localizations.values():
-            t = entry.get("title", "")
-            if len(t) > 100:
-                entry["title"] = t[:97].rstrip() + "..."
+        # (2026-08-20): a French translation came back at 101 and
+        # videos.update(localizations) rejected all 18 languages. This used
+        # to clamp the title to 97 + "..."; spec 0008 cuts nothing silently:
+        # an over-long translation is a hard break (shared/youtube_metadata),
+        # sent back once, then the video is blocked at review.
         return localizations
     except Exception as exc:
         logger.warning("metadata_gen: localization translation failed, shipping without it: %s", exc)
@@ -227,6 +230,43 @@ async def _scene_start_times(video_dir: Path, scenes: list[dict]) -> list[float]
         starts.append(cursor)
         cursor += await _ffprobe_duration(video_dir / scene["audio"])
     return starts
+
+
+def _chapters(result_json: dict, scene_starts: list[float]) -> list[dict]:
+    chapters = [
+        {"label": ch["label"], "start_s": round(scene_starts[ch["scene_index"]], 1)}
+        for ch in result_json["chapters"]
+        if 0 <= ch["scene_index"] < len(scene_starts)
+    ]
+    chapters.sort(key=lambda c: c["start_s"])
+    if chapters and chapters[0]["start_s"] != 0.0:
+        # YouTube requires the first chapter to start at 0:00.
+        chapters[0]["start_s"] = 0.0
+    return chapters
+
+
+def _fields(video, result_json: dict, chapters: list[dict], localizations: dict | None) -> SimpleNamespace:
+    """The video's metadata as the uploader would send it - what spec 0008 validates."""
+    return SimpleNamespace(
+        title=video.title,
+        metadata_titles=result_json["title_variants"],
+        metadata_description=result_json["description"],
+        metadata_tags=result_json["tags"],
+        metadata_chapters=chapters,
+        shorts_title=result_json["shorts_title"],
+        shorts_description=result_json["shorts_description"],
+        shorts_segment=video.shorts_segment,
+        youtube_video_id=None,
+        localizations=localizations,
+    )
+
+
+def _fix_note(breaks) -> str:
+    lines = "\n".join(f"- {b}" for b in breaks)
+    return (
+        "\n\n## Your previous answer broke these YouTube limits - return the whole answer again with "
+        f"them fixed (rewrite, do not cut words off)\n{lines}"
+    )
 
 
 async def run_metadata_gen() -> str | None:
@@ -296,16 +336,34 @@ async def run_metadata_gen() -> str | None:
         localizations = await _generate_localizations(
             llm, result_json["title_variants"][0]["text"], result_json["description"]
         )
+        chapters = _chapters(result_json, scene_starts)
 
-        chapters = [
-            {"label": ch["label"], "start_s": round(scene_starts[ch["scene_index"]], 1)}
-            for ch in result_json["chapters"]
-            if 0 <= ch["scene_index"] < len(scene_starts)
-        ]
-        chapters.sort(key=lambda c: c["start_s"])
-        if chapters and chapters[0]["start_s"] != 0.0:
-            # YouTube requires the first chapter to start at 0:00.
-            chapters[0]["start_s"] = 0.0
+        # Spec 0008: a hard-limit break is sent back once - only the call
+        # whose fields broke (a new main answer also needs new translations,
+        # since they translate its title and description). A second break
+        # blocks the video at review; nothing is cut silently.
+        breaks = hard_breaks(_fields(video, result_json, chapters, localizations))
+        main_breaks = [b for b in breaks if not b.field.startswith("localizations.")]
+        local_breaks = [b for b in breaks if b.field.startswith("localizations.")]
+        regenerated = []
+        if main_breaks:
+            result_json = await llm.generate_json(
+                prompt=prompt + _fix_note(main_breaks),
+                schema=METADATA_SCHEMA,
+                system=_system_prompt(channel.slug),
+                max_tokens=16384,
+            )
+            chapters = _chapters(result_json, scene_starts)
+            regenerated.append("metadata")
+        if main_breaks or local_breaks:
+            localizations = await _generate_localizations(
+                llm,
+                result_json["title_variants"][0]["text"],
+                result_json["description"],
+                _fix_note(local_breaks) if local_breaks else "",
+            )
+            regenerated.append("localizations")
+        validation = validate(_fields(video, result_json, chapters, localizations))
 
         video.metadata_titles = result_json["title_variants"]
         video.metadata_description = result_json["description"]
@@ -314,6 +372,7 @@ async def run_metadata_gen() -> str | None:
         video.shorts_title = result_json["shorts_title"]
         video.shorts_description = result_json["shorts_description"]
         video.localizations = localizations
+        video.metadata_validation = validation
         video.contains_synthetic_media = True
         # Straight to PENDING_REVIEW - nothing else automated happens
         # between "metadata is ready" and "a human needs to look at it"
@@ -332,7 +391,10 @@ async def run_metadata_gen() -> str | None:
                 reason=(
                     f"metadata_gen: {len(result_json['title_variants'])} title variants, "
                     f"{len(chapters)} chapters, "
-                    f"localizations={'none' if localizations is None else f'{len(localizations)} languages'}"
+                    f"localizations={'none' if localizations is None else f'{len(localizations)} languages'}, "
+                    f"metadata_validation={validation['status']}"
+                    + (f" (regenerated: {', '.join(regenerated)})" if regenerated else "")
+                    + (f" - blocked: {'; '.join(validation['hard'])}" if validation["hard"] else "")
                 ),
             )
         )
