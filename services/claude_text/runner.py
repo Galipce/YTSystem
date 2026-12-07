@@ -80,11 +80,19 @@ class UsageLimit(CliError):
         self.reset_at = reset_at
 
 
-def build_argv(model: str, system: str | None, schema: dict | None, effort: str) -> list[str]:
+def build_argv(
+    model: str, system: str | None, schema: dict | None, effort: str, images: bool = False
+) -> list[str]:
+    # Images go in as a stream-json user message (spec 0005; probed live
+    # 2026-12-07 on CLI 2.1.332), which needs stream-json output as well.
+    io_format = (
+        ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        if images else ["--output-format", "json"]
+    )
     argv = [
         CLI, "-p",
         "--model", model,
-        "--output-format", "json",
+        *io_format,
         "--tools", "",
         "--strict-mcp-config",
         "--no-session-persistence",
@@ -94,6 +102,32 @@ def build_argv(model: str, system: str | None, schema: dict | None, effort: str)
     if schema is not None:
         argv += ["--json-schema", json.dumps(schema)]
     return argv
+
+
+def build_stdin(prompt: str, images: list[dict] | None) -> bytes:
+    """Plain text, or one stream-json user message: image blocks, then the text."""
+    if not images:
+        return prompt.encode("utf-8")
+    content = [
+        {"type": "image", "source": {"type": "base64", "media_type": i["media_type"], "data": i["data"]}}
+        for i in images
+    ]
+    content.append({"type": "text", "text": prompt})
+    message = {"type": "user", "message": {"role": "user", "content": content}}
+    return (json.dumps(message) + "\n").encode("utf-8")
+
+
+def _result_line(stdout: str) -> dict | None:
+    """The final `result` event of a stream-json run."""
+    found = None
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "result":
+            found = event
+    return found
 
 
 def build_env(host_env: Mapping[str, str], token: str) -> dict[str, str]:
@@ -155,22 +189,26 @@ async def run_once(
     now: datetime,
     host_env: Mapping[str, str] | None = None,
     cwd: str = ".",
+    images: list[dict] | None = None,
 ) -> str | dict:
     """One CLI run. Returns the text, or the structured output when a schema
     is given; raises a CliError subclass naming what went wrong."""
-    argv = build_argv(model, system, schema, effort)
+    argv = build_argv(model, system, schema, effort, images=bool(images))
     env = build_env(host_env or {}, token)
     try:
-        result = await starter(argv, prompt.encode("utf-8"), env, cwd, timeout)
+        result = await starter(argv, build_stdin(prompt, images), env, cwd, timeout)
     except (asyncio.TimeoutError, TimeoutError):
         raise TemporaryFailure(f"claude -p ran past its time limit of {timeout:.0f}s and was stopped")
     except OSError as exc:  # binary missing, cannot fork
         raise TemporaryFailure(f"claude -p could not start: {exc}")
 
-    try:
-        data = json.loads(result.stdout)
-    except ValueError:
-        data = None
+    if images:
+        data = _result_line(result.stdout)
+    else:
+        try:
+            data = json.loads(result.stdout)
+        except ValueError:
+            data = None
     if not isinstance(data, dict):
         data = None
     text = str(data.get("result") or "") if data else ""

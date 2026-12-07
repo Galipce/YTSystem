@@ -40,6 +40,8 @@ class GenerateRequest(BaseModel):
     system: str | None = None
     json_schema: dict | None = Field(default=None, alias="schema")
     effort: str = "low"
+    # Spec 0005: [{"media_type": "image/jpeg", "data": "<base64>"}]
+    images: list[dict] | None = None
 
 
 def _refusal(status: int, kind: str, message: str) -> JSONResponse:
@@ -107,6 +109,7 @@ def create_app(
                     now=clock(),
                     host_env=host_env,
                     cwd=workdir,
+                    images=request.images,
                 )
             except runner.UsageLimit as exc:
                 until = exc.reset_at if exc.reset_at and exc.reset_at > clock() else clock() + PAUSE_WITHOUT_RESET
