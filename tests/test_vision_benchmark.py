@@ -197,3 +197,42 @@ def test_bad_or_hand_edited_files_never_switch_the_gate_on(tmp_path):
         json.dumps({"model": "claude-haiku-5-5", "date": "2026-12-11", "passed": True, "cases": failing}),
         encoding="utf-8")
     assert vb.passed_for("claude-haiku-5-5", tmp_path) is False  # "passed": true by hand does not count
+
+
+def test_the_request_cap_and_a_refusal_stop_the_run(tmp_path, capsys):
+    # Review round 1, M-2: the cap must actually be reached and hold.
+    asked = []
+
+    async def second_try_only(case):
+        asked.append(case)
+        if sum(1 for a in asked if a is case) == 1:
+            raise ValueError("no structured output")
+        return {"passes": case["expected"], "reason": "ok"}
+
+    source = FakeSource(make_videos(10))
+    code = bench.run(source, "https://www.youtube.com/@mindpatternspsych", tmp_path / "work", tmp_path / "out",
+                     ask=second_try_only, sheet=lambda p: b"s", model="claude-haiku-5-5",
+                     today=date(2026, 12, 7), max_requests=bench.MAX_REQUESTS)
+    assert code == 0 and len(asked) == 40  # 20 cases x 2 attempts, exactly at the cap
+
+    asked.clear()
+    code = bench.run(source, "https://www.youtube.com/@mindpatternspsych", tmp_path / "work", tmp_path / "out2",
+                     ask=second_try_only, sheet=lambda p: b"s", model="claude-haiku-5-5",
+                     today=date(2026, 12, 7), max_requests=15)
+    assert code == 1 and len(asked) == 15
+    assert "15-request cap" in capsys.readouterr().out
+    assert not (tmp_path / "out2").exists()
+
+    from shared.llm_client import ClaudeCodeRefused
+
+    refused = []
+
+    async def refuse(case):
+        refused.append(case)
+        raise ClaudeCodeRefused("allowance", "Claude daily allowance of 100 requests reached")
+
+    code = bench.run(source, "https://www.youtube.com/@mindpatternspsych", tmp_path / "work", tmp_path / "out3",
+                     ask=refuse, sheet=lambda p: b"s", model="claude-haiku-5-5", today=date(2026, 12, 7))
+    assert code == 1 and len(refused) == 1
+    assert "refused (allowance)" in capsys.readouterr().out
+    assert not (tmp_path / "out3").exists()
