@@ -14,6 +14,18 @@ Merges to `master` deploy nowhere until it is back. Before restarting it while t
 uses build.nvidia.com (trial terms forbid production use, `docs/open-questions.md` #9): start
 `postgres` alone, set every active channel to `paused`, then start the rest.
 
+**Deploy note, spec 0002 (Claude text + spend cap).** On the next server (VPS or the owner's home
+Linux machine, `docs/open-questions.md` #10), before any channel is un-paused:
+1. `.env`: `TEXT_PROVIDER=anthropic`, `CLAUDE_TEXT_MODEL=claude-haiku-5-5`,
+   `ANTHROPIC_MONTHLY_CAP_USD=15`, a real `ANTHROPIC_API_KEY` (prepaid credit, auto-reload off in
+   the Console), `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`. Any other `TEXT_PROVIDER` value stops
+   the services at startup.
+2. `alembic upgrade head` (creates `llm_spend_months`, migration 0028).
+3. One live smoke call — `generate_json` at effort `low` — must answer and add a row to
+   `llm_spend_months` (~$0.001); it also confirms Haiku 5.5 accepts adaptive thinking + effort.
+4. Channels stay paused until specs 0003 (Kokoro TTS) and 0004 (vision) ship: narration and the
+   vision checks still use build.nvidia.com.
+
 ### Process
 - Since 2026-12-06 the repo runs on **ANEW v1.24.2, lite mode** (`AGENTS.md`): spec → plan →
   build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one
