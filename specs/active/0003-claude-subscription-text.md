@@ -1,6 +1,6 @@
 # Spec 0003 — Text generation on the owner's Claude subscription
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0003-plan.md`
 - Self-critique: done
