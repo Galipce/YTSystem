@@ -131,6 +131,8 @@ async def test_idea_gen_context_lists_published_titles(monkeypatch):
 
     assert context == "- Why Losing Hurts Twice\n- The Spotlight Effect"
     assert "published_videos" in queries[0] and "LIMIT" in queries[0].upper()
+    # VERIFY round 1, G-1: only this channel's titles - never another channel's.
+    assert "WHERE published_videos.channel_id = " in queries[0]
 
 
 async def test_idea_gen_prompt_carries_the_published_section(monkeypatch):
