@@ -13,8 +13,9 @@ Picks the oldest `APPROVED` video (human-approved via the dashboard's
   starting at 0:00, one per line — YouTube detects chapters from this
   text, there's no separate API field for it).
 - Tags = `metadata_tags`. Category = Education (27).
-- `status.containsSyntheticMedia` = `contains_synthetic_media` (the AI
-  disclosure flag `metadata_gen` already set — CLAUDE.md section 2).
+- `status.containsSyntheticMedia` is always `true` on both uploads (BR-6:
+  every video has a synthetic voice; spec 0006). The video's
+  `contains_synthetic_media` column is only metadata_gen's record.
 - Custom thumbnail (`thumbnail_gen`'s output) applied via
   `thumbnails/set`.
 - **Privacy defaults to `unlisted`** — per explicit user direction, this

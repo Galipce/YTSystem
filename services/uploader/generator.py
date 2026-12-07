@@ -161,7 +161,9 @@ def _build_metadata(video: Video, channel: Channel, publish_at: str) -> dict:
             "privacyStatus": PRIVACY_STATUS,
             "publishAt": publish_at,
             "selfDeclaredMadeForKids": False,
-            "containsSyntheticMedia": bool(video.contains_synthetic_media),
+            # BR-6: every video has a synthetic voice, so the disclosure is always on -
+            # never read from the video row, where an empty flag would mean "no" (spec 0006).
+            "containsSyntheticMedia": True,
         },
     }
 
@@ -197,7 +199,9 @@ def _build_shorts_metadata(video: Video, channel: Channel, publish_at: str) -> d
             "privacyStatus": PRIVACY_STATUS,
             "publishAt": publish_at,
             "selfDeclaredMadeForKids": False,
-            "containsSyntheticMedia": bool(video.contains_synthetic_media),
+            # BR-6: every video has a synthetic voice, so the disclosure is always on -
+            # never read from the video row, where an empty flag would mean "no" (spec 0006).
+            "containsSyntheticMedia": True,
         },
     }
 

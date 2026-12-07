@@ -92,6 +92,9 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   check is always off (it would use up the daily allowance) — from plan 0005.
 - quality_gate's image copies only `config/benchmarks/`, not all of `config/` — a new file the gate
   must read needs its own COPY line — from plan 0005 (A-1).
+- Both uploads (long video and Short) always send `containsSyntheticMedia: true`; the video's
+  `contains_synthetic_media` column is only the record metadata_gen keeps — never make the upload
+  read it again — from plan 0006 (BR-6).
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
