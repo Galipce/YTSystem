@@ -6,6 +6,8 @@ starter that answers like `claude -p --output-format json` would.
 
 import asyncio
 import json
+import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -259,3 +261,18 @@ async def test_a_caller_gone_before_its_turn_costs_nothing(token, allowance):
     assert await allowance.used() == 0
     reply = json.loads(b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body"))
     assert reply["kind"] == "temporary"
+
+
+async def test_the_real_starter_kills_a_process_past_its_time_limit():
+    # Review round 1, L-3: the real starter, with a harmless stand-in process.
+    started = time.monotonic()
+    with pytest.raises((asyncio.TimeoutError, TimeoutError)):
+        await runner.run_process(
+            [sys.executable, "-c", "import time; time.sleep(30)"], b"", {}, ".", 0.5
+        )
+    assert time.monotonic() - started < 10  # killed, not waited out
+
+    done = await runner.run_process(
+        [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"], b"ok", {}, ".", 10
+    )
+    assert done == runner.ProcessResult(0, "OK", "")

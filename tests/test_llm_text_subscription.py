@@ -131,9 +131,11 @@ async def test_json_task_two_attempts_then_fail(subscription, allowance):
     with pytest.raises(ValueError):
         await client_for(starter, allowance).generate_json(prompt="x", schema=SCHEMA)
     assert len(starter.calls) == 2
+    assert await allowance.used() == 2  # every attempt counts, retries included (requirement 5)
 
     starter = FakeStarter([unparsable, answer(structured={"title": "second"})])
     assert await client_for(starter, allowance).generate_json(prompt="x", schema=SCHEMA) == {"title": "second"}
+    assert await allowance.used() == 4
 
     missing_key = answer(structured={"name": "no title"})
     starter = FakeStarter([missing_key, missing_key])
@@ -154,9 +156,11 @@ async def test_sign_in_failure_not_retried_temporary_retried(subscription, allow
         answer(result="API Error: 529 overloaded", is_error=True, returncode=1),
         TimeoutError(),
     ):
+        before = await allowance.used()
         starter = FakeStarter([temporary, answer(structured={"title": "ok"})])
         assert await client_for(starter, allowance).generate_json(prompt="x", schema=SCHEMA) == {"title": "ok"}
         assert len(starter.calls) == 2
+        assert await allowance.used() == before + 2  # the failed attempt counted too
 
 
 async def test_api_path_unchanged_and_ledger_untouched(subscription, allowance, monkeypatch):
