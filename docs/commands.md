@@ -29,9 +29,10 @@ Always available, outside the loop:
 
 | Group | Commands |
 |---|---|
-| Terminal scripts | `scripts/init` · `scripts/doctor` · `scripts/check` · `scripts/residue` · `scripts/selftest` |
+| Terminal scripts | `scripts/adopt` · `scripts/upgrade` · `scripts/init` · `scripts/doctor` · `scripts/status` · `scripts/gate` · `scripts/number` · `scripts/check` · `scripts/residue` · `scripts/selftest` |
 | Request lanes | `/change` (existing behavior) · `/fix-bug` (broken behavior) · `/refactor` (structure only) |
-| Setup · record · recover | `/bootstrap` · `/adr` · `/recover` |
+| Setup · record · recover | `/bootstrap` · `/upgrade` · `/adr` · `/recover` |
+| Editor (optional) | the VS Code extension (`extensions/vscode/`) — a screen over `scripts/status`, `scripts/gate`, `scripts/init`, `scripts/adopt` and `scripts/upgrade` |
 
 ## How to read this page
 
@@ -49,6 +50,53 @@ Mode is the `Mode:` line in `AGENTS.md`, set at bootstrap (`workflows/README.md`
 
 ## A — Terminal scripts
 
+### `scripts/adopt`
+- **What it does:** copies the ANEW core from a template copy into a project folder:
+  `AGENTS.md`, `.anew-version`, `docs/`, `workflows/`, `prompts/`, `scripts/`, `adapters/`,
+  `specs/` (templates, READMEs, `backlog.md`), `.gitattributes`, `.gitignore`,
+  `.github/workflows/check.yml`, `.github/pull_request_template.md`, and a three-line
+  `README.md` when the project has none. Never the template's own files (`.anew-dev/`,
+  `extensions/`, its README, `CHANGELOG.md`, `LICENSE`, `.claude/`).
+- **When to use it:** once, to bring ANEW into an existing project or an empty folder — run from a
+  clone of the release tag: `<template>/scripts/adopt <project>`. Then `scripts/init`, then
+  `/bootstrap`.
+- **Reads / writes:** reads the template it runs from — a clean clone of a release tag, since it
+  copies every file it finds in the folders; writes the core into the target. Files that exist
+  are kept and named (`kept   <path> (exists)`), never overwritten or merged; a kept `AGENTS.md`,
+  `.gitattributes` or `.gitignore` gets the template's beside it as `<name>.anew` and a
+  `merge  …` line — an `AGENTS.md` without ANEW's invariant rules fails doctor. No git call:
+  nothing is staged or committed; it prints the `git add --chmod=+x scripts/…` line that keeps
+  the scripts executable in a commit made on Windows.
+- **Stops at:** no gate; it prints what was written and kept, and the next step.
+- **Lite / Strict:** no difference — it runs before a mode exists.
+- **Refusal (exit 1):** no target, a target that is not a folder, the template itself, or a source
+  that is not an unconfigured template (a bootstrapped project is not a template).
+- **Common mistake:** expecting a kept file to be updated — `.gitignore`, README and any doc that
+  exists stay yours; compare them with the template by hand.
+
+### `scripts/upgrade`
+- **What it does:** the mechanical part of an upgrade. Each ANEW file of the project — the core
+  as `scripts/adopt` copies it, but `.anew-version`, plus each installed adapter's files where
+  `scripts/init` put them — is compared with the base release's copy and the new release's:
+  unchanged by the project → `replaced`, `added` or `removed`; changed by the project, left by
+  the new release → `kept`; changed by both → `merge`.
+- **When to use it:** on a branch `chore/anew-<tag>`, with clones of the project's base tag and
+  the new tag: `<new>/scripts/upgrade <base> <project>` — the new release's own copy. Then
+  `/upgrade` merges the `merge` files and writes `.anew-version` (`workflows/upgrade.md`; the
+  VS Code extension does the clones, the branch and this run).
+- **Reads / writes:** reads both releases and the project; writes the replaced, added and removed
+  files, and its answer to `.git/anew-upgrade/upgrade-<tag>.out` (where `/upgrade` reads the
+  `merge` list). Nothing is staged or committed; `.anew-version` is left as it is. An adapter
+  counts as installed when its files are ANEW's (a project's own `CLAUDE.md` is not one); a folder
+  the project removed gets nothing back; line endings are not a change.
+- **Stops at:** no gate; one line per file it did not find the same, a summary, and the
+  `git add --chmod=+x` line when it wrote a script.
+- **Lite / Strict:** no difference.
+- **Refusal (exit 1):** a project not bootstrapped, without `.anew-version`, on another version than
+  the base, already on the new one, not a git repository, or with uncommitted changes; a base or
+  a script that is not an unconfigured ANEW release.
+- **Common mistake:** running the project's own (older) copy — run the new release's.
+
 ### `scripts/init`
 - **What it does:** installs one AI tool adapter into the repo root: `claude-code`,
   `github-copilot`, `cursor`, `codex` or `generic`.
@@ -65,7 +113,7 @@ Mode is the `Mode:` line in `AGENTS.md`, set at bootstrap (`workflows/README.md`
 ### `scripts/doctor`
 - **What it does:** workspace health — required core files, recovery catalog, configuration
   (`AGENTS.md`, mode, language, `scripts/check.conf`), the ANEW base version (`.anew-version`),
-  adapter presence and parity, this page's coverage, spec/plan gate consistency, twin and shipped specs, `specs/done/` immutability,
+  adapter presence and parity, this page's coverage, spec/plan gate consistency, twin and shipped specs, twin ADR numbers, `specs/done/` immutability,
   evidence hygiene, fast-only evidence, criterion-map names no file holds (WARN). `--strict` turns gate warnings into failures; CI runs it that way.
   Step prerequisites (`requires` lines in `check.conf`): runs each distinct command once and
   prints, per profile, `runnable on this machine` or `not runnable on this machine (steps: …)`
@@ -78,16 +126,157 @@ Mode is the `Mode:` line in `AGENTS.md`, set at bootstrap (`workflows/README.md`
   `→ moved to B-<n> | spec <NNNN>` (target existing), or any move in a sensitive-area spec, is a
   gate (tick a proven criterion `[x]`); a spec target must be open (`specs/active/`). A
   `Self-critique: pending` warns on a Draft — expected until the self-critique is approved — and
-  is a gate past approval. Locally the base is HEAD, so only an uncommitted ship is seen; CI on a
+  is a gate past approval. Open questions (spec 0018): a `[NEEDS CLARIFICATION: …]` marker in a
+  spec in `specs/active/` (not in an HTML comment, a fenced block or backticks; the opening token
+  alone counts, so an empty or split marker counts too) warns on a Draft with the count, and is a
+  gate past approval, naming each line. Locally the base is HEAD, so only an uncommitted ship is seen; CI on a
   pull request sees every new ship.
+  Numbers against the target (spec 0017): with `ANEW_TARGET_REF` (the target's tip — set it on CI
+  hosts other than GitHub, e.g. `origin/main`), or on GitHub `origin/$GITHUB_BASE_REF`, a spec or
+  ADR number this tree uses under another name than the target does is a gate — two branches took
+  one number; renumber with `scripts/number`. `ANEW_BASE_REF` stays the immutability check's
+  merge-base. A spec the target renamed after this branch began reads the same way: rebase.
 - **When to use it:** after bootstrap, before a PR, whenever the workspace feels off.
-- **Reads / writes:** reads the working tree (and git, for `specs/done/` against a base ref);
+- **Reads / writes:** reads the working tree (and git: `specs/done/` against a base ref, spec and
+  ADR numbers against the target);
   writes nothing itself; runs the project's prerequisite commands (side-effect free by contract).
 - **Stops at:** exit 0 = healthy (warnings allowed), exit 1 = broken; `FAIL` / `WARN` lines say why.
 - **Lite / Strict:** no difference. The `--strict` flag is not strict mode; the two are independent.
 - **Refusal:** none — it reports.
 - **Common mistake:** reading a local gate `WARN` (spec/plan consistency) as harmless — under
   `--strict`, in CI, it is a `FAIL`.
+
+### `scripts/status`
+- **What it does:** where every piece of work stands — one row per spec in `specs/active/` and
+  `specs/done/` with its spec and plan status, the stage, who acts next and the next step, in the
+  words of `workflows/segments.md` (status follows that page: a change there changes status). The
+  stage comes from the files, in this order: spec `Draft` → ANALYZE (human); `Approved` without
+  plan → PLAN (Developer); plan without `Approved by / on` → PLAN (human); approved plan, spec not
+  started → BUILD; `In progress` without a `CHECK GREEN (full, …)` line in `## Build evidence` →
+  BUILD; with it and no triage table → REVIEW (a review writes no file: status says it cannot tell
+  whether it ran); the newest `### Review round` / `### VERIFY round` table (any case) with a
+  `real` finding whose Note cell names no fix → FIX ROUND. A finding is closed by its own Note: a
+  `fix-<k>` with a `[plan NNNN/fix-k]` commit anywhere in the history, or the sha of a commit
+  labeled `[plan NNNN/fix-…]` (a sha cited as background closes nothing); other words read as
+  open, and the order of the commits does not matter. Every real finding closed: one of them
+  Medium or higher (a `C-`/`H-`/`M-` id, or a severity word among the first two words of the
+  Finding cell) → REVIEW again on the fix diff; Low/Info only → VERIFY; a severity it cannot read
+  → unclear. A newest round holding an `investigate` verdict → `unclear: investigate open` (R-05:
+  QA investigates; a new round records the verdict), never VERIFY or SHIP. A review round without
+  real findings → VERIFY (a clean VERIFY writes no
+  table: same caveat); a VERIFY round without real findings → SHIP (human). Any other `###`
+  heading under `## Triage`, and anything else, is `unclear: <what is missing>`, never a stage.
+  Records are read outside HTML comments and fenced blocks — a template comment is not a record.
+  Two warnings per active row. **Evidence older than the code:** files outside `specs/` and
+  `.anew-dev/` changed after the last full line's `@<sha>`, committed or not (`docs/testing.md`,
+  rule 6), or `<sha>` is not a commit here. **Changed after approval:** the spec's Intent,
+  Requirements, User experience, Constraints and criterion texts, against the newest commit that
+  set a new `Approved by / on` value (a re-approval writes a new value — same day: add
+  `re-approved` — and clears the warning); the plan's Files, Ordered steps, Risks and Criterion ↔
+  test map, against the newer of that commit and the newest one that added an `A-<n>` line while
+  those sections were unchanged just before it (the `@<sha>` in the warning). Fenced blocks are
+  compared like any line (known limit: a four-backtick fence ends on an inner three-backtick
+  line). Status lines, ticked boxes, a criterion moved out per the template (a wrapped one too;
+  a strike without the `→ moved to` tail is a change), build evidence, triage and amendments are
+  not changes; a plan change with a new, uncommitted `A-<n>` line reads `amended (A-<n>)`. An
+  amendment covers neither a later nor an earlier unrecorded change: commit a plan edit together
+  with its `A-<n>` line (one committed after the edit does not cover it); otherwise the warning
+  stays until the plan is re-approved. A spec change is cleared by a new `Approved by / on`
+  value in the plan. A squash or rebase moves the approval
+  commit. Without git, or with an approval not
+  yet committed, the row says the check could not run — never clean.
+- **When to use it:** at the start of a session, after a gate, whenever you wonder whose turn it is.
+- **Reads / writes:** reads `specs/` and git; writes nothing (not `.anew-dev/`, and not
+  `.git/index`: git runs without optional locks).
+- **Stops at:** the rows, `WARN` and `note` lines; `no work yet — start with /new-feature or
+  /analyze` when there is no spec. Exit 0 whenever it could read the workspace, warnings included.
+  `--json` prints one document, stable within a minor version:
+  `{"anew_status":1,"rows":[{"spec","name","spec_status","plan_status","stage","who","next",
+  "warnings":[…],"notes":[…]}],"notes":[…]}` — all values strings (control characters as
+  `\u00XX`); a shipped row has stage
+  `shipped` and empty who, next and plan status.
+- **Lite / Strict:** no difference.
+- **Refusal:** an unknown argument prints `usage: scripts/status [--json]` (exit 2).
+- **Common mistake:** reading `REVIEW` or `VERIFY` as "it has not run" — a clean review,
+  re-review or VERIFY writes no table, so status cannot tell, and the row stays at REVIEW or
+  VERIFY until the next record. To move it on, record the clean round as its heading with no rows
+  (`### Review round 2 — <name>, <date> (clean)`); a clean review round reads VERIFY, a clean
+  VERIFY round reads SHIP.
+
+### `scripts/gate`
+- **What it does:** writes a human's decision in the form a hand edit takes, checks it first, and
+  commits it — one commit per decision, holding only the files it wrote (other staged changes
+  stay staged and out of it; uncommitted edits in a target file go in, and the output names
+  them: you approve the file as it is). The name is `git config user.name`, the date today.
+  - `approve-spec NNNN` (stage ANALYZE): the spec's `Status: Approved`. Refused, writing
+    nothing, while the spec holds a `[NEEDS CLARIFICATION: …]` marker (counted as doctor counts
+    it): "has open questions — [NEEDS CLARIFICATION] at line(s) …; resolve them first".
+  - `approve-plan NNNN` (PLAN, human; the spec `Approved` or `In progress`): the plan's
+    `Status: Approved` and `Approved by / on: <name>, <date>` (the template's comment on that
+    line is dropped). On an approved plan it is a re-approval — the remedy for a
+    changed-after-approval warning: a new value, the same day with `(re-approved)`; a second one
+    the same day is refused.
+  - `triage NNNN --review|--verify [--finding "<text>" <verdict> "<note>"]…` (stage REVIEW, or
+    VERIFY; either at `unclear: investigate open`): appends `### Review round <n> — <name>,
+    <date>` (or `### VERIFY round <n>`) with its table at the end of `## Triage`; no finding
+    writes a clean round. Checked first: the verdict is real, noise, defer or investigate; noise
+    has a rationale; defer names a `B-<n>` that `specs/backlog.md` holds; no `|`, tab or line
+    break, no empty finding. A real finding's note names its fix later (`fix-<k>`, edited by
+    hand in the fix round).
+  - `ship NNNN` (stage SHIP, no status warning, the approval committed): ticks every criterion
+    as doctor reads a new ship — the first checkbox followed by an `AC-`/`CB-`/`PB-` id, any
+    bullet or section, so a mini spec too — unless it is moved out (a `→ moved to` / `-> moved
+    to` target after the id); ticks the Definition of Done, sets `Status: Shipped`, moves the
+    spec to `specs/done/` and points the plan's `Spec:` line there. A struck id without a target,
+    a move doctor would fail (a target that is not a `B-<n>` in the backlog or another spec in
+    `specs/active/`; any move in a sensitive-area spec), or a plan whose `Spec:` line does not
+    name the spec, refuses. The scorecard, the PR, the
+    merge and the tag stay with you.
+- **When to use it:** at a human gate, after reading the file it decides on — instead of the hand
+  edit, never on top of one. It records a human's decision: an agent never runs it on its own,
+  and nothing tells the two apart (`docs/roles/README.md`). Git identity is not a role check:
+  with agents every commit carries the human's name.
+- **Reads / writes:** reads `specs/`, git and `scripts/status --json`; writes the spec, the plan
+  (and the move to `specs/done/`), then commits.
+- **Stops at:** `<gate> NNNN: <what> — <file> @<sha>`; refusals name the stage found and the one
+  the gate decides.
+- **Lite / Strict:** no difference.
+- **Refusal:** exit 1 — the wrong stage, a status warning on ship, no git, an empty
+  `user.name`, no such spec or plan, a shipped spec; nothing is written. A failed commit (a hook,
+  signing) puts every file it wrote, the move and the index back, and says so (exit 1); so does
+  an interrupt before the commit (exit 130). An interrupt after the commit landed undoes nothing
+  and names the commit. A path it could not restore is named. Exit 2 — bad input or an unknown
+  argument, with the usage; nothing is written.
+- **Common mistake:** running it before reading the file. The commit is the record that you
+  decided; read the plan, the review report or the evidence table first.
+
+### `scripts/number`
+- **What it does:** `./scripts/number <spec|adr>` prints the next spec or ADR number, reserved on
+  the team's shared git remote as the tag `spec/NNNN` or `adr/NNNN`. The number follows the largest
+  number in the tree and in those tags; a server refuses to create a tag that exists, so two
+  people never get the same number — a lost race (the push refused and the tag now on the remote)
+  takes the next one. The tag is put on the newest commit of HEAD's history that the remote's
+  tracking branches hold, so this branch's unpushed work is not uploaded with it.
+- **When to use it:** before a new spec is written (ANALYZE, MINI-SPEC — `prompts/spec.md`; the
+  refactor and incident mini-specs and trivial policy 3 — their workflows, `docs/git.md`) and
+  before a new decision (`/adr`). The agent runs it.
+- **Reads / writes:** `specs/active/`, `specs/done/`, `specs/plans/` or `docs/decisions/` (not
+  `anew/`); fetches the `<kind>/*` tags only and pushes one tag by name (never `--tags`, never
+  forced, `--no-follow-tags` whatever `push.followTags` says). The remote is `origin`, else the
+  only remote.
+- **Stops at:** the number alone on the last line of stdout (exit 0), and one line on stderr:
+  `reserved spec/0005 on origin`; with no remote at all, `not shared: no remote` (a local tag).
+- **Lite / Strict:** no difference.
+- **Refusal:** `remote <r> unreachable: … — run with --offline to take a local number (doctor
+  catches a collision on the pull request)` (exit 1); `5 numbers taken by others while
+  reserving (…) — run it again` (exit 1); `the push of <tag> to <r> was refused: …` (exit 1, a
+  protected tag or no write access — not retried); `not a git repository`, `several remotes and
+  none is origin (…)`, `no commit yet — commit first`, `git config user.name is empty` (exit 2).
+  `--offline` prints the local number and reserves nothing.
+- **Common mistake:** picking the number by hand, or deleting a reservation tag of an abandoned
+  spec — the gap is harmless; a number given out twice is not. The push runs the repository's
+  pre-push hooks and may ask for credentials, as any push: a slow pre-push hook slows every
+  reservation.
 
 ### `scripts/check`
 - **What it does:** the single verification contract — runs the steps in `scripts/check.conf` in
@@ -127,8 +316,8 @@ Mode is the `Mode:` line in `AGENTS.md`, set at bootstrap (`workflows/README.md`
   check.conf changes; or asking a human to idle the machine — attribution makes that unnecessary.
 
 ### `scripts/selftest`
-- **What it does:** proves that `scripts/check`, `scripts/doctor` and `scripts/residue` behave as
-  documented, scenario by scenario.
+- **What it does:** proves that `scripts/check`, `scripts/doctor`, `scripts/residue` and
+  `scripts/status` behave as documented, scenario by scenario.
 - **When to use it:** after changing any ANEW script; CI runs it after doctor.
 - **Reads / writes:** copies the ANEW core into a temp dir outside the repo; writes nothing in the repo.
 - **Stops at:** `== selftest: <n> passed, <m> failed ==` (exit 1 on any failure).
@@ -144,7 +333,10 @@ Mode is the `Mode:` line in `AGENTS.md`, set at bootstrap (`workflows/README.md`
   interview, generate, verify, report (`workflows/bootstrap.md`). An empty tree takes the
   greenfield flow; existing code takes the adoption flow (stack and conventions detected from the
   code, confirmed rather than asked; flag changes proposed, never imposed).
-- **When to use it:** once per project, right after `scripts/init`; rerun to revise.
+- **When to use it:** once per project, right after `scripts/init`; rerun to revise. Answers may
+  ride on the command — `/bootstrap chat=tr docs=en mode=lite trivial=1` (the VS Code extension's
+  Start screen builds it): each is your decision at its gate, confirmed in one line and not asked
+  again (`prompts/bootstrap.md`, "ANSWERS GIVEN WITH THE COMMAND").
 - **Reads / writes:** reads `AGENTS.md`, `prompts/bootstrap.md` and the working tree; writes
   `docs/*.md`, `scripts/check.conf`, the `Mode` and `Language` lines and the project summary in
   `AGENTS.md` (invariant rules kept verbatim).
@@ -180,8 +372,9 @@ gate, handoff ending in `Next: <segment> — <who runs it>`, stop.
 - **What it does:** intent → clarify → spec (with self-critique) → spec approval.
 - **When to use it:** strict — the Analyst starts a feature; lite — to resume at this gate.
 - **Reads / writes:** `prompts/clarify.md`, `prompts/spec.md`, `specs/active/`, `specs/done/`,
-  `specs/plans/` (for the next number); writes `specs/active/NNNN-<name>.md` and sets
-  `Status: Approved`.
+  `specs/plans/`; runs `scripts/number spec` for the number; writes `specs/active/NNNN-<name>.md`
+  (an unanswered question as `[NEEDS CLARIFICATION: <question>]` where its answer goes) and sets
+  `Status: Approved` once none is left.
 - **Stops at:** spec approval — "no open questions remain" · `Next: PLAN — Developer`.
 - **Lite / Strict:** lite folds clarify into the draft and the approval is a quick yes/no — never
   skipped; strict clarifies first, then drafts. A sensitive area (`docs/domain.md`) clarifies
@@ -197,7 +390,8 @@ gate, handoff ending in `Next: <segment> — <who runs it>`, stop.
   `specs/plans/NNNN-plan.md` with `Approved by / on: <name>, <YYYY-MM-DD>`.
 - **Stops at:** plan approval · `Next: BUILD — Developer`. It writes no code.
 - **Lite / Strict:** no difference in checks or gate; in strict, the Developer runs it in a new session.
-- **Refusal:** "Spec not approved — run ANALYZE or get approval first."
+- **Refusal:** "Spec not approved — run ANALYZE or get approval first." · A spec with a marker:
+  "Spec has open questions — [NEEDS CLARIFICATION] at <lines>; resolve them in ANALYZE first."
 - **Common mistake:** approving in chat — only the filled `Approved by / on` line counts.
 
 ### `/build`
@@ -272,20 +466,21 @@ gate, handoff ending in `Next: <segment> — <who runs it>`, stop.
   spec is a mini-spec: Changed behavior = *none — no observable behavior change*; Preserved
   behavior = the characterization criteria.
 - **When to use it:** cleaning up structure without changing what the code does.
-- **Reads / writes:** `workflows/refactor.md`, `specs/TEMPLATE-mini.md`; writes
-  `specs/active/NNNN-refactor-<name>.md`, a plan, characterization tests (if missing), the refactor.
+- **Reads / writes:** `workflows/refactor.md`, `specs/TEMPLATE-mini.md`; runs `scripts/number
+  spec`; writes `specs/active/NNNN-refactor-<name>.md`, a plan, characterization tests (if
+  missing), the refactor.
 - **Stops at:** approval of spec and plan · triage of the review.
 - **Lite / Strict:** no difference.
 - **Refusal:** none — but `./scripts/check` must be green before it starts.
 - **Common mistake:** editing a test — a needed test edit means behavior changed; stop.
 
-## E — Record and recover: `/adr`, `/recover`
+## E — Record, recover, upgrade: `/adr`, `/recover`, `/upgrade`
 
 ### `/adr`
 - **What it does:** discusses an architecture decision, then records it from
   `docs/decisions/TEMPLATE.md` (`docs/decisions/README.md`).
 - **When to use it:** a significant, hard-to-reverse choice — when it is made.
-- **Reads / writes:** `prompts/adr.md`; writes `docs/decisions/NNNN-<slug>.md`.
+- **Reads / writes:** `prompts/adr.md`; runs `scripts/number adr`; writes `docs/decisions/NNNN-<slug>.md`.
 - **Stops at:** your decision, before anything is written.
 - **Lite / Strict:** no difference.
 - **Refusal:** none.
@@ -300,6 +495,81 @@ gate, handoff ending in `Next: <segment> — <who runs it>`, stop.
 - **Refusal:** none — no match is treated as R-10 (ambiguity).
 - **Common mistake:** improvising a fix instead of naming the ramp.
 
+### `/upgrade`
+- **What it does:** finishes an upgrade to a newer ANEW release (`workflows/upgrade.md`): applies
+  each CHANGELOG entry above the base, oldest first, to the files `scripts/upgrade` listed
+  `merge` — behavior lists to extended scripts, intents to documents in the project's words —
+  takes new `ANEW-*` decisions, writes `.anew-version` last, one commit.
+- **When to use it:** after `scripts/upgrade` ran on `chore/anew-<tag>` with both releases under
+  `.git/anew-upgrade/` (the VS Code extension prepares all three): `/upgrade v1.32`.
+- **Reads / writes:** `prompts/upgrade.md`, both releases, the new CHANGELOG, the script's answer
+  in `.git/anew-upgrade/upgrade-<tag>.out`; writes the `merge`
+  files and `.anew-version`, commits on `chore/anew-<tag>`. Never pushes or merges.
+- **Stops at:** each question, with its recommendation; a change it cannot apply without guessing
+  (a recovery ramp).
+- **Lite / Strict:** no difference.
+- **Refusal:** not on `chore/anew-<tag>`.
+- **Common mistake:** copying a newer script over one the project extended — the behavior list is
+  applied instead.
+
+## F — Editor: the VS Code extension
+
+### The VS Code extension (`extensions/vscode/`)
+- **What it does:** the human's part of the process on a screen, over the template's scripts:
+  - **ANEW into a project** (a folder without ANEW): **Add ANEW to this project** — the latest
+    release cloned, its `scripts/adopt` run into the open folder (existing files kept, nothing
+    committed); **New ANEW project** — a new folder, `git init`, `scripts/adopt`, one commit
+    `chore: ANEW <tag>` with the scripts executable, opened; both after a confirmation naming the
+    folder and the version;
+  - the sidebar: **+ New work**, then the work as cards (your turn · in progress · shipped), each
+    naming the decision it waits for; a waiting badge and a status bar count — all from
+    `scripts/status --json`;
+  - **start new work:** the kind (`/new-feature`, `/change`, `/fix-bug`, `/refactor`; `/analyze`
+    for a feature in strict) and a description build the command, shown first; it opens a fresh
+    Claude Code or Codex session with it in a terminal, or you copy it to any agent, in the agent's form
+    (`$new-feature` for Codex). It writes no file;
+  - **setup** (on the start screen, and a sidebar card while something is missing): each adapter
+    installed or not, as `scripts/doctor` reads it; **Install** for a missing one, after a
+    confirmation naming the files → `./scripts/init <tool>` (never `--force`; existing files kept,
+    nothing committed);
+  - **bootstrap** (until `chore/bootstrap` is merged): the phases — not started · in the agent ·
+    generated · verified · merged — read from AGENTS.md and git; the chat and document languages,
+    the mode and the trivial-change policy answered on the screen and carried in `/bootstrap`;
+    **Run doctor** (read-only); **Push and open PR** of `chore/bootstrap` after a confirmation,
+    never the merge; merged on the remote but not pulled, it names the pull; **Start over** resets a
+    start that went nowhere;
+  - **upgrade** (a bootstrapped project, a newer release): the phases — available · in the agent ·
+    upgraded · verified · merged — read from `.anew-version` and git; on `v1.24.x` (no
+    `scripts/upgrade` on that line) the latest only as an explicit choice; **Fetch and prepare** after a confirmation (both
+    releases into `.git/anew-upgrade/`, `chore/anew-<tag>`, the new release's `scripts/upgrade`);
+    `/upgrade <tag>` with Copy and Continue; **Run checks** (doctor, then selftest); **Push and open
+    PR**, never the merge;
+  - **approve spec / plan** (ANALYZE, PLAN human): the file as cards; Approve after the full file
+    was opened → `scripts/gate approve-spec|approve-plan NNNN`;
+  - **triage** (REVIEW, VERIFY, an open investigate): paste the reviewer's report; it is split
+    into findings, each decided real · noise · defer · investigate (none chosen for you); a missed
+    finding is added by hand; the table is previewed → `scripts/gate triage NNNN --review|--verify`.
+    A defer's `specs/backlog.md` entry is appended first, shown in the preview, left uncommitted;
+  - **ship** (SHIP): criteria with their proof from the plan, the DoD, the evidence, the rounds →
+    `scripts/gate ship NNNN`; then **Push and open PR**, after a confirmation naming branch and
+    remote (`git push -u`, `gh pr create --fill`), or the two commands to copy. Never a merge;
+  - **the agent's next step** (a row at PLAN, BUILD, FIX ROUND, REVIEW or VERIFY, and after each
+    decision): the command that continues it (`/plan`, `/build`, `/review`, `/verify NNNN`, in
+    the agent's form) with Copy, and **Continue in Claude Code** or **in Codex** under Start's
+    rule — a fresh session; the chat that asked for the decision is not told of it.
+- **When to use it:** when you follow the work in VS Code rather than the terminal.
+- **Reads / writes:** reads what `scripts/status` and the spec and plan files say; every decision
+  is one `scripts/gate` call, every install one `scripts/init` call; the only file it writes itself
+  is a defer's backlog entry. A pasted
+  report lives only in the open screen. No state of its own.
+- **Stops at:** Approve appears only after "Open the full file" has opened the file: the decision
+  is on the file, not the summary.
+- **Lite / Strict:** no difference (gate's own rules apply).
+- **Refusal:** gate's message, unchanged; without a POSIX shell (Git for Windows' `bash.exe`, or
+  the setting `anew.shell`) it reads and writes nothing and says so.
+- **Common mistake:** expecting it to drive the agent — it opens a session with your command and
+  shows the next step on every row that waits for the agent; the agent's segments and their stops are unchanged.
+
 ## Recovery ramps
 
 Ramps are safe returns to the loop, not alternatives to it — each carries its own protection
@@ -310,6 +580,8 @@ lives in [`prompts/recovery/README.md`](../prompts/recovery/README.md).
 
 | Command | One line | Stops at | Lite | Strict |
 |---|---|---|---|---|
+| `scripts/adopt` | Bring the ANEW core into a project | Written / kept, next step | Same | Same |
+| `scripts/upgrade` | The unchanged ANEW files to a new release | Replaced / kept / merge, a summary | Same | Same |
 | `scripts/init` | Install an adapter | Prints next step | Same | Same |
 | `scripts/doctor` | Workspace health; `--strict` in CI | Exit 0 / 1 | Same | Same |
 | `scripts/check` | The verification contract; `--fast` to iterate | `CHECK GREEN` / `CHECK FAILED` | Same | Same |
@@ -327,6 +599,7 @@ lives in [`prompts/recovery/README.md`](../prompts/recovery/README.md).
 | `/refactor` | Behavior unchanged, proven | Approval · triage | Same | Same |
 | `/adr` | Record a decision | Your decision | Same | Same |
 | `/recover` | Run the matching ramp | Ramp confirmation | Same | Same |
+| `/upgrade <tag>` | Merge a newer ANEW release into the project's changed files | Questions · a guess it cannot make | Same | Same |
 
 ## Two golden rules
 

@@ -1,19 +1,38 @@
-# prompts
+# Prompts
 
-Every agent prompt lives here, versioned, never embedded in code (CLAUDE.md
-section 8). Suggested convention as M1+ services add prompts:
+Reusable prompt *bodies*. Workflows point here; prompts never describe process (that's the
+workflow's job). `<angle brackets>` are placeholders — fill them from your context.
+
+Almost every prompt follows the same anatomy — knowing it lets you re-derive any prompt you forget:
 
 ```
-prompts/
-  <service_name>/
-    v1.md
-    v2.md
+[LOAD CONTEXT]  → which files to read (AGENTS.md, spec, docs, diff)
+[TASK]          → one clear job
+[BOUNDARIES]    → what NOT to do (no code / don't touch / don't delete)
+[EVIDENCE]      → what to show when returning (test output, diff, file:line)
+[APPROVAL]      → where it must stop for a human decision
 ```
 
-Code references the active version explicitly (no implicit "latest").
+## Index
 
-## ANEW workflow prompts
+| Prompt | Used by | Role |
+|---|---|---|
+| `bootstrap.md` | `workflows/bootstrap.md` | Analyst → Developer |
+| `upgrade.md` | `workflows/upgrade.md` | Developer |
+| `clarify.md` | ANALYZE segment (feature step 1) | Analyst |
+| `spec.md` | ANALYZE segment (feature step 2); CHANGE lane and incidents with `specs/TEMPLATE-mini.md` | Analyst |
+| `plan.md` | PLAN segment (feature step 3); refactor step 2 | Developer |
+| `build.md` (+ `§fixes`) | BUILD segment (feature step 5); fix rounds (step 8); bug-fix step 4 | Developer |
+| `review.md` | REVIEW segment (feature step 6); every workflow's review | Reviewer |
+| `verify.md` | VERIFY segment (feature step 9) | QA |
+| `adr.md` | `docs/decisions/` | any |
+| `recovery/*.md` | when a ramp is triggered (R-01…R-13) | see each ramp |
 
-The top-level files (`spec.md`, `plan.md`, `build.md`, `review.md`, `verify.md`, `adr.md`,
-`bootstrap.md`, `clarify.md`, `upgrade.md`) and `recovery/` belong to the ANEW process
-(`AGENTS.md`), not to any service. Service prompts stay in `<service_name>/` subfolders.
+`recovery/` holds the safe ramps (R-01…R-13) for when things go wrong.
+
+## Service prompts (this project)
+
+Every prompt a pipeline service sends to a model lives here too, versioned, never embedded in
+code: `prompts/<service_name>/v1.md`, `v2.md`, … Code references the active version explicitly
+(no implicit "latest"). The top-level files and `recovery/` above belong to the ANEW process
+(`AGENTS.md`), not to any service.
