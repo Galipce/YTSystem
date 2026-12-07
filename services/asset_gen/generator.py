@@ -776,6 +776,10 @@ async def run_asset_gen() -> str | None:
     # ~144s. Fetch-then-release, do the slow work, then open a fresh
     # session just to write results - same pattern quality_gate already
     # uses for its own long-running external call.
+    # The narration provider first: a channel without a Kokoro voice fails
+    # here, before the breakdown spends a Claude request on every retry
+    # (review round 1, L-3).
+    tts, audio_ext = _narration_tts(channel)
     llm = LLMClient()
     prior_slices = _prior_narration(prior_manifest)
     # Pixabay returns the same top results for the same query every time,
@@ -804,7 +808,6 @@ async def run_asset_gen() -> str | None:
     video_dir.mkdir(parents=True, exist_ok=True)
 
     kie = KieClient()
-    tts, audio_ext = _narration_tts(channel)
     pixabay = PixabayClient()
 
     # quality_gate names the scenes its coherence verdict actually
