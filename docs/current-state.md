@@ -1,10 +1,81 @@
 # Current State
 
-> Generated/maintained per CLAUDE.md §3/§9. This file is kept current as the system grows — see the bottom sections for the original M0/M1 bootstrap history (still accurate as a record, just no longer the frontier).
+> What exists right now. The newest snapshot is authoritative; older sections are history and
+> lose where they conflict with it. Rules and architecture live in `AGENTS.md` and `docs/`.
 
-## Snapshot (2026-07-27/28)
+## Snapshot (2026-12-06) — refreshed from the code and git history
 
-**Both Phase 1 (Intelligence) and Phase 2 (Production Pipeline) are built end-to-end and deployed live.** A real YouTube channel exists and has taken its first real upload. This section is the authoritative "what exists right now" reference — treat the M0/M1 sections below as history, not current fact where they conflict with this one.
+Source: the code on `master` @ 6ca5d89 and git history up to 2026-09-17 (no commits between
+2026-09-17 and 2026-12-06). **Live state is not visible from the repo**; every field marked
+*unknown* is for the owner to fill from the dashboard (`/videos`, `/channels/<slug>/diagnosis`).
+
+**Live (owner, 2026-12-06): the VPS is shut down — nothing runs, nothing is produced or uploaded.**
+Merges to `master` deploy nowhere until it is back. Before restarting it while the pipeline still
+uses build.nvidia.com (trial terms forbid production use, `docs/open-questions.md` #9): start
+`postgres` alone, set every active channel to `paused`, then start the rest.
+
+**Deploy note, spec 0002 (Claude text + spend cap).** On the next server (VPS or the owner's home
+Linux machine, `docs/open-questions.md` #10), before any channel is un-paused:
+1. `.env`: `TEXT_PROVIDER=anthropic`, `CLAUDE_TEXT_MODEL=claude-haiku-5-5`,
+   `ANTHROPIC_MONTHLY_CAP_USD=15`, a real `ANTHROPIC_API_KEY` (prepaid credit, auto-reload off in
+   the Console), `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`. Any other `TEXT_PROVIDER` value stops
+   the services at startup.
+2. `alembic upgrade head` (creates `llm_spend_months`, migration 0028).
+3. One live smoke call — `generate_json` at effort `low` — must answer and add a row to
+   `llm_spend_months` (~$0.001); it also confirms Haiku 5.5 accepts adaptive thinking + effort.
+4. Channels stay paused until specs 0003 (Kokoro TTS) and 0004 (vision) ship: narration and the
+   vision checks still use build.nvidia.com.
+
+### Process
+- Since 2026-12-06 the repo runs on **ANEW v1.24.2, lite mode** (`AGENTS.md`): spec → plan →
+  build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one
+  verification command. Shipped: B-1 (pinned SDKs, red tests fixed), spec 0001 (dashboard auth).
+- The original project constitution moved from `CLAUDE.md` into `docs/domain.md`,
+  `docs/architecture.md`, `docs/conventions.md`.
+
+### Channels (`channels` table, multi-channel since migration 0022)
+| Slug | Name | Niche | Status in code | Live status |
+|---|---|---|---|---|
+| `mind_patterns` | Mind Patterns (`@mindpatternspsych`) | `psychology_behavior_daily` | created `active` by `scripts/bootstrap_channels.py` | *unknown* |
+| `delta_ledger` | Delta Ledger | `ai_tech_reality_check` (AI/tech "reality check", CEP-R structure) | created `placeholder`; channel setup in `docs/youtube-channel-setup-delta-ledger.md` | *unknown* |
+
+Per channel: own OAuth credentials (plain text, backlog B-3), quota, category, TTS voice,
+accent color, script length targets. A paused channel spends no capacity at any stage.
+Live video counts, published videos, views: *unknown*. Last known signal (diagnosis guide,
+`.claude/agents/youtube-kanal-teshis-rehberi.md`): long-form 0–1 views, Shorts slightly better,
+no engagement — three weeks after 2026-08-05.
+
+### Models & providers (zero-cost decision, 2026-09)
+| Task | Provider (in code) | Cost |
+|---|---|---|
+| Text (idea, script, metadata, summaries) | **`TEXT_PROVIDER=anthropic` (spec 0002, ADR 0022):** Claude Haiku 5.5 direct, `$15/month` cap in `llm_spend_months`, Telegram at 70%. `legacy`: build.nvidia.com direct `nvidia/nemotron-3-super-120b-a12b` first, then the free-claude-code proxy chain (`TEXT_FALLBACK_MODELS`: deepseek-v4-flash via OpenRouter, gpt-oss-20b via NIM, qwen3-235b via OpenRouter) | ~$2–4/month (anthropic) · free (legacy, not allowed in production) |
+| Vision (stock relevance, edit coherence) | `nvidia_vision_models` list + proxy `VISION_FALLBACK_MODELS`; free models are unreliable — see `shared/config.py` comments | free |
+| Narration | NVIDIA Magpie TTS (`Magpie-Multilingual.EN-US.Jason`), ElevenLabs only as fallback | free |
+| Images, thumbnails | Kie.ai `nano-banana-2` | **paid** (credits) |
+| Stock footage | Pixabay | free |
+| Quality score | VidPulse (sibling deployment, same VPS) | VPS |
+| Hosting | one VPS, Dokploy, 20 containers | **paid** |
+
+### Pipeline additions since the July snapshot
+`competitor_scout` (yt-dlp, zero quota) · Shorts cut + separate Shorts upload and metadata ·
+metadata localizations · scheduled publish time column · stock-first visuals with relevance and
+edit-coherence checks, scene re-sourcing · AI-visual ceiling 0.6 · self-heal, stranded sweep,
+coherence-reject revival · in-flight target per channel · daily YouTube refresh-token check ·
+Telegram ops alerts · dashboard diagnosis page. Latest migration: `0027` (`alembic/versions/`).
+Cron cadence: idea/script every 6 h, production stages staggered after them; analytics 21:00;
+see `scheduler/main.py`.
+
+### Still not built
+`publisher` (unlisted → public at geo prime time) — the owner publishes by hand (BR-5).
+`ai_model_scout`. Multi-language audio tracks.
+
+### Open (backlog)
+B-3 token encryption · B-4 dashboard→uploader import · B-5 ruff · B-6 integration step ·
+B-7 import-boundary test · B-9 very long thumbnail text · B-10 pin guard tightening.
+
+## Snapshot (2026-07-27/28) — history
+
+**Both Phase 1 (Intelligence) and Phase 2 (Production Pipeline) are built end-to-end and deployed live.** A real YouTube channel exists and has taken its first real upload. This section was the "what exists right now" reference in July; the 2026-12-06 snapshot above supersedes it.
 
 ### The channel
 
@@ -83,11 +154,11 @@ FastAPI + Jinja2, all pages now have a `viewport` meta tag and fluid (`minmax(mi
 
 Base infra: `postgres` (state+metrics), `redis` (arq queue+cache), `dashboard` (FastAPI), `worker` (legacy noop), `scheduler` (arq cron-only, enqueues onto each service's own queue — see `docs/decisions/0002-phase1-service-topology.md`). Env vars loaded via `shared/config.py` (pydantic-settings) from `.env`. Postgres schema starts at `alembic/versions/0001_initial.py` (`videos` + `state_transitions`); latest migration is `0013` (see `alembic/versions/`) — always run `alembic upgrade head` after a deploy that adds one.
 
-Shared layer (`shared/`): `config.py`, `db.py`, `models.py` (ORM — `Video`, `StateTransition`, `TrendSnapshot`, `PolicyUpdate`, `NicheScore`, `VideoAnalytics`, `PerformanceLesson`), `queue.py`, `quota.py`, `llm_client.py` (Claude adapter), `youtube_client.py`, `vidpulse_client.py`.
+Shared layer (`shared/`): `config.py`, `db.py`, `models.py` (ORM — `Video`, `StateTransition`, `TrendSnapshot`, `PolicyUpdate`, `NicheScore`, `LlmSpendMonth`, `VideoAnalytics`, `PerformanceLesson`), `queue.py`, `quota.py`, `llm_client.py` (Claude adapter), `youtube_client.py`, `vidpulse_client.py`.
 
 **Finding at session start (2026-07-24):** the repo was completely empty except `CLAUDE.md` — no compose file, no git repo, none of the infrastructure CLAUDE.md §3 described as already existing. M0 proceeded as a from-zero bootstrap rather than a migration. (See `docs/open-questions.md` #1 for the original discrepancy note.)
 
 ## See also
 
 - `docs/open-questions.md` — anything still genuinely unresolved.
-- `docs/decisions/` — one ADR per architectural decision, numbered in order (currently through `0014`).
+- `docs/decisions/` — one ADR per architectural decision, numbered in order (currently through `0020`; ANEW's own decisions in `docs/decisions/anew/`).

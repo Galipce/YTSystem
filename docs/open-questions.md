@@ -42,3 +42,39 @@ Pixabay's Content License page states attribution is not legally required for co
 ## 8. asset_gen re-generates near-duplicate AI images instead of reusing a library
 
 User note (2026-08-04): the Kie.ai fallback path in `services/asset_gen/generator.py` calls `generate_image` fresh for every scene with no AI-generated fallback, every time - even when a very similar or effectively identical image (same concept/keyword) was already generated for a prior scene or a prior video. This wastes Kie.ai credits/quota and time. Proposed direction (not implemented yet): a reusable asset library keyed by `stock_search_query`/`image_prompt` (or an embedding of it) so a close-enough existing image gets reused instead of regenerated - needs a similarity threshold (too loose and scenes start looking repetitive again, which is exactly what CLAUDE.md section 2's originality requirement and ADR 0019 are trying to avoid) and a storage/lookup mechanism (a new table, or a local file-based index under `data/media/`). Scoped out of ADR 0019; revisit as a follow-up once the current stock-sourcing pipeline is confirmed working end-to-end.
+
+## 9. ~~Are build.nvidia.com's free models allowed for production use?~~ — Answered 2026-12-06: NO
+
+Text (`nvidia/nemotron-3-super-120b-a12b`), vision and Magpie TTS run on a free nvapi- key from
+build.nvidia.com, which is governed by the "NVIDIA API Trial Terms". On NVIDIA's developer forum
+(https://forums.developer.nvidia.com/t/clarification-on-trial-api-use/334275) an NVIDIA representative
+reportedly said production use needs an NVIDIA AI Enterprise license. The terms text itself was not
+verified (strategy report 2026-12-06, §3). This affects both existing channels' text/TTS path, not only
+a new channel. Unresolved: read the current trial terms; if production use is excluded, decide between
+a licensed path, a self-hosted open model, or another free provider (cost principle, `docs/domain.md`).
+
+**Answer (2026-12-06, read from the official PDF
+https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf):**
+§1.2 "NVIDIA will provide you access to the API Service for limited trial purposes only and without use
+of the API Service or Generated Content in production." §1.4 "Unless you purchase a Subscription from
+NVIDIA or a Service Provider (as applicable), you may only use the API Service for internal testing and
+evaluation purposes, not in production." §6.3: Generated Content is owned by the user unless the model's
+own license says otherwise. → The current text, vision and Magpie TTS path for monetized channels is
+outside these terms. Replacing it (a compliant free or capped-paid path) is an owner decision; the
+document carries no version/date line.
+
+**Decision (2026-12-07):** ADR 0022 — Claude Haiku 5.5 + self-hosted Kokoro-82M, $15/month prepaid cap.
+
+## 10. Home Linux machine instead of the VPS
+
+Owner decision (2026-12-07): the VPS stays off; one of the owner's own computers is converted to Linux and
+used as the server. Unresolved before the first deploy there:
+- Hardware: CPU cores, RAM, disk — Kokoro, ffmpeg assembly, Postgres, redis, live streaming and VidPulse
+  share it (the stack runs 20 containers today).
+- Deploy path: keep Dokploy (merge to `master` = deploy, `.env` wipe trap) or plain `docker compose`
+  from a checkout.
+- Reachability: the dashboard needs HTTPS (`docs/security.md`); a home IP is usually not public →
+  tunnel (Cloudflare Tunnel or Tailscale, both free) instead of opening router ports.
+- Uptime: power/network outages stop crons and uploads; arq jobs must resume after a reboot
+  (`restart: unless-stopped`).
+- Upside: a residential IP may stop the Google Trends 429s and yt-dlp blocks seen from the VPS.

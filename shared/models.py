@@ -1,8 +1,9 @@
 import enum
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -197,6 +198,22 @@ class NicheScore(Base):
     multilingual_score: Mapped[float] = mapped_column(Float, nullable=False)
     total_score: Mapped[float] = mapped_column(Float, nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class LlmSpendMonth(Base):
+    """Running Anthropic spend for one UTC calendar month (spec 0002, ADR 0022).
+
+    Written only by shared/llm_spend.py with single-row UPDATE ... RETURNING,
+    so several worker processes can add to it and claim an alert at the same
+    time without a lock. An alert column is set when its Telegram message is
+    being sent and reset to NULL if delivery fails."""
+
+    __tablename__ = "llm_spend_months"
+
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)  # "YYYY-MM", UTC
+    total_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal("0"))
+    alert_70_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    alert_cap_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class VideoAnalytics(Base):

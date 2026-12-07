@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,6 +40,17 @@ class Settings(BaseSettings):
 
     # M2 production pipeline (config/models.yaml records which task uses which)
     anthropic_api_key: str = ""
+    # Spec 0002 / ADR 0022. "anthropic" = every text request (generate,
+    # generate_json) goes straight to Anthropic with claude_text_model, under
+    # the monthly cap below - never to the free-model proxy or build.nvidia.com,
+    # whatever anthropic_base_url / nvidia_api_key say. "legacy" = the routed /
+    # NIM behaviour documented below, unchanged. Vision is NOT switched by
+    # this (spec 0004): it keeps following anthropic_base_url.
+    text_provider: Literal["legacy", "anthropic"] = "legacy"  # anything else fails at startup
+    claude_text_model: str = "claude-haiku-5-5"
+    # Hard monthly ceiling for the anthropic text path, in USD (UTC month).
+    # Telegram alert at 70%; at the ceiling new text requests are refused.
+    anthropic_monthly_cap_usd: float = 15.0
     # Routes text-only LLM calls (generate/generate_json - idea_gen,
     # script_gen, metadata_gen, asset_gen's breakdown, thumbnail_gen,
     # performance_analyzer, platform_watcher) through a self-hosted

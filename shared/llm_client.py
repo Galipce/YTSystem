@@ -9,9 +9,18 @@ import json
 import logging
 import re
 
-from anthropic import AsyncAnthropic
+from anthropic import (
+    APIConnectionError,
+    AsyncAnthropic,
+    ContractSpendLimitReachedError,
+    EnforcedSpendLimitReachedError,
+    InternalServerError,
+    RampLimitExceededError,
+    RateLimitError,
+    RequestTimeoutError,
+)
 
-from shared import nvidia_client
+from shared import llm_spend, nvidia_client
 from shared.nvidia_client import NvidiaDirectClient
 from shared.config import settings
 
@@ -313,6 +322,49 @@ def _text_chain(first: str) -> list[str]:
     return _model_chain(first, TEXT_FALLBACK_MODELS, settings.nvidia_text_model)
 
 
+ANTHROPIC_API_URL = "https://api.anthropic.com"
+
+
+class MissingAnthropicKey(RuntimeError):
+    """TEXT_PROVIDER=anthropic without ANTHROPIC_API_KEY (spec 0002, AC-8)."""
+
+
+class ClaudeRefusal(RuntimeError):
+    """stop_reason == "refusal": asking the same prompt again will not help."""
+
+
+# Claude text path (TEXT_PROVIDER=anthropic, spec 0002, requirement 7): an
+# allow-list of what may get the second attempt; every other error fails at
+# once. Anthropic answers "credit balance is too low" as a 400, a linked
+# organisation's billing limit as a 402 - neither is listed. The account
+# spend / ramp limits arrive as RateLimitError subclasses but never clear on
+# retry, so they are carved out (review round 1, L-1).
+_CLAUDE_NEVER_RETRY = (
+    llm_spend.SpendCapReached,
+    llm_spend.UnpricedModel,  # a ValueError, so it must win over the parse-failure rule
+    ClaudeRefusal,
+    MissingAnthropicKey,
+    EnforcedSpendLimitReachedError,
+    ContractSpendLimitReachedError,
+    RampLimitExceededError,
+)
+_CLAUDE_RETRY = (
+    RateLimitError,
+    InternalServerError,  # 5xx, 529 overloaded
+    RequestTimeoutError,  # 408
+    APIConnectionError,  # incl. APITimeoutError
+    ValueError,  # unparseable JSON or missing required keys (JSONDecodeError is a ValueError)
+)
+
+
+def _claude_retryable(exc: Exception) -> bool:
+    return not isinstance(exc, _CLAUDE_NEVER_RETRY) and isinstance(exc, _CLAUDE_RETRY)
+
+
+def _response_text(response) -> str:
+    return "".join(block.text for block in response.content if block.type == "text")
+
+
 def _require_schema_keys(result: dict, schema: dict) -> dict:
     """A reply missing required keys is not an answer, even though it
     parsed. Treat it like a failure so the chain moves on instead of
@@ -343,6 +395,78 @@ class LLMClient:
         # nvapi- key must not need the openai dependency at all.
         self._nvidia: NvidiaDirectClient | None = None
 
+    # Claude text path (spec 0002). Its own client, built on first use with an
+    # explicit base_url, so ANTHROPIC_BASE_URL (the proxy) can never capture it
+    # - see the base_url note in __init__. Class-level defaults, so an instance
+    # made without __init__ (several tests do) still has them.
+    _text_client: AsyncAnthropic | None = None
+    _spend: llm_spend.SpendLedger | None = None
+
+    @property
+    def _claude_text_mode(self) -> bool:
+        return settings.text_provider == "anthropic"
+
+    def _claude_text(self) -> tuple[AsyncAnthropic, str]:
+        """The client and model for the Claude text path, or a clear error
+        before anything is sent (spec 0002, AC-8)."""
+        if not settings.anthropic_api_key:
+            raise MissingAnthropicKey(
+                "ANTHROPIC_API_KEY is not set - TEXT_PROVIDER=anthropic needs it; "
+                "no other provider is used instead"
+            )
+        model = settings.claude_text_model
+        llm_spend.require_priced(model)
+        if self._text_client is None:
+            self._text_client = AsyncAnthropic(api_key=settings.anthropic_api_key, base_url=ANTHROPIC_API_URL)
+        return self._text_client, model
+
+    async def _claude_create(self, **request):
+        """One Claude text request under the monthly cap: refuse at the cap,
+        send, then record the cost before anyone parses the answer - an
+        answer we reject was still billed."""
+        client, model = self._claude_text()
+        ledger = self._spend or llm_spend.SpendLedger()
+        self._spend = ledger
+        await ledger.ensure_open()
+        response = await client.messages.create(model=model, **request)
+        cost = llm_spend.cost_usd(model, response.usage)
+        try:
+            await ledger.add(cost)
+        except Exception as exc:
+            # The answer is paid for: a ledger or alert failure must not turn
+            # into a resend (review round 1, L-2). The cost is lost from the
+            # month's total, so say exactly how much.
+            logger.error("llm_client: spend ledger failed, $%s for %s not recorded: %s", cost, model, exc)
+        if getattr(response, "stop_reason", None) == "refusal":
+            raise ClaudeRefusal(f"{model} refused the request")
+        return response
+
+    async def _generate_json_claude(
+        self, prompt: str, schema: dict, system: str | None, max_tokens: int, effort: str
+    ) -> dict:
+        """One model, no fallback chain (ADR 0022): only a transient error
+        (_claude_retryable) gets one more attempt; anything else fails at once."""
+        last_exc: Exception | None = None
+        for attempt in range(2):
+            try:
+                response = await self._claude_create(
+                    max_tokens=max_tokens,
+                    system=system or "",
+                    thinking={"type": "adaptive"},
+                    output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
+                    messages=[{"role": "user", "content": prompt}],
+                )
+                result = json.loads(_response_text(response), strict=False)
+                return _require_schema_keys(result, schema)
+            except Exception as exc:
+                if not _claude_retryable(exc):
+                    raise
+                last_exc = exc
+                logger.warning("llm_client: Claude generate_json failed (attempt %d/2): %s", attempt + 1, exc)
+                if attempt == 0:
+                    await asyncio.sleep(2)
+        raise last_exc
+
     async def generate(
         self,
         prompt: str,
@@ -351,6 +475,15 @@ class LLMClient:
         max_tokens: int = 4096,
         effort: str = "high",
     ) -> str:
+        if self._claude_text_mode:
+            response = await self._claude_create(
+                max_tokens=max_tokens,
+                system=system or "",
+                thinking={"type": "adaptive"},
+                output_config={"effort": effort},
+                messages=[{"role": "user", "content": prompt}],
+            )
+            return _response_text(response)
         response = await self._client.messages.create(
             model=model,
             max_tokens=max_tokens,
@@ -368,8 +501,12 @@ class LLMClient:
         system: str | None = None,
         model: str = DEFAULT_MODEL,
         max_tokens: int = 2048,
-        effort: str = "high",
+        effort: str = "low",
     ) -> dict:
+        # TEXT_PROVIDER=anthropic: Claude only, `model` is ignored in favour
+        # of CLAUDE_TEXT_MODEL (spec 0002). No caller passes one today.
+        if self._claude_text_mode:
+            return await self._generate_json_claude(prompt, schema, system, max_tokens, effort)
         # Bounded retry - found live 2026-08-25: asset_gen's scene
         # breakdown (this exact call, unwrapped) hit a malformed/
         # truncated JSON response from the routed proxy and crashed

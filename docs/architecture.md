@@ -22,7 +22,7 @@ VidPulse (sibling deployment on the same VPS: video quality score), Telegram (op
 
 | Module | Single responsibility | Owns |
 |---|---|---|
-| `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client`, `tts_client`, `nvidia_client`, `nvidia_tts`, `kie_client`, `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
+| `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client` + `llm_spend` (monthly Anthropic spend, `llm_spend_months`), `tts_client`, `nvidia_client`, `nvidia_tts`, `kie_client`, `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
 | `scheduler/` | Cron triggers, self-heal, stranded sweep, daily token check | Nothing — enqueues only |
 | `services/trend_collector` | Google Trends + YouTube trending/autocomplete per country | `trend_snapshots` |
 | `services/platform_watcher` | YouTube blog / Creator Insider RSS + AI summary | `policy_updates` |
