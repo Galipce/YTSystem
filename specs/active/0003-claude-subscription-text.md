@@ -25,7 +25,8 @@ benchmark, and removing the API path of spec 0002 — it stays available but swi
    with a message naming the missing token when the subscription token is absent. Neither case
    falls back to another provider.
 3. Structured (JSON) tasks get an answer that our parser accepts or the request fails as today
-   (two attempts in total); script writing keeps its own task as today.
+   (two attempts in total); script writing keeps its own task as today. As in spec 0002, JSON
+   tasks ask for low reasoning effort and script writing for medium (less subscription quota).
 4. At most a set number of text requests run at the same time across the whole system (setting,
    default 1); further requests wait their turn for as long as their job may run, then fail as a
    temporary error and are retried like one.
@@ -54,17 +55,19 @@ none — no user interface (Telegram alerts are text messages; their wording is 
 - Terms (ADR 0023): the tool is called as shipped — never in its "bare" mode, never through the
   Agent SDK; requests are only for the owner's own channels.
 - Out of scope: installing the tool and the token on the server (owner + deploy note); Kokoro TTS;
-  the vision benchmark; VidPulse's own model calls; per-task reasoning effort on this path (the
-  tool's default is used); measuring the subscription's remaining quota (Anthropic gives no API
-  for it).
+  the vision benchmark; VidPulse's own model calls; measuring the subscription's remaining quota
+  (Anthropic gives no API for it).
 - The spec numbers in `docs/roadmap.md` and ADR 0022 (0003 Kokoro, 0004 vision) move up by one.
 - Self-critique G1–G8 folded in as recommended; spec approved by Galip Badem, 2026-12-07. The owner
   is open to better alternatives proposed in PLAN (defaults, thresholds), each as a proposal.
+- Amended at plan approval (plan 0003 R-1, R-08): effort low for JSON / medium for scripts instead
+  of the tool default — Galip Badem, 2026-12-07.
 
 ## Acceptance criteria
 - [ ] AC-1 — With the subscription setting and API, NVIDIA and proxy keys all present in a test
   environment, a script, metadata and translation request each start the tool with model Haiku
-  5.5 and the subscription token; nothing reaches the API, build.nvidia.com or the proxy.
+  5.5 and the subscription token (medium effort for the script, low for the others); nothing
+  reaches the API, build.nvidia.com or the proxy.
 - [ ] AC-2 — On the subscription path, an environment with an Anthropic API key fails at startup
   with a message naming that key; with no subscription token, a text request fails naming the
   token and the tool is never started.
