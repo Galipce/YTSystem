@@ -221,6 +221,13 @@ class Settings(BaseSettings):
     # narration is the one asset nothing else can substitute for. The
     # channel voice changes with this; that was the accepted trade.
     nvidia_tts_voice: str = "Magpie-Multilingual.EN-US.Jason"
+    # Spec 0004 / ADR 0022: "kokoro" = every narration line is spoken by the
+    # self-hosted kokoro service in the channel's own voice (tts_voice_id holds
+    # a Kokoro id, e.g. am_michael) - never Magpie or ElevenLabs, whatever keys
+    # are set. "legacy" = Magpie when an NVIDIA key is set, else ElevenLabs.
+    tts_provider: Literal["legacy", "kokoro"] = "legacy"  # anything else fails at startup
+    kokoro_url: str = "http://kokoro:8880"
+    kokoro_timeout_s: float = 600.0  # one narration line on CPU; long lines are split server-side
     nvidia_tts_function_id: str = ""   # blank = shared/nvidia_tts.py's default
 
     # Ops lever for when every vision provider is down or crawling.
