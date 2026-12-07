@@ -429,7 +429,14 @@ class LLMClient:
         self._spend = ledger
         await ledger.ensure_open()
         response = await client.messages.create(model=model, **request)
-        await ledger.add(llm_spend.cost_usd(model, response.usage))
+        cost = llm_spend.cost_usd(model, response.usage)
+        try:
+            await ledger.add(cost)
+        except Exception as exc:
+            # The answer is paid for: a ledger or alert failure must not turn
+            # into a resend (review round 1, L-2). The cost is lost from the
+            # month's total, so say exactly how much.
+            logger.error("llm_client: spend ledger failed, $%s for %s not recorded: %s", cost, model, exc)
         if getattr(response, "stop_reason", None) == "refusal":
             raise ClaudeRefusal(f"{model} refused the request")
         return response

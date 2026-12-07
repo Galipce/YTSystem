@@ -227,3 +227,14 @@ def test_a_mistyped_text_provider_fails_at_startup(value):
 
     with pytest.raises(ValidationError):
         Settings(text_provider=value)
+
+
+async def test_a_ledger_failure_after_the_answer_does_not_resend(production, ledger, monkeypatch):
+    # Review round 1, L-2: the answer is already paid for.
+    async def broken_add(cost):
+        raise ConnectionError("database went away")
+
+    monkeypatch.setattr(ledger, "add", broken_add)
+    fake = FakeAnthropic([reply(), reply()])
+    assert await client_with(fake, ledger).generate_json(prompt="x", schema=SCHEMA) == {"title": "ok"}
+    assert len(fake.messages.calls) == 1
