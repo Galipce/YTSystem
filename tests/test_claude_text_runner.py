@@ -202,6 +202,9 @@ def test_reset_time_formats():
     "outcome, error",
     [
         (answer(result="Invalid API key · Please run /login", is_error=True, returncode=1), runner.SignInFailed),
+        # observed live 2026-12-07, CLI 2.1.332 with no token: subtype stays "success", exit 1
+        (answer(result="Not logged in · Please run /login", is_error=True, subtype="success", returncode=1),
+         runner.SignInFailed),
         (answer(result="OAuth token has expired", is_error=True, returncode=1), runner.SignInFailed),
         (answer(result="You've hit your session limit", is_error=True, returncode=1), runner.UsageLimit),
         (answer(result="API Error: 529 overloaded", is_error=True, returncode=1), runner.TemporaryFailure),
