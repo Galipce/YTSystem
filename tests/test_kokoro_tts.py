@@ -146,3 +146,28 @@ def test_streaming_wav_header_gets_its_real_sizes():
         assert w.getnframes() / w.getframerate() == 1.0
     assert fixed[data_at + 8:] == pcm  # audio untouched
     assert kokoro_tts.fix_wav_sizes(b"not a wav") == b"not a wav"
+
+
+async def test_a_targeted_repair_never_keeps_another_voice(kokoro, tmp_path):
+    # Review round 1, M-1: scenes a targeted repair keeps were built earlier,
+    # possibly by Magpie or in another Kokoro voice. Their audio is re-checked,
+    # so the repaired video is narrated by Kokoro in today's voice throughout.
+    tts, ext = generator._narration_tts(channel())
+    old = tmp_path / "scene_0.wav"
+    old.write_bytes(b"magpie audio")
+    old.with_suffix(".txt").write_text("Magpie-Multilingual.EN-US.Jason\nKept line.", encoding="utf-8")
+    prior = {"narration": "Kept line.", "visual": "scene_0.jpg", "audio": "scene_0.wav", "source": "pixabay_image"}
+
+    kept = await generator._keep_scene(tts, prior, 0, "am_michael", tmp_path, ext)
+    assert kept["audio"] == "scene_0.wav" and kept["visual"] == "scene_0.jpg"
+    assert old.read_bytes() == WAV  # spoken again by Kokoro
+    assert [r["voice"] for r in kokoro.requests] == ["am_michael"]
+
+    again = await generator._keep_scene(tts, prior, 0, "am_michael", tmp_path, ext)
+    assert again == kept and len(kokoro.requests) == 1  # same voice: reused, no cost
+
+    import inspect
+
+    source = inspect.getsource(generator.run_asset_gen)
+    assert "_keep_scene(" in source, "the targeted branch must re-check kept scenes"
+    assert "scene_manifest.append(prior_scenes[i])" not in source

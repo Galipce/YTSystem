@@ -727,6 +727,19 @@ def _narration_tts(channel):
     return TTSClient(), "mp3"
 
 
+async def _keep_scene(tts, prior: dict, i: int, voice_id: str, video_dir: Path, audio_ext: str) -> dict:
+    """A scene a targeted repair keeps: same visual, and audio re-checked
+    against today's provider and voice. Unchanged -> the cache hands back the
+    same file at no cost; changed (provider switched, owner picked a new
+    voice) -> the line is spoken again, so one video never carries two voices
+    (spec 0004, requirement 3; review round 1, M-1)."""
+    kept = dict(prior)
+    audio_name = f"scene_{i}.{audio_ext}"
+    await _synthesize_cached(tts, kept["narration"], voice_id, video_dir / audio_name)
+    kept["audio"] = audio_name
+    return kept
+
+
 async def run_asset_gen() -> str | None:
     async with get_session() as session:
         # grace_seconds=6000 (100min, matches this stage's own
@@ -818,7 +831,7 @@ async def run_asset_gen() -> str | None:
     scene_manifest = []
     for i, scene in enumerate(breakdown["scenes"]):
         if targeted and i not in targeted and i < len(prior_scenes):
-            scene_manifest.append(prior_scenes[i])
+            scene_manifest.append(await _keep_scene(tts, prior_scenes[i], i, voice_id, video_dir, audio_ext))
             continue
         stock_pick = await _pick_stock_asset(
             pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug,
