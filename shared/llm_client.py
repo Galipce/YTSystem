@@ -438,10 +438,13 @@ class LLMClient:
         return settings.text_provider == "claude_code"
 
     async def _claude_code_once(
-        self, prompt: str, system: str | None, schema: dict | None, effort: str
+        self, prompt: str, system: str | None, schema: dict | None, effort: str,
+        images: list[dict] | None = None,
     ) -> str | dict:
         """One request to the claude_text service = one CLI attempt."""
         body = {"prompt": prompt, "system": system, "schema": schema, "effort": effort}
+        if images:
+            body["images"] = images
         try:
             async with httpx.AsyncClient(
                 transport=self._claude_code_transport, timeout=settings.claude_wait_timeout_s
@@ -464,15 +467,16 @@ class LLMClient:
         raise ClaudeCodeTemporary(message)
 
     async def _claude_code(
-        self, prompt: str, system: str | None, schema: dict | None, effort: str
+        self, prompt: str, system: str | None, schema: dict | None, effort: str,
+        images: list[dict] | None = None, attempts: int = 2,
     ) -> str | dict:
         """Two attempts, as on every other path; a refusal (ClaudeCodeRefused)
         fails at once. A JSON answer missing required keys counts as a failed
         attempt."""
         last_exc: Exception | None = None
-        for attempt in range(2):
+        for attempt in range(attempts):
             try:
-                result = await self._claude_code_once(prompt, system, schema, effort)
+                result = await self._claude_code_once(prompt, system, schema, effort, images)
                 if schema is None:
                     return result
                 if not isinstance(result, dict):
@@ -761,6 +765,17 @@ class LLMClient:
             for image_bytes, media_type in images
         ]
         content.append({"type": "text", "text": prompt})
+
+        # VISION_PROVIDER=claude_code (spec 0005): the owner's subscription
+        # through claude_text, one attempt per call - the caller (quality_gate)
+        # already retries three times, and every attempt is counted against
+        # the daily allowance. `model` is ignored for CLAUDE_TEXT_MODEL.
+        if settings.vision_provider == "claude_code":
+            encoded = [
+                {"media_type": media_type, "data": base64.standard_b64encode(image_bytes).decode("ascii")}
+                for image_bytes, media_type in images
+            ]
+            return await self._claude_code(prompt, system, schema, "low", images=encoded, attempts=1)
 
         if self._routed:
             # Walk the chain rather than retrying one weak model - see
