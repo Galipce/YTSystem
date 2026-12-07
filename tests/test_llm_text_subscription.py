@@ -184,3 +184,23 @@ async def test_api_path_unchanged_and_ledger_untouched(subscription, allowance, 
     with pytest.raises(RuntimeError, match="api path reached"):
         await LLMClient().generate_json(prompt="x", schema=SCHEMA)
     assert len(seen) == 1
+
+
+async def test_usage_limit_fails_at_once_without_a_second_attempt(subscription, allowance):
+    # VERIFY round 1, G-2 (AC-7): the client does not retry a usage limit.
+    attempts = []
+    limit = answer(result="You've hit your session limit · resets 3pm (UTC)", is_error=True, returncode=1)
+    starter = FakeStarter([limit])
+    client = client_for(starter, allowance)
+    real_once = client._claude_code_once
+
+    async def counted(*args, **kwargs):
+        attempts.append(args)
+        return await real_once(*args, **kwargs)
+
+    client._claude_code_once = counted
+    with pytest.raises(ClaudeCodeRefused) as refused:
+        await client.generate_json(prompt="x", schema=SCHEMA)
+    assert refused.value.kind == "usage_limit"
+    assert len(attempts) == 1
+    assert len(starter.calls) == 1
