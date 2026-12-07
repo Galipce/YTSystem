@@ -125,7 +125,11 @@ async def test_the_claim_skips_blocked_videos(monkeypatch):
     monkeypatch.setattr(uploader, "claim_oldest_video", claim)
     monkeypatch.setattr(uploader, "get_session", get_session)
     assert await uploader.run_uploader() is None
-    assert any("metadata_validation" in c and "blocked" in c for c in seen)
+    guard = next(c for c in seen if "metadata_validation" in c)
+    # VERIFY r1, G-3: the meaning, not just the words - "not validated" (NULL)
+    # and every non-blocked row are claimed; only blocked rows are skipped.
+    assert "metadata_validation IS NULL OR" in guard
+    assert "!= 'blocked'" in guard and "= 'blocked'" not in guard.replace("!= 'blocked'", "")
 
 
 # --- AC-6: the review card ------------------------------------------------------
@@ -157,7 +161,7 @@ def _card(validation):
      ["Metadata: 2 warnings", "Warning: tags: 3 tags, expected 10-15", "Warning: x: y"]),
     ({"status": "blocked", "hard": ['description: contains "<"'], "warnings": []},
      ["Metadata: blocked", "Blocked: description: contains &#34;&lt;&#34;", "Approving will not upload",
-      "a fixed version needs a new generation"]),
+      "a fixed version needs a new generation", 'class="blocked-reasons"']),
 ])
 def test_the_review_card_shows_the_result_as_text(validation, texts):
     html = _render([_card(validation)])

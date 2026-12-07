@@ -205,3 +205,17 @@ def test_the_uploader_view_leaves_translations_out():
     v = video(localizations={"fr": {"title": "é" * 101, "description": "x"}})
     assert any(b.startswith("localizations.fr.title:") for b in hard(v))
     assert ym.hard_breaks(v, include_localizations=False) == []
+
+
+@pytest.mark.parametrize("short_total, breaks", [(500, False), (501, True)])
+def test_short_tags_500_characters(short_total, breaks):
+    # VERIFY r1, G-1: the Short sends the first 10 tags + "shorts" (",shorts" = 7 more),
+    # so long tags that pass at 493-494 can still break the Short.
+    long_total = short_total - 7
+    tags = ["x" * 48] * 9
+    tags.append("y" * (long_total - ym.tags_length(tags) - 1))
+    assert ym.tags_length(tags) == long_total and long_total <= 500
+    v = video(metadata_tags=tags)
+    assert ym.tags_length(ym.short_tags(v)) == short_total
+    assert not any(b.startswith("tags:") for b in hard(v))
+    assert any(b.startswith("shorts_tags:") for b in hard(v)) is breaks

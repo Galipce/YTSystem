@@ -84,14 +84,21 @@ async def test_a_second_break_blocks_with_field_and_limit_and_nothing_is_cut(mon
     long_title = "w" * 120
     answer = broken(title_variants=[{"text": long_title, "keyword": "", "rationale": "r"},
                                     GOOD["title_variants"][1]],
-                    description=GOOD["description"] + " <tag>")
+                    description=GOOD["description"] + " <tag>",
+                    shorts_title="s" * 101,
+                    tags=[f"tag{i}" for i in range(16)])
     video, session, llm = await _run(monkeypatch, [answer, answer])
     assert [c[0] for c in llm.calls].count("main") == 2  # exactly one regeneration
     result = video.metadata_validation
     assert result["status"] == "blocked"
     assert "title_variants[0].text: 120 > 100 characters" in result["hard"]
     assert 'description: contains "<"' in result["hard"]
-    assert video.metadata_titles[0]["text"] == long_title  # not truncated
+    # Nothing cut or cleaned anywhere (VERIFY r1, G-2): stored exactly as answered.
+    assert video.metadata_titles == answer["title_variants"]
+    assert video.metadata_description == answer["description"]
+    assert video.shorts_title == answer["shorts_title"]
+    assert video.metadata_tags == answer["tags"]
+    assert video.shorts_description == answer["shorts_description"]
     assert video.state == VideoState.PENDING_REVIEW  # reviewed, never uploaded (AC-5)
     assert "blocked: title_variants[0].text: 120 > 100" in session.added[-1].reason
 

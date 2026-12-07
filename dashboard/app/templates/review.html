@@ -25,6 +25,7 @@
     .filter-pills a.pill { text-decoration: none; border: 1px solid transparent; }
     .filter-pills a.pill.active { border-color: currentColor; }
     .filter-pills a.pill:hover { filter: brightness(1.1); }
+    .validation .blocked-reasons { color: var(--status-bad); }
   </style>
 </head>
 <body>
@@ -63,7 +64,7 @@
         <ul>{% for w in mv.warnings %}<li>Warning: {{ w }}</li>{% endfor %}</ul>
         {% else %}
         <span class="pill bad">Metadata: blocked</span>
-        <ul>{% for h in mv.hard %}<li>Blocked: {{ h }}</li>{% endfor %}</ul>
+        <ul class="blocked-reasons">{% for h in mv.hard %}<li>Blocked: {{ h }}</li>{% endfor %}</ul>
         {% if mv.warnings %}<ul>{% for w in mv.warnings %}<li>Warning: {{ w }}</li>{% endfor %}</ul>{% endif %}
         {% endif %}
       </div>
