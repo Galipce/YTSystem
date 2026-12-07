@@ -84,6 +84,9 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - uvicorn keeps running a non-streaming request after its client disconnects — check
   `await request.is_disconnected()` before costly work (a CLI run, an allowance slot) — from plan
   0003 review round 1.
+- Kokoro voice ids (`am_michael`, `bf_emma`) are not ElevenLabs or Magpie ids: on `TTS_PROVIDER=kokoro`
+  `channels.tts_voice_id` must hold a Kokoro id (set via `KOKORO_VOICES` in
+  `scripts/bootstrap_channels.py`), and no two channels share one — from plan 0004.
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a

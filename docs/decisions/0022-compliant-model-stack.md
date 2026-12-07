@@ -1,7 +1,7 @@
 # ADR 0022 — Compliant model stack: Claude Haiku 5.5 + self-hosted Kokoro-82M, $15/month cap
 
 - Status: Accepted — superseded for text by ADR 0023 (subscription via Claude Code CLI); Kokoro TTS
-  and the vision benchmark stand
+  implemented by spec 0004; the vision benchmark (spec 0005) stands
 - Date: 2026-12-07
 
 ## Context

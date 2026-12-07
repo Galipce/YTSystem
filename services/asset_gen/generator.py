@@ -25,7 +25,7 @@ import httpx
 
 from sqlalchemy import func, select
 
-from shared import nvidia_tts
+from shared import kokoro_tts, nvidia_tts
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
@@ -537,7 +537,11 @@ async def _synthesize_cached(tts, text: str, voice_id: str, path: Path) -> bytes
     so an edited script still re-synthesizes rather than shipping the old
     line."""
     marker = path.with_suffix(".txt")
-    fingerprint = "\n".join([voice_id, text])
+    # Kokoro adds its name: audio another provider left for the same line and
+    # voice id is never reused (spec 0004, AC-5). The legacy fingerprint is
+    # unchanged, so Magpie / ElevenLabs caches stay valid on their path.
+    provider = getattr(tts, "provider", "")
+    fingerprint = "\n".join([provider, voice_id, text] if provider else [voice_id, text])
     if path.exists() and marker.exists():
         try:
             if marker.read_text(encoding="utf-8") == fingerprint:
@@ -703,6 +707,39 @@ async def _pick_stock_asset(
     return None
 
 
+def _narration_tts(channel):
+    """The narration provider for this video, and its audio extension.
+
+    TTS_PROVIDER=kokoro (spec 0004): Kokoro only, in the channel's own voice;
+    a channel with no voice fails here, before any line or visual is made.
+    No other provider takes over - a video is never narrated in two voices.
+    """
+    if settings.tts_provider == "kokoro":
+        kokoro_tts.require_voice(channel)
+        return kokoro_tts.KokoroTTS(), kokoro_tts.AUDIO_EXT
+    # NVIDIA Magpie is primary (shared/nvidia_tts.py): free on the key
+    # this repo already uses, where ElevenLabs is metered and kept hitting
+    # 0 credits mid-pipeline - a hard stop, since narration is the one
+    # asset nothing else substitutes for. ElevenLabs stays as the path
+    # when no NVIDIA key is set.
+    if nvidia_tts.configured():
+        return nvidia_tts.NvidiaTTS(), nvidia_tts.AUDIO_EXT
+    return TTSClient(), "mp3"
+
+
+async def _keep_scene(tts, prior: dict, i: int, voice_id: str, video_dir: Path, audio_ext: str) -> dict:
+    """A scene a targeted repair keeps: same visual, and audio re-checked
+    against today's provider and voice. Unchanged -> the cache hands back the
+    same file at no cost; changed (provider switched, owner picked a new
+    voice) -> the line is spoken again, so one video never carries two voices
+    (spec 0004, requirement 3; review round 1, M-1)."""
+    kept = dict(prior)
+    audio_name = f"scene_{i}.{audio_ext}"
+    await _synthesize_cached(tts, kept["narration"], voice_id, video_dir / audio_name)
+    kept["audio"] = audio_name
+    return kept
+
+
 async def run_asset_gen() -> str | None:
     async with get_session() as session:
         # grace_seconds=6000 (100min, matches this stage's own
@@ -739,6 +776,10 @@ async def run_asset_gen() -> str | None:
     # ~144s. Fetch-then-release, do the slow work, then open a fresh
     # session just to write results - same pattern quality_gate already
     # uses for its own long-running external call.
+    # The narration provider first: a channel without a Kokoro voice fails
+    # here, before the breakdown spends a Claude request on every retry
+    # (review round 1, L-3).
+    tts, audio_ext = _narration_tts(channel)
     llm = LLMClient()
     prior_slices = _prior_narration(prior_manifest)
     # Pixabay returns the same top results for the same query every time,
@@ -767,13 +808,6 @@ async def run_asset_gen() -> str | None:
     video_dir.mkdir(parents=True, exist_ok=True)
 
     kie = KieClient()
-    # NVIDIA Magpie is primary (shared/nvidia_tts.py): free on the key
-    # this repo already uses, where ElevenLabs is metered and kept hitting
-    # 0 credits mid-pipeline - a hard stop, since narration is the one
-    # asset nothing else substitutes for. ElevenLabs stays as the path
-    # when no NVIDIA key is set.
-    tts = nvidia_tts.NvidiaTTS() if nvidia_tts.configured() else TTSClient()
-    audio_ext = nvidia_tts.AUDIO_EXT if nvidia_tts.configured() else "mp3"
     pixabay = PixabayClient()
 
     # quality_gate names the scenes its coherence verdict actually
@@ -800,6 +834,7 @@ async def run_asset_gen() -> str | None:
     scene_manifest = []
     for i, scene in enumerate(breakdown["scenes"]):
         if targeted and i not in targeted and i < len(prior_scenes):
+            prior_scenes[i] = await _keep_scene(tts, prior_scenes[i], i, voice_id, video_dir, audio_ext)
             scene_manifest.append(prior_scenes[i])
             continue
         stock_pick = await _pick_stock_asset(
@@ -1072,6 +1107,9 @@ async def backfill_shorts(video_id) -> bool:
         )
         return False
 
+    # Same provider choice as run_asset_gen: on TTS_PROVIDER=kokoro the Shorts
+    # cut is spoken in the channel's Kokoro voice (review round 1, L-1).
+    tts, audio_ext = _narration_tts(channel)
     video_dir = MEDIA_ROOT / str(video_id)
     llm = LLMClient()
     breakdown = await llm.generate_json(
@@ -1085,8 +1123,6 @@ async def backfill_shorts(video_id) -> bool:
         logger.warning("asset_gen: backfill for %s produced no Shorts scenes", video_id)
         return False
 
-    tts = nvidia_tts.NvidiaTTS() if nvidia_tts.configured() else TTSClient()
-    audio_ext = getattr(tts, "AUDIO_EXT", "mp3")
 
     shorts_scene_manifest = []
     for i, shorts_scene in enumerate(shorts_scenes):
