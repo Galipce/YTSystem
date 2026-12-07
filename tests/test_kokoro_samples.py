@@ -95,3 +95,23 @@ async def test_an_unreadable_voice_list_writes_nothing(tmp_path, monkeypatch, ca
     assert await kokoro_samples.main(["--out", str(tmp_path)]) == 1
     assert "unreachable" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
+
+
+async def test_a_run_failing_halfway_writes_nothing(tmp_path, monkeypatch, capsys):
+    # VERIFY round 1, gap 1 (AC-7): Kokoro answers the first voice, then fails;
+    # no half-filled folder is left behind.
+    answered = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/audio/voices":
+            return httpx.Response(200, json={"voices": [{"id": v} for v in VOICES]})
+        answered.append(request)
+        if len(answered) == 1:
+            return httpx.Response(200, content=b"RIFFwav")
+        return httpx.Response(500, text="model error")
+
+    monkeypatch.setattr(kokoro_tts.KokoroTTS, "default_transport", httpx.MockTransport(handler))
+    assert await kokoro_samples.main(["--out", str(tmp_path)]) == 1
+    assert len(answered) == 2
+    assert "nothing written" in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []
