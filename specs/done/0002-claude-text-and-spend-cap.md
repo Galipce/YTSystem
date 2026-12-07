@@ -1,6 +1,6 @@
 # Spec 0002 — Text generation on Claude Haiku 5.5 with a monthly spend cap
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0002-plan.md`
 - Self-critique: done
@@ -57,33 +57,33 @@ none — no user interface (Telegram alerts are text messages; their wording is 
   accepted by Galip Badem, 2026-12-07.
 
 ## Acceptance criteria
-- [ ] AC-1 — With production settings and an NVIDIA key also present, a script, metadata and
+- [x] AC-1 — With production settings and an NVIDIA key also present, a script, metadata and
   translation request each reach Anthropic with model `claude-haiku-5-5`; none reaches
   build.nvidia.com or the proxy.
-- [ ] AC-2 — JSON task requests carry low effort; the script request carries medium effort.
-- [ ] AC-3 — An answered request with known usage adds exactly its computed cost to the month's
+- [x] AC-2 — JSON task requests carry low effort; the script request carries medium effort.
+- [x] AC-3 — An answered request with known usage adds exactly its computed cost to the month's
   total (both price tiers covered: ≤ 100K and > 100K prompt tokens; thinking tokens counted as
   output; an answer the parser rejects is still counted), and the total is still there
   after a restart.
-- [ ] AC-4 — Crossing 70% of the ceiling sends exactly one Telegram alert in that month, even after
+- [x] AC-4 — Crossing 70% of the ceiling sends exactly one Telegram alert in that month, even after
   further requests and when two requests cross it concurrently; if the first send fails, the next
   request sends it.
-- [ ] AC-5 — With the month's total at or above the ceiling, a new request is refused without
+- [x] AC-5 — With the month's total at or above the ceiling, a new request is refused without
   contacting Anthropic, the error names the ceiling, and exactly one ceiling alert is sent that month.
-- [ ] AC-6 — In a new UTC month the total starts at zero and both alerts can fire again; raising
+- [x] AC-6 — In a new UTC month the total starts at zero and both alerts can fire again; raising
   the ceiling setting lets requests through again in the same month.
-- [ ] AC-7 — A "credit balance too low" / authentication / invalid-request error fails the job on
+- [x] AC-7 — A "credit balance too low" / authentication / invalid-request error fails the job on
   the first attempt with a clear message and no other provider is tried; a rate-limit or overload
   error is retried.
-- [ ] AC-8 — With no Anthropic key, a text request fails with a message naming the missing key and
+- [x] AC-8 — With no Anthropic key, a text request fails with a message naming the missing key and
   nothing is sent anywhere.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
