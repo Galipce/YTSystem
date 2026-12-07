@@ -171,3 +171,31 @@ async def test_a_targeted_repair_never_keeps_another_voice(kokoro, tmp_path):
     source = inspect.getsource(generator.run_asset_gen)
     assert "_keep_scene(" in source, "the targeted branch must re-check kept scenes"
     assert "scene_manifest.append(prior_scenes[i])" not in source
+
+
+def test_narration_clients_are_built_only_in_narration_tts():
+    # Review round 1, L-5 (and L-1, L-3): the AC-1 tests call the helpers
+    # directly, so guard the source - a narration client built anywhere but
+    # _narration_tts would bypass TTS_PROVIDER, and the voice check must come
+    # before the breakdown's LLM call in both entry points.
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(generator))
+    builders = {"NvidiaTTS", "TTSClient", "KokoroTTS"}
+    for func in (n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))):
+        for call in (n for n in ast.walk(func) if isinstance(n, ast.Call)):
+            name = getattr(call.func, "attr", getattr(call.func, "id", None))
+            if name in builders:
+                assert func.name == "_narration_tts", f"{name}() built in {func.name}, outside _narration_tts"
+
+    for entry in (generator.run_asset_gen, generator.backfill_shorts):
+        source = inspect.getsource(entry)
+        assert "_narration_tts(channel)" in source, entry.__name__
+        assert source.index("_narration_tts(channel)") < source.index("generate_json("), (
+            f"{entry.__name__}: check the voice before the LLM call"
+        )
+        for call in (n for n in ast.walk(ast.parse(source.lstrip())) if isinstance(n, ast.Call)):
+            if getattr(call.func, "id", None) == "_synthesize_cached":
+                assert getattr(call.args[0], "id", None) == "tts", entry.__name__
+                assert getattr(call.args[2], "id", None) == "voice_id", entry.__name__
