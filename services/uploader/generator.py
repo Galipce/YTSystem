@@ -35,11 +35,21 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import yaml
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from shared.db import claim_oldest_video, get_channel, get_session
+from shared.notify import notify_telegram
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.youtube_client import YouTubeClient
+from shared.youtube_metadata import (
+    chapter_lines,
+    hard_breaks,
+    long_description,
+    long_title,
+    short_description,
+    short_tags,
+    short_title,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,25 +134,13 @@ def _format_publish_at(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
-def _format_chapters(chapters: list[dict]) -> str:
-    """YouTube auto-detects chapters from description text when it finds
-    3+ ascending timestamps starting at 0:00, one per line - there's no
-    separate chapters field on videos.insert."""
-    lines = []
-    for chapter in chapters:
-        total_seconds = int(chapter["start_s"])
-        hours, remainder = divmod(total_seconds, 3600)
-        minutes, seconds = divmod(remainder, 60)
-        timestamp = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
-        lines.append(f"{timestamp} {chapter['label']}")
-    return "\n".join(lines)
+# Moved to shared/youtube_metadata.py (spec 0008); the name stays for callers.
+_format_chapters = chapter_lines
 
 
 def _build_metadata(video: Video, channel: Channel, publish_at: str) -> dict:
-    title = video.metadata_titles[0]["text"]
-    description = video.metadata_description
-    if video.metadata_chapters:
-        description = f"{description}\n\n{_format_chapters(video.metadata_chapters)}"
+    title = long_title(video)
+    description = long_description(video)
 
     return {
         "snippet": {
@@ -180,12 +178,9 @@ def _build_shorts_metadata(video: Video, channel: Channel, publish_at: str) -> d
     "watch the full video" link below the fold, were both live causes.
     Falls back to the old behavior for videos that reached ASSEMBLED
     before shorts_title/shorts_description existed."""
-    title = video.shorts_title or (video.metadata_titles[0]["text"] if video.metadata_titles else video.title)
-    description = video.shorts_description or video.shorts_segment
-    if video.youtube_video_id:
-        description = f"{description}\n\nFull video: https://youtube.com/watch?v={video.youtube_video_id}"
-    description = f"{description}\n\n#Shorts"
-    tags = (video.metadata_tags or [])[:10] + ["shorts"]
+    title = short_title(video)
+    description = short_description(video)
+    tags = short_tags(video)
 
     return {
         "snippet": {
@@ -235,6 +230,48 @@ async def _add_to_playlist(
             logger.info("uploader: no playlist_id configured for sub_niche=%r, skipping", sub_niche)
 
 
+class MetadataBlocked(Exception):
+    """The upload was stopped before any YouTube call: the video's metadata
+    breaks a YouTube hard limit or was blocked at review (spec 0008)."""
+
+
+def _upload_breaks(video: Video) -> list[str]:
+    """Blocked at review, or a hard limit broken in what is about to be sent.
+    Videos from before spec 0008 have no stored result - the limits are
+    still checked here."""
+    stored = video.metadata_validation or {}
+    if stored.get("status") == "blocked":
+        return list(stored.get("hard") or ["blocked at review"])
+    return [str(b) for b in hard_breaks(video)]
+
+
+async def _stop_upload(session, video: Video, which: str, breaks: list[str]) -> None:
+    """Record why, mark the video blocked (so the uploader's claim skips it
+    instead of retrying every tick), alert, and send nothing."""
+    video.metadata_validation = {
+        **(video.metadata_validation or {}),
+        "status": "blocked",
+        "hard": breaks,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+    video.claimed_at = None
+    session.add(
+        StateTransition(
+            id=uuid.uuid4(),
+            video_id=video.id,
+            from_state=video.state,
+            to_state=video.state,
+            reason=f"uploader: {which} upload stopped, metadata breaks YouTube limits - " + "; ".join(breaks),
+        )
+    )
+    await session.commit()
+    await notify_telegram(
+        f"⛔ YTSystem: {which} upload of {video.title!r} stopped before YouTube - "
+        + "; ".join(breaks[:5])
+        + ". Regenerate its metadata (spec 0008)."
+    )
+
+
 async def upload_video_by_id(video_id) -> str:
     """Uploads a specific video's long-form cut regardless of its current
     state (the dashboard button and run_uploader both filter to APPROVED
@@ -242,6 +279,10 @@ async def upload_video_by_id(video_id) -> str:
     it just uploads whatever's at video.video_path)."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
+        breaks = _upload_breaks(video)
+        if breaks:
+            await _stop_upload(session, video, "long-form", breaks)
+            raise MetadataBlocked("; ".join(breaks))
         channel = await get_channel(session, video.channel_id)
         publish_at_dt = await _next_publish_at(session, channel, Video.scheduled_publish_at)
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
@@ -314,6 +355,10 @@ async def upload_shorts_by_id(video_id) -> str:
     order, or not at all."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
+        breaks = _upload_breaks(video)
+        if breaks:
+            await _stop_upload(session, video, "Shorts", breaks)
+            raise MetadataBlocked("; ".join(breaks))
         channel = await get_channel(session, video.channel_id)
         publish_at_dt = await _next_publish_at(session, channel, Video.shorts_scheduled_publish_at)
         shorts_bytes = (MEDIA_ROOT / video.shorts_video_path).read_bytes()
@@ -347,7 +392,15 @@ async def upload_shorts_by_id(video_id) -> str:
 
 async def run_uploader() -> str | None:
     async with get_session() as session:
-        video_id = await claim_oldest_video(session, Video.state == VideoState.APPROVED)
+        video_id = await claim_oldest_video(
+            session,
+            Video.state == VideoState.APPROVED,
+            # spec 0008: a blocked video is never claimed - approval does not upload it
+            or_(
+                Video.metadata_validation.is_(None),
+                Video.metadata_validation["status"].as_string() != "blocked",
+            ),
+        )
         if video_id is None:
             return None
 
