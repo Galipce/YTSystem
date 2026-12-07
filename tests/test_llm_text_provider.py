@@ -210,3 +210,15 @@ async def test_missing_key_fails_before_any_request(production, ledger, monkeypa
         await client.generate_json(prompt="x", schema=SCHEMA)
     assert client._text_client is None  # no client built, nothing sent anywhere
     assert await ledger.total() == 0
+
+
+@pytest.mark.parametrize("value", ["Anthropic", "claude", "anthropic ", ""])
+def test_a_mistyped_text_provider_fails_at_startup(value):
+    # Review round 1, M-1: a typo must not silently keep production on the
+    # proxy / build.nvidia.com.
+    from pydantic import ValidationError
+
+    from shared.config import Settings
+
+    with pytest.raises(ValidationError):
+        Settings(text_provider=value)

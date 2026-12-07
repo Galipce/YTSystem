@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -44,7 +46,7 @@ class Settings(BaseSettings):
     # whatever anthropic_base_url / nvidia_api_key say. "legacy" = the routed /
     # NIM behaviour documented below, unchanged. Vision is NOT switched by
     # this (spec 0004): it keeps following anthropic_base_url.
-    text_provider: str = "legacy"
+    text_provider: Literal["legacy", "anthropic"] = "legacy"  # anything else fails at startup
     claude_text_model: str = "claude-haiku-5-5"
     # Hard monthly ceiling for the anthropic text path, in USD (UTC month).
     # Telegram alert at 70%; at the ceiling new text requests are refused.
