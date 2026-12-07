@@ -122,7 +122,8 @@ async def run_script_gen() -> str | None:
 
         client = LLMClient()
         result_json = await client.generate_json(
-            prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144
+            prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144,
+            effort="medium",
         )
         word_count = len(result_json["script"].split())
 
@@ -148,7 +149,8 @@ async def run_script_gen() -> str | None:
                 f"deeper walk-through of the mechanism. Hit the target length with real content."
             )
             result_json = await client.generate_json(
-                prompt=retry_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144
+                prompt=retry_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144,
+                effort="medium",
             )
             word_count = len(result_json["script"].split())
             if word_count > best_words:
