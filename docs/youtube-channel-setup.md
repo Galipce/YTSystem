@@ -43,7 +43,8 @@ Once per channel, never shared between channels (quota is per Google Cloud proje
    A "Testing" screen expires the access every 7 days; "In production" does not.
 3. **Credentials** → **Create OAuth client ID** → type **Desktop app**.
 4. On your own computer, in the repo root (Docker only, nothing to install):
-   `docker run --rm -it -p 8765:8765 -v "$(pwd)/config:/c:ro" python:3.12-slim sh -c "pip install -q google-auth-oauthlib==1.2.* && python /c/get_youtube_token.py"`
+   PowerShell: `docker run --rm -it -p 8765:8765 -v "${PWD}/config:/tool:ro" python:3.12-slim sh -c "pip install -q google-auth-oauthlib==1.2.* && python /tool/get_youtube_token.py"`
+   Git Bash: the same with `MSYS_NO_PATHCONV=1` in front and `-v "$(pwd -W)/config:/tool:ro"`.
    — it asks for the client ID and secret, prints an address; open it, sign in with the channel's
    account, pass Google's "unverified app" warning (Advanced → continue). The refresh token is
    printed on your screen only.

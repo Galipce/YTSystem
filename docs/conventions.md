@@ -65,8 +65,10 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   vision chain (see `nvidia_vision_models` in `shared/config.py`) — from git history 2026-09.
 - Magpie TTS rejects text over 400 chars; Kie.ai can return an empty result body — split narration
   and treat empty results as a named failure — from git history 2026-09.
-- OAuth consent in "Testing" → refresh tokens expire in ~7 days; the scheduler checks them daily —
-  re-mint with `config/get_youtube_token.py` — from BR-5.
+- Each channel's OAuth consent screen must be "In production" — a "Testing" screen expires the
+  refresh token in ~7 days; the scheduler checks every channel's token daily — from BR-5 / plan 0007.
+- Two channels must never reach the same YouTube channel (the wrong brand account picked at
+  consent): channel setup refuses both — from plan 0007 (review round 1, M-2).
 - openai 3.x builds on `httpx2`, a separate package from the project's `httpx==0.27.*` — a test
   double for an openai error needs a real `httpx2.Response` with a request — from fix B-1 review.
 - Text and vision follow different switches: `TEXT_PROVIDER=anthropic` moves only text to Claude;

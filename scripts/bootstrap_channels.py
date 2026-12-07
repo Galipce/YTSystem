@@ -23,16 +23,21 @@ import asyncio
 import os
 import sys
 from collections.abc import Callable, Mapping
+from types import SimpleNamespace
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
-from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel
 
 REQUIRED_KEYS = ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
 OPTIONAL_KEYS = ("PLAYLIST_ID", "PROXY_URL")
+# The `channels` columns' own limits (shared/models.py). A longer value is
+# refused by name before anything is written: a database error would print
+# every bound value of the failed write, secrets included (review round 1, M-1).
+MAX_LENGTH = {"CLIENT_ID": 255, "CLIENT_SECRET": 255, "PLAYLIST_ID": 64, "PROXY_URL": 512}
 
 # Per-channel constants. Mind Patterns' script lengths were measured at
 # ~188 words/minute for its 7-9 min target; Delta Ledger's come from its
@@ -89,9 +94,10 @@ def check_kokoro_voices(voices: dict[str, str | None]) -> None:
 
 
 def apply_voice(channel, slug: str) -> None:
-    """On the Kokoro path the channel carries its chosen Kokoro voice."""
-    if settings.tts_provider == "kokoro":
-        channel.tts_voice_id = KOKORO_VOICES.get(slug)
+    """The channel carries its chosen Kokoro voice - whatever TTS_PROVIDER the
+    setup container sees: the legacy voice providers are retired (spec 0007,
+    review round 1 L-3), so a missing setting must not clear the voice."""
+    channel.tts_voice_id = KOKORO_VOICES.get(slug)
 
 
 def key_name(slug: str, key: str) -> str:
@@ -123,6 +129,9 @@ def check_keys(all_keys: dict[str, dict[str, str]]) -> dict[str, str]:
             refused[slug] = "incomplete keys: missing " + ", ".join(
                 key_name(slug, k) for k in REQUIRED_KEYS if not keys[k]
             )
+        too_long = [key_name(slug, k) for k, limit in MAX_LENGTH.items() if len(keys[k]) > limit]
+        if too_long and slug not in refused:
+            refused[slug] = "too long for its column: " + ", ".join(too_long)
     slugs = list(all_keys)
     for i, a in enumerate(slugs):
         for b in slugs[i + 1:]:
@@ -218,9 +227,20 @@ async def run(
         print("\n".join(describe_keys(slug, keys)))
     refused = check_keys(all_keys)
 
+    try:
+        return await _setup(args, all_keys, refused, session_factory, client_factory, listing)
+    except SQLAlchemyError as exc:
+        # Never the exception text: SQLAlchemy appends every bound value of the
+        # failed write - client secret and refresh token included (review round 1, M-1).
+        print(f"database error ({type(exc).__name__}) - nothing more written; values are not shown")
+        return 1
+
+
+async def _setup(args, all_keys, refused, session_factory, client_factory, listing) -> int:
     rc = 0
     verified: dict[str, tuple] = {}
     async with session_factory() as session:
+        before: dict[str, str] = {}
         for slug in CHANNELS:
             if slug in refused:
                 print(f"{slug}: refused - {refused[slug]}; nothing written for it")
@@ -230,6 +250,7 @@ async def run(
             if channel is None:
                 channel = Channel(slug=slug, status=CHANNELS[slug]["new_status"])
                 session.add(channel)
+            before[slug] = channel.status
             _apply_settings(channel, slug)
             keys = all_keys[slug]
             _apply_keys(channel, keys)
@@ -249,8 +270,34 @@ async def run(
             if channel.status == "placeholder":
                 channel.status = "paused"
             verified[slug] = (channel, identity)
-            print(f"{slug}: status {channel.status}")
 
+        # Two channels reaching the same YouTube channel (the wrong brand account
+        # picked at consent): neither may produce - one's videos would upload to
+        # the other (review round 1, M-2). Refused channels' stored ids count too.
+        reached: dict[str, list[str]] = {}
+        for slug in CHANNELS:
+            if slug in verified:
+                channel_id = verified[slug][1].get("id")
+            elif slug in refused:
+                row = await load_channel(session, slug)
+                channel_id = row.youtube_channel_id if row is not None else None
+            else:
+                channel_id = None
+            if channel_id:
+                reached.setdefault(channel_id, []).append(slug)
+        for slugs in reached.values():
+            if len(slugs) < 2:
+                continue
+            for slug in slugs:
+                if slug in verified:
+                    channel = verified.pop(slug)[0]
+                    channel.status = "placeholder" if before.get(slug) == "placeholder" else "paused"
+                    print(f"{slug}: refused - reaches the same YouTube channel as {', '.join(s for s in slugs if s != slug)}; "
+                          f"status {channel.status}")
+            rc = 1
+
+        for slug in verified:
+            print(f"{slug}: status {verified[slug][0].status}")
         for slug in args.activate:
             if slug in verified:
                 verified[slug][0].status = "active"
@@ -258,27 +305,30 @@ async def run(
             else:
                 print(f"{slug}: activate refused - not verified in this run")
                 rc = 1
-
-        if args.import_published:
-            from scripts import import_published
-
-            for slug, (channel, identity) in verified.items():
-                handle = identity.get("handle")
-                if not handle:
-                    print(f"{slug}: import skipped - YouTube gave no handle for its public page")
-                    continue
-                url = f"https://www.youtube.com/{handle}"
-                try:
-                    rows = import_published.list_published(url, **({"listing": listing} if listing else {}))
-                except Exception as exc:
-                    print(f"{slug}: import failed - {type(exc).__name__}; nothing imported")
-                    rc = 1
-                    continue
-                added = await import_published.import_rows(session, channel, rows)
-                undated = sum(1 for r in rows if r[2] is None)
-                print(f"{slug}: {len(rows)} published videos found, {added} new imported, {undated} without a date")
-
+        # Setup and activation are kept before the import starts: a slow or
+        # interrupted import never rolls them back (review round 1, I-1).
+        targets = [(slug, channel.id, identity.get("handle")) for slug, (channel, identity) in verified.items()]
         await session.commit()
+
+    if args.import_published:
+        from scripts import import_published
+
+        for slug, channel_id, handle in targets:
+            if not handle:
+                print(f"{slug}: import skipped - YouTube gave no handle for its public page")
+                continue
+            url = f"https://www.youtube.com/{handle}"
+            try:
+                rows = import_published.list_published(url, **({"listing": listing} if listing else {}))
+            except Exception as exc:
+                print(f"{slug}: import failed - {type(exc).__name__}; nothing imported")
+                rc = 1
+                continue
+            async with session_factory() as session:
+                added = await import_published.import_rows(session, SimpleNamespace(id=channel_id), rows)
+                await session.commit()
+            undated = sum(1 for r in rows if r[2] is None)
+            print(f"{slug}: {len(rows)} published videos found, {added} new imported, {undated} without a date")
     return rc
 
 

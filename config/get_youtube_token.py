@@ -3,10 +3,11 @@ YouTube refresh token almak için, kanal başına bir kere çalıştır (yeni OA
 client oluşturduğunda ya da token kontrolü "cannot refresh" dediğinde -
 refresh token'lar belirli bir client_id'ye bağlıdır).
 
-Kendi bilgisayarında, Docker ile (spec 0007) - repo kökünde:
+Kendi bilgisayarında, Docker ile (spec 0007) - repo kökünde, PowerShell'de:
 
-  docker run --rm -it -p 8765:8765 -v "$(pwd)/config:/c:ro" python:3.12-slim \
-      sh -c "pip install -q google-auth-oauthlib==1.2.* && python /c/get_youtube_token.py"
+  docker run --rm -it -p 8765:8765 -v "${PWD}/config:/tool:ro" python:3.12-slim sh -c "pip install -q google-auth-oauthlib==1.2.* && python /tool/get_youtube_token.py"
+
+Git Bash'te aynısı, başına MSYS_NO_PATHCONV=1 ve -v "$(pwd -W)/config:/tool:ro" ile.
 
 Client ID ve secret'ı sorar (secret yazılırken görünmez), bir adres basar:
 adresi tarayıcıda aç, kanalın hesabıyla izin ver. "Google bu uygulamayı

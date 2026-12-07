@@ -3,6 +3,8 @@ value in the report, one read-only verification, activation only after it."""
 
 import contextlib
 import logging
+import uuid
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -36,6 +38,8 @@ class Store:
 
         class Session:
             def add(self, row):
+                if row.id is None:  # what the database's flush would assign
+                    row.id = uuid.uuid4()
                 store.channels[row.slug] = row
 
             async def flush(self):
@@ -225,3 +229,165 @@ async def test_incomplete_delta_ledger_keys_are_refused(store, capsys):
 def test_the_shared_youtube_set_is_never_read():
     keys = setup.channel_keys("mind_patterns", SHARED)
     assert all(v == "" for v in keys.values())
+
+
+# --- Review round 1 (fix-1) -------------------------------------------------
+
+async def test_a_too_long_key_is_refused_by_name(store, capsys):
+    # M-1: refused before anything reaches the database.
+    env = {**MP_KEYS, "MIND_PATTERNS_YOUTUBE_CLIENT_SECRET": "x" * 256}
+    assert await _run(store, env, FakeYouTube()) == 1
+    assert "mind_patterns" not in store.channels
+    out = capsys.readouterr().out
+    assert "mind_patterns: refused - too long for its column: MIND_PATTERNS_YOUTUBE_CLIENT_SECRET" in out
+    assert "x" * 256 not in out
+
+
+async def test_a_database_error_never_prints_a_value(store, capsys):
+    # M-1: SQLAlchemy's own error text carries every bound value of the write.
+    from sqlalchemy.exc import DataError
+
+    error = DataError("UPDATE channels SET ...", params=dict(MP_KEYS), orig=Exception("value too long"))
+    assert MP_KEYS["MIND_PATTERNS_YOUTUBE_CLIENT_SECRET"] in str(error)  # the danger is real
+
+    async def flush():
+        raise error
+
+    factory = store.factory()
+
+    @contextlib.asynccontextmanager
+    async def failing():
+        async with factory() as session:
+            session.flush = flush
+            yield session
+
+    rc = await setup.run([], env=MP_KEYS, session_factory=failing, client_factory=FakeYouTube())
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "database error (DataError)" in out
+    for value in MP_KEYS.values():
+        assert value not in out
+
+
+async def test_two_channels_reaching_one_youtube_channel_are_both_stopped(store, capsys):
+    # M-2: the wrong brand account picked at Delta Ledger's consent.
+    same = {"id": "UC8X", "title": "Mind Patterns", "handle": "@mindpatternspsych"}
+    youtube = FakeYouTube({"mind_patterns": same, "delta_ledger": same})
+    rc = await _run(store, {**MP_KEYS, **DL_KEYS}, youtube,
+                    ["--activate", "mind_patterns", "--activate", "delta_ledger"])
+    assert rc == 1
+    assert store.channels["mind_patterns"].status == "paused"
+    assert store.channels["delta_ledger"].status == "placeholder"
+    out = capsys.readouterr().out
+    assert "delta_ledger: refused - reaches the same YouTube channel as mind_patterns" in out
+    assert "mind_patterns: activate refused" in out and "delta_ledger: activate refused" in out
+
+
+async def test_a_stored_channel_id_of_a_refused_channel_still_counts(store, capsys):
+    # M-2: Mind Patterns refused this run, but its row already points at UC8X.
+    same = {"id": "UC8X", "title": "Mind Patterns", "handle": "@mindpatternspsych"}
+    await _run(store, MP_KEYS, FakeYouTube({"mind_patterns": same}), ["--activate", "mind_patterns"])
+    env = {**DL_KEYS}  # Mind Patterns' keys gone: refused, row untouched
+    rc = await _run(store, env, FakeYouTube({"delta_ledger": same}), ["--activate", "delta_ledger"])
+    assert rc == 1
+    assert store.channels["delta_ledger"].status == "placeholder"
+    assert "delta_ledger: activate refused" in capsys.readouterr().out
+
+
+async def test_the_voice_does_not_depend_on_tts_provider(store, monkeypatch):
+    # L-3: a setup container without TTS_PROVIDER=kokoro must not clear the voice.
+    monkeypatch.setattr(settings, "tts_provider", "legacy")
+    await _run(store, MP_KEYS, FakeYouTube())
+    assert store.channels["mind_patterns"].tts_voice_id == "af_heart"
+    assert store.channels["delta_ledger"].tts_voice_id == "am_michael"
+
+
+async def test_setup_is_kept_before_the_import_starts(store):
+    # I-1: an interrupted import never rolls back setup and activation.
+    seen = []
+
+    def listing(url):
+        seen.append(store.commits)
+        raise KeyboardInterrupt
+
+    youtube = FakeYouTube()
+    with pytest.raises(KeyboardInterrupt):
+        await setup.run(["--activate", "mind_patterns", "--import-published"], env=MP_KEYS,
+                        session_factory=store.factory(), client_factory=youtube, listing=listing)
+    assert seen == [1]
+    assert store.channels["mind_patterns"].status == "active"
+
+
+class _FakeRedis:
+    def __init__(self):
+        self.data = {"yt_access_token:old": b"stale"}
+        self.deleted = []
+
+    async def get(self, key):
+        return self.data.get(key)
+
+    async def set(self, key, value, ex=None):
+        self.data[key] = value
+
+    async def delete(self, key):
+        self.deleted.append(key)
+        self.data.pop(key, None)
+
+    async def incrby(self, key, units):
+        self.data[key] = int(self.data.get(key) or 0) + units
+        return self.data[key]
+
+    async def expire(self, key, seconds):
+        return True
+
+
+async def test_the_real_verification_call(monkeypatch):
+    # L-4: the YouTubeClient path itself - one channels.list part=snippet,
+    # mine=true, 1 quota unit through shared/quota.py, customUrl -> handle.
+    from shared import youtube_client
+    from shared.models import Channel
+
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "at-FAKE", "expires_in": 3600})
+        return httpx.Response(200, json={"items": [{"id": "UC8X", "snippet": {
+            "title": "Mind Patterns", "customUrl": "@mindpatternspsych"}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(youtube_client.httpx, "AsyncClient",
+                        lambda **kw: real_client(transport=httpx.MockTransport(handler), timeout=kw.get("timeout")))
+    channel = Channel(id=uuid.uuid4(), slug="mind_patterns", name="Mind Patterns", niche="x",
+                      youtube_client_id="cid", youtube_client_secret="cs", youtube_refresh_token="rt",
+                      youtube_daily_quota_units=10000)
+    redis = _FakeRedis()
+    redis.data[f"yt_access_token:{channel.id}"] = b"stale-from-old-keys"
+    client = youtube_client.YouTubeClient(channel, redis=redis)
+
+    identity = await setup.verify(channel, lambda ch: client)
+
+    assert identity == {"id": "UC8X", "title": "Mind Patterns", "handle": "@mindpatternspsych"}
+    assert f"yt_access_token:{channel.id}" in redis.deleted  # the stale token was not used
+    api = [r for r in requests if r.url.host == "www.googleapis.com"]
+    assert len(api) == 1
+    assert api[0].url.path.endswith("/channels")
+    assert dict(api[0].url.params) == {"part": "snippet", "mine": "true"}
+    assert api[0].headers["Authorization"] == "Bearer at-FAKE"
+    quota = [v for k, v in redis.data.items() if k.startswith(f"yt_quota:{channel.id}:")]
+    assert quota == [youtube_client.COST_CHANNELS_LIST] == [1]
+
+
+async def test_an_access_reaching_no_channel_is_not_verified(monkeypatch, capsys):
+    channel = SimpleNamespace(slug="mind_patterns", name="Mind Patterns")
+
+    class Client:
+        async def forget_access_token(self):
+            return None
+
+        async def get_my_channel_identity(self):
+            return None
+
+    assert await setup.verify(channel, lambda ch: Client()) is None
+    assert "reaches no YouTube channel" in capsys.readouterr().out

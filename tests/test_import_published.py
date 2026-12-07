@@ -90,7 +90,7 @@ async def test_setup_imports_from_the_public_page_without_the_data_api(monkeypat
     added = []
 
     async def import_rows(session, channel, rows):
-        added.append((channel.slug, rows))
+        added.append((channel.id, rows))
         return len(rows)
 
     monkeypatch.setattr(import_published, "import_rows", import_rows)
@@ -106,7 +106,7 @@ async def test_setup_imports_from_the_public_page_without_the_data_api(monkeypat
                            client_factory=youtube, listing=listing) == 0
 
     assert urls == ["https://www.youtube.com/@mindpatternspsych"]
-    assert [slug for slug, _ in added] == ["mind_patterns"]  # Delta Ledger is not verified
+    assert [cid for cid, _ in added] == [store.channels["mind_patterns"].id]  # Delta Ledger is not verified
     assert "mind_patterns: 2 published videos found, 2 new imported, 0 without a date" in capsys.readouterr().out
 
 
