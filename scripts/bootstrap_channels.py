@@ -56,11 +56,16 @@ KOKORO_VOICES: dict[str, str | None] = {
 
 
 def check_kokoro_voices(voices: dict[str, str | None]) -> None:
-    """Refuse a setup that gives two channels the same voice."""
+    """Refuse a setup that gives two channels the same voice, or a voice
+    outside Kokoro's official list (licence, review round 1 L-2)."""
+    from shared.kokoro_tts import OFFICIAL_VOICES
+
     seen: dict[str, str] = {}
     for slug, voice in voices.items():
         if not voice:
             continue
+        if voice not in OFFICIAL_VOICES:
+            raise ValueError(f"Kokoro voice {voice!r} for {slug!r} is not one of Kokoro's official voices")
         if voice in seen:
             raise ValueError(f"Kokoro voice {voice!r} is set for both {seen[voice]!r} and {slug!r}")
         seen[voice] = slug

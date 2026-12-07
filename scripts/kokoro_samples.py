@@ -1,8 +1,9 @@
 """Listening samples of the Kokoro voices, so the owner can choose each
 channel's voice (spec 0004, requirement 7). Needs no database.
 
-Writes <voice>.wav for every American / British English voice the kokoro
-service knows (af_, am_, bf_, bm_), all speaking the same text.
+Writes <voice>.wav for every official American / British English voice
+(shared/kokoro_tts.OFFICIAL_VOICES) the kokoro service knows, all speaking
+the same text.
 
 Run on the server:
   docker compose run --rm --no-deps dashboard python -m scripts.kokoro_samples
@@ -33,7 +34,7 @@ async def main(argv: list[str] | None = None) -> int:
 
     tts = kokoro_tts.KokoroTTS()
     try:
-        known = [v for v in await tts.voices() if v.startswith(kokoro_tts.ENGLISH_PREFIXES)]
+        known = [v for v in await tts.voices() if v in kokoro_tts.OFFICIAL_VOICES]
     except kokoro_tts.KokoroUnavailable as exc:
         print(f"kokoro service unreachable - nothing written ({exc})")
         return 1

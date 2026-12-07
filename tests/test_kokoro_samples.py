@@ -13,7 +13,8 @@ from scripts import bootstrap_channels, kokoro_samples
 from shared import kokoro_tts
 from shared.config import settings
 
-VOICES = ["af_heart", "am_michael", "bf_emma", "bm_george", "jf_alpha", "zf_xiaobei", "ef_dora"]
+VOICES = ["af_heart", "am_michael", "bf_emma", "bm_george", "jf_alpha", "zf_xiaobei", "ef_dora",
+          "af_jadzia", "am_price_inno", "bm_v0george"]  # last three: listed by the service, not official
 
 
 def service(voices=VOICES):
@@ -75,3 +76,11 @@ def test_two_channels_cannot_share_a_voice():
     with pytest.raises(ValueError, match="am_michael"):
         bootstrap_channels.check_kokoro_voices({"mind_patterns": "am_michael", "delta_ledger": "am_michael"})
     assert bootstrap_channels.check_kokoro_voices({"mind_patterns": "am_michael", "delta_ledger": None}) is None
+
+
+def test_unofficial_voices_are_never_assigned():
+    # Review round 1, L-2: licence of the unofficial voices is not established.
+    for voice in ("af_jadzia", "am_price_inno", "bm_v0george"):
+        with pytest.raises(ValueError, match="official"):
+            bootstrap_channels.check_kokoro_voices({"mind_patterns": voice, "delta_ledger": None})
+    bootstrap_channels.check_kokoro_voices(bootstrap_channels.KOKORO_VOICES)  # the owner's choice is valid
