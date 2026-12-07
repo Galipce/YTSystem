@@ -29,6 +29,17 @@
 - Commit named paths only: `git commit -- <paths>`, never `git add -A`, `git add .` or
   `commit -a`. Another session or tool may have written or staged files in the same tree.
 
+## Spec and ADR numbers
+- A new spec or ADR number comes from `./scripts/number spec|adr`, never from "the highest + 1"
+  on your branch. The script reserves the number as the tag `spec/NNNN` or `adr/NNNN` on `origin`
+  (GitHub refuses a tag that already exists), so a number is given out once — even with work on
+  several branches at the same time, as here (a `trivial/` branch beside a `feature/` branch).
+- The tags are reservations: never deleted (an abandoned number stays a gap), never moved, never
+  pushed with `--tags`. CI does not run for them: `.github/workflows/check.yml` ignores `spec/**`
+  and `adr/**`.
+- Offline, `--offline` takes a local number without reserving it; doctor's number check in CI
+  (against `origin/$GITHUB_BASE_REF`, here `master`) catches a collision.
+
 ## Forbidden
 - Direct commits to the default branch.
 - Force push, history rewriting on shared branches. Undo = `git revert` (see recovery R-11).

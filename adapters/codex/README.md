@@ -7,9 +7,9 @@ What it adds on top of the core:
 
 - **Pointer: none needed.** Codex reads `AGENTS.md` natively, so ANEW's context channel works
   with no wiring at all. This adapter only delivers the commands.
-- **Commands as skills** (`skills/<name>/SKILL.md`): the same twelve commands as every other
+- **Commands as skills** (`skills/<name>/SKILL.md`): the same thirteen commands as every other
   adapter — segments `$analyze`, `$plan`, `$build`, `$review`, `$verify`; the chainer
-  `$new-feature`; `$change`; and `$bootstrap`, `$fix-bug`, `$refactor`, `$adr`, `$recover`. Each is
+  `$new-feature`; `$change`; and `$bootstrap`, `$upgrade`, `$fix-bug`, `$refactor`, `$adr`, `$recover`. Each is
   the same pointer as the Cursor command. *Segments always stop; /new-feature flows only as far
   as the mode allows.*
 - **Explicit only** (`skills/<name>/agents/openai.yaml`): `allow_implicit_invocation: false`, so
@@ -24,6 +24,10 @@ procedurally:
   the spec — never the builder's session.
 - **Immutable `specs/done/`:** nothing rejects the edit in the tool; `scripts/doctor --strict` in
   CI and the PR template are the backstop.
+
+**From VS Code:** with Codex picked on the ANEW extension's Start screen and `codex` on PATH,
+**Start in Codex** and **Continue in Codex** open a fresh Codex session in a terminal with the
+command (`$new-feature …`, `$review 0003`) — a new session each time, as `$review` needs.
 
 Older Codex versions offered user-level custom prompts (`~/.codex/prompts/`); they are deprecated
 in favor of skills and this adapter does not use them.

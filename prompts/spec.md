@@ -2,7 +2,8 @@
 
 ```
 Role: Analyst. Using <specs/TEMPLATE.md | specs/TEMPLATE-mini.md for a change request or incident>,
-write specs/active/<NNNN>-<name>.md for: "<feature>". Fold in the intent and every clarify
+write specs/active/<NNNN>-<name>.md for: "<feature>" — NNNN is the number `./scripts/number spec`
+prints (it reserves it on the shared remote; never pick it by hand). Fold in the intent and every clarify
 decision we made. (Mini: Changed behavior + Preserved behavior criteria, Source mandatory.)
 
 Requirements must describe BEHAVIOR — no technical solutions (no endpoints, tables, caches).
@@ -17,7 +18,10 @@ Write in the docs language (AGENTS.md, Language); field labels and Status values
 
 Then run a SELF-CRITIQUE pass as a hostile reader: which questions would a developer still have?
 (ambiguous criteria, missing boundary values, undefined error behavior). List each gap with your
-recommendation; I will approve which ones get folded in. Then set `- Self-critique: done`; if
+recommendation; I will approve which ones get folded in. A gap I leave open, and every clarify
+question still unanswered, stands in the spec where its answer will go as
+[NEEDS CLARIFICATION: <the question>] (this exact token, one line, the question always written);
+its decision later replaces it in the text. Only when none is left, set `- Self-critique: done`; if
 the critique waits on something (e.g. a split spec that waits for another to ship), set
 `pending (<condition>)` — doctor keeps it visible on a Draft and flags it as a gate once the
 spec is Approved.
