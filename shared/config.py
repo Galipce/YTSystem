@@ -56,9 +56,11 @@ class Settings(BaseSettings):
     claude_text_url: str = "http://claude_text:8100"
     claude_code_oauth_token: str = ""
     claude_daily_request_cap: int = 100      # attempts per UTC day, all services
-    claude_max_concurrent: int = 1           # CLI runs at the same time, system-wide
-    claude_call_timeout_s: float = 300.0     # one CLI run; past it the process is killed
-    claude_wait_timeout_s: float = 900.0     # a client's wait for its turn + the run
+    claude_max_concurrent: int = 1           # CLI runs at the same time, system-wide - keep 1 (B-11)
+    claude_call_timeout_s: float = 120.0     # one CLI run; past it the process is killed
+    # A client's wait for its turn + the run: two attempts (2 x 140 s) fit in arq's
+    # default 300 s job_timeout, so the retry still happens inside the job (review r1, M-1).
+    claude_wait_timeout_s: float = 140.0
     # Hard monthly ceiling for the anthropic text path, in USD (UTC month).
     # Telegram alert at 70%; at the ceiling new text requests are refused.
     anthropic_monthly_cap_usd: float = 15.0

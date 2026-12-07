@@ -17,7 +17,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
@@ -72,7 +72,7 @@ def create_app(
         return {"ok": True}
 
     @app.post("/generate")
-    async def generate(request: GenerateRequest):
+    async def generate(request: GenerateRequest, http: Request):
         token = settings.claude_code_oauth_token
         if not token:
             return _refusal(
@@ -82,6 +82,11 @@ def create_app(
             )
         effort = request.effort if request.effort in EFFORTS else "low"
         async with turn:
+            # uvicorn keeps running a request whose client has gone; a caller that
+            # gave up while waiting must not cost a CLI run nor an allowance slot
+            # (review round 1, M-1).
+            if await http.is_disconnected():
+                return _refusal(503, "temporary", "the caller disconnected before its turn")
             try:
                 await usage.ensure_open()
             except SubscriptionPaused as exc:

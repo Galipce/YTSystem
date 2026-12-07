@@ -229,3 +229,33 @@ async def test_a_call_past_its_time_limit_is_stopped_as_temporary():
             starter, prompt="x", system=None, schema=None, effort="low", model="claude-haiku-5-5",
             token="tok", timeout=5, now=datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc),
         )
+
+
+async def test_a_caller_gone_before_its_turn_costs_nothing(token, allowance):
+    # Review round 1, M-1: uvicorn keeps a request running after its client
+    # left; when its turn comes the gateway must not count it nor start the CLI.
+    starter = FakeStarter()
+    app = create_app(starter=starter, allowance=allowance, env={}, now=allowance._now)
+    body = json.dumps({"prompt": "x"}).encode()
+    messages = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive():
+        return messages.pop(0) if messages else {"type": "http.disconnect"}
+
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {
+        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+        "scheme": "http", "path": "/generate", "raw_path": b"/generate", "query_string": b"",
+        "root_path": "", "headers": [(b"content-type", b"application/json")],
+        "client": ("127.0.0.1", 1), "server": ("claude_text", 8100),
+    }
+    await app(scope, receive, send)
+
+    assert starter.calls == []
+    assert await allowance.used() == 0
+    reply = json.loads(b"".join(m.get("body", b"") for m in sent if m["type"] == "http.response.body"))
+    assert reply["kind"] == "temporary"

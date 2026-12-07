@@ -81,6 +81,9 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - The Claude Code CLI version is pinned in `services/claude_text/Dockerfile` (autoupdater off):
   its flags and JSON output are not a stable API; upgrade it deliberately and re-run the live smoke
   call — from plan 0003.
+- uvicorn keeps running a non-streaming request after its client disconnects — check
+  `await request.is_disconnected()` before costly work (a CLI run, an allowance slot) — from plan
+  0003 review round 1.
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
