@@ -22,8 +22,9 @@ VidPulse (sibling deployment on the same VPS: video quality score), Telegram (op
 
 | Module | Single responsibility | Owns |
 |---|---|---|
-| `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client` + `llm_spend` (monthly Anthropic spend, `llm_spend_months`) + `llm_allowance` (daily Claude subscription requests and usage-limit pause, `llm_usage_days`, `llm_pauses`), `tts_client`, `nvidia_client`, `nvidia_tts`, `kie_client`, `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
+| `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client` + `llm_spend` (monthly Anthropic spend, `llm_spend_months`) + `llm_allowance` (daily Claude subscription requests and usage-limit pause, `llm_usage_days`, `llm_pauses`), `tts_client`, `kokoro_tts` (self-hosted Kokoro narration, spec 0004), `nvidia_client`, `nvidia_tts`, `kie_client`, `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
 | `services/claude_text` | The only place the Claude Code CLI runs, on the owner's subscription (spec 0003, ADR 0023): one run at a time, daily allowance, usage-limit pause; internal HTTP, no published port | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `kokoro` (compose service) | Kokoro-82M narration, Kokoro-FastAPI image pinned `v0.10.0`, 2 CPUs / 2 GB, internal only (spec 0004, ADR 0022) | Nothing — stateless |
 | `scheduler/` | Cron triggers, self-heal, stranded sweep, daily token check | Nothing — enqueues only |
 | `services/trend_collector` | Google Trends + YouTube trending/autocomplete per country | `trend_snapshots` |
 | `services/platform_watcher` | YouTube blog / Creator Insider RSS + AI summary | `policy_updates` |

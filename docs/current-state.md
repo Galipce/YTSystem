@@ -42,6 +42,15 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
    `claude-haiku-5-5` and the CLI's JSON fields (plan 0003, R-2/R-6).
 4. Channels stay paused until specs 0004 (Kokoro TTS) and 0005 (vision) ship.
 
+**Deploy note, spec 0004 (Kokoro narration)** — home server:
+1. `.env`: `TTS_PROVIDER=kokoro`, `KOKORO_URL=http://kokoro:8880`; `docker compose up -d kokoro`
+   (image `ghcr.io/remsky/kokoro-fastapi-cpu:v0.10.0`, ~1.3 GB RAM idle).
+2. Samples: `docker compose run --rm --no-deps dashboard python -m scripts.kokoro_samples` writes one
+   `.wav` per American / British English voice to `/mnt/data/ytsystem/data/voice_samples/`.
+3. The owner picks one voice per channel (never the same voice twice); it goes into `KOKORO_VOICES`
+   in `scripts/bootstrap_channels.py` in its own commit, before the channels are re-created.
+4. Until then narration refuses for a channel without a voice — by design (spec 0004, AC-2).
+
 ### Process
 - Since 2026-12-06 the repo runs on **ANEW (v1.35 since 2026-12-07), lite mode** (`AGENTS.md`): spec → plan →
   build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one
