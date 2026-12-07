@@ -84,3 +84,14 @@ def test_unofficial_voices_are_never_assigned():
         with pytest.raises(ValueError, match="official"):
             bootstrap_channels.check_kokoro_voices({"mind_patterns": voice, "delta_ledger": None})
     bootstrap_channels.check_kokoro_voices(bootstrap_channels.KOKORO_VOICES)  # the owner's choice is valid
+
+
+async def test_an_unreadable_voice_list_writes_nothing(tmp_path, monkeypatch, capsys):
+    # Review round 1, I-1.
+    monkeypatch.setattr(
+        kokoro_tts.KokoroTTS, "default_transport",
+        httpx.MockTransport(lambda request: httpx.Response(200, text="<html>not json</html>")),
+    )
+    assert await kokoro_samples.main(["--out", str(tmp_path)]) == 1
+    assert "unreachable" in capsys.readouterr().out
+    assert list(tmp_path.iterdir()) == []

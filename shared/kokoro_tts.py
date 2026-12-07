@@ -119,5 +119,8 @@ class KokoroTTS:
                 reply.raise_for_status()
         except httpx.HTTPError as exc:
             raise KokoroUnavailable(f"kokoro unreachable: {exc!r}") from exc
-        listed = reply.json().get("voices", [])
-        return sorted(v["id"] if isinstance(v, dict) else str(v) for v in listed)
+        try:
+            listed = reply.json().get("voices", [])
+            return sorted(v["id"] if isinstance(v, dict) else str(v) for v in listed)
+        except (ValueError, AttributeError, KeyError, TypeError) as exc:  # review round 1, I-1
+            raise KokoroUnavailable(f"kokoro answered an unreadable voice list: {exc!r}") from exc
