@@ -1,6 +1,6 @@
 # ADR 0023 — Production text on the owner's Claude subscription through the Claude Code CLI
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-07
 
 ## Context

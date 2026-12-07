@@ -1,9 +1,9 @@
 # Spec 0003 — Text generation on the owner's Claude subscription
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0003-plan.md`
-- Self-critique: pending
+- Self-critique: done
 
 ## Intent
 The owner already pays for a Claude subscription and does not want to pay for the Anthropic API as
@@ -27,9 +27,11 @@ benchmark, and removing the API path of spec 0002 — it stays available but swi
 3. Structured (JSON) tasks get an answer that our parser accepts or the request fails as today
    (two attempts in total); script writing keeps its own task as today.
 4. At most a set number of text requests run at the same time across the whole system (setting,
-   default 1); further requests wait their turn.
+   default 1); further requests wait their turn for as long as their job may run, then fail as a
+   temporary error and are retried like one.
 5. There is a daily request allowance (setting, default 100 requests per UTC day), counted across
-   all services and surviving restarts. Every request handed to the tool counts, answered or not.
+   all services (the dashboard's VidPulse call included) and surviving restarts. Every attempt
+   handed to the tool counts, retries included, answered or not.
    At 80% of the allowance the owner gets one Telegram alert that day; once it is used up, new text
    requests are refused before the tool is started, with an error naming the allowance, and the
    owner gets one alert that day. Work resumes on the next UTC day or when the allowance is raised.
@@ -37,8 +39,9 @@ benchmark, and removing the API path of spec 0002 — it stays available but swi
 6. When the tool reports that the subscription's usage limit is reached, the request fails at once
    (no retry), the owner gets one Telegram alert naming the reset time when the tool reports one,
    and every text request until that time is refused without starting the tool. If no reset time
-   is reported, text requests are refused for [NEEDS CLARIFICATION: how long to pause when the tool gives no reset time — recommendation: 1 hour, then try again].
-7. A failed sign-in (expired or revoked token) fails the job at once with a message telling the
+   is reported, text requests are refused for one hour, then tried again.
+7. A single call that runs past its time limit (set in the plan) is stopped and treated as a
+   temporary failure. A failed sign-in (expired or revoked token) fails the job at once with a message telling the
    owner to renew the token; no retry. Temporary failures (the tool crashes, times out, or reports
    an overload) are retried as today.
 8. Spec 0002's monthly dollar ledger and its alerts are not used on this path; switching the
@@ -55,6 +58,8 @@ none — no user interface (Telegram alerts are text messages; their wording is 
   tool's default is used); measuring the subscription's remaining quota (Anthropic gives no API
   for it).
 - The spec numbers in `docs/roadmap.md` and ADR 0022 (0003 Kokoro, 0004 vision) move up by one.
+- Self-critique G1–G8 folded in as recommended; spec approved by Galip Badem, 2026-12-07. The owner
+  is open to better alternatives proposed in PLAN (defaults, thresholds), each as a proposal.
 
 ## Acceptance criteria
 - [ ] AC-1 — With the subscription setting and API, NVIDIA and proxy keys all present in a test
@@ -75,7 +80,7 @@ none — no user interface (Telegram alerts are text messages; their wording is 
   alerts can fire again.
 - [ ] AC-7 — A usage-limit answer from the tool fails the job on the first attempt, sends one alert
   with the reported reset time, and refuses later requests without starting the tool until that
-  time; after it, requests pass.
+  time; after it, requests pass. With no reset time reported, requests are refused for one hour.
 - [ ] AC-8 — A sign-in failure fails on the first attempt with a renew-the-token message; a crash,
   timeout or overload answer is retried.
 - [ ] AC-9 — Switching the setting back to the API path leaves spec 0002's tests green and the
