@@ -391,3 +391,17 @@ async def test_an_access_reaching_no_channel_is_not_verified(monkeypatch, capsys
 
     assert await setup.verify(channel, lambda ch: Client()) is None
     assert "reaches no YouTube channel" in capsys.readouterr().out
+
+
+async def test_an_active_channel_is_paused_when_a_new_twin_reaches_it(store, capsys):
+    # Review round 2, L-1: Mind Patterns producing; Delta Ledger consented to
+    # the wrong brand account and verifies against the same YouTube channel.
+    same = {"id": "UC8X", "title": "Mind Patterns", "handle": "@mindpatternspsych"}
+    await _run(store, MP_KEYS, FakeYouTube({"mind_patterns": same}), ["--activate", "mind_patterns"])
+    assert store.channels["mind_patterns"].status == "active"
+
+    rc = await _run(store, {**MP_KEYS, **DL_KEYS}, FakeYouTube({"mind_patterns": same, "delta_ledger": same}))
+    assert rc == 1
+    assert store.channels["mind_patterns"].status == "paused"
+    assert store.channels["delta_ledger"].status == "placeholder"
+    assert "mind_patterns: refused - reaches the same YouTube channel as delta_ledger" in capsys.readouterr().out
