@@ -6,6 +6,7 @@ starter that answers like `claude -p --output-format json` would.
 
 import asyncio
 import json
+import signal
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -263,14 +264,25 @@ async def test_a_caller_gone_before_its_turn_costs_nothing(token, allowance):
     assert reply["kind"] == "temporary"
 
 
-async def test_the_real_starter_kills_a_process_past_its_time_limit():
-    # Review round 1, L-3: the real starter, with a harmless stand-in process.
+async def test_the_real_starter_kills_a_process_past_its_time_limit(monkeypatch):
+    # Review round 1, L-3 / round 2, L-1: the real starter, with a harmless
+    # stand-in process; the child must be killed, not left running.
+    spawned = []
+    real_exec = asyncio.create_subprocess_exec
+
+    async def keep(*args, **kwargs):
+        proc = await real_exec(*args, **kwargs)
+        spawned.append(proc)
+        return proc
+
+    monkeypatch.setattr(runner.asyncio, "create_subprocess_exec", keep)
     started = time.monotonic()
     with pytest.raises((asyncio.TimeoutError, TimeoutError)):
         await runner.run_process(
             [sys.executable, "-c", "import time; time.sleep(30)"], b"", {}, ".", 0.5
         )
-    assert time.monotonic() - started < 10  # killed, not waited out
+    assert time.monotonic() - started < 10
+    assert spawned[0].returncode == -signal.SIGKILL  # None if it were still alive
 
     done = await runner.run_process(
         [sys.executable, "-c", "import sys; sys.stdout.write(sys.stdin.read().upper())"], b"ok", {}, ".", 10
