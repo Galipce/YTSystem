@@ -9,10 +9,15 @@ Source: the code on `master` @ 6ca5d89 and git history up to 2026-09-17 (no comm
 2026-09-17 and 2026-12-06). **Live state is not visible from the repo**; every field marked
 *unknown* is for the owner to fill from the dashboard (`/videos`, `/channels/<slug>/diagnosis`).
 
-**Live (owner, 2026-12-06): the VPS is shut down — nothing runs, nothing is produced or uploaded.**
-Merges to `master` deploy nowhere until it is back. Before restarting it while the pipeline still
-uses build.nvidia.com (trial terms forbid production use, `docs/open-questions.md` #9): start
-`postgres` alone, set every active channel to `paused`, then start the rest.
+**Live (owner, 2026-12-07): the VPS subscription has ended — the VPS, its Postgres data (channels,
+video states, analytics, niche scores, per-channel YouTube tokens) and Dokploy are gone; no dump
+exists.** Production is now the owner's home Linux server (`docs/open-questions.md` #10), run with
+plain `docker compose` from `~/ytsystem`; it is updated only by an explicit `git pull` (merging to
+`master` deploys nothing by itself). Running there since 2026-12-07: `postgres` (fresh, migrated to
+0029), `redis`, `claude_text` (live smoke call passed). Every pipeline service, the uploader and the
+dashboard are stopped. The channels are re-created with `scripts/bootstrap_channels.py` and
+re-authorised once specs 0004 (Kokoro TTS) and 0005 (vision) ship; the YouTube channels and their
+videos themselves are unaffected.
 
 **Deploy note, spec 0002 (Claude text + spend cap).** On the next server (VPS or the owner's home
 Linux machine, `docs/open-questions.md` #10), before any channel is un-paused:
