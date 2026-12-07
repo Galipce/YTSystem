@@ -1,6 +1,6 @@
 # Spec 0004 — Narration on a self-hosted Kokoro voice
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0004-plan.md`
 - Self-critique: done
@@ -61,36 +61,36 @@ re-creating the channels (after 0005), and any change to how narration is writte
 - Self-critique G1–G8 folded in as recommended; spec approved by Galip Badem, 2026-12-07.
 
 ## Acceptance criteria
-- [ ] AC-1 — With the Kokoro setting and NVIDIA and ElevenLabs keys present, every scene line and the
+- [x] AC-1 — With the Kokoro setting and NVIDIA and ElevenLabs keys present, every scene line and the
   call to action of a video reach the Kokoro service in the channel's voice; neither other provider
   is called.
-- [ ] AC-2 — A channel without a Kokoro voice fails narration with a message naming the channel, and
+- [x] AC-2 — A channel without a Kokoro voice fails narration with a message naming the channel, and
   Kokoro is never called; a channel setup that gives two channels the same voice is refused.
-- [ ] AC-3 — When Kokoro fails a line on all three attempts, the narration step fails; no line of
+- [x] AC-3 — When Kokoro fails a line on all three attempts, the narration step fails; no line of
   that video is produced by another provider.
-- [ ] AC-4 — The longest narration line the script schema allows comes back as one complete audio
+- [x] AC-4 — The longest narration line the script schema allows comes back as one complete audio
   file for that line.
-- [ ] AC-5 — A repeated run reuses audio for unchanged lines in the same voice and provider, and
+- [x] AC-5 — A repeated run reuses audio for unchanged lines in the same voice and provider, and
   re-speaks a line whose text, voice or provider changed.
-- [ ] AC-6 — The Kokoro service runs with a CPU and memory limit on the home server, and a ~10-minute
+- [x] AC-6 — The Kokoro service runs with a CPU and memory limit on the home server, and a ~10-minute
   narration is measured once there within 20 minutes.
-- [ ] AC-7 — With an empty database, the sample command writes one file per American and British
+- [x] AC-7 — With an empty database, the sample command writes one file per American and British
   English voice for the fixed text; an unknown voice is refused with the known list; an unreachable
   service writes nothing and says so. A channel created from the channel setup carries its voice.
-- [ ] AC-8 — Videos narrated by Kokoro are still uploaded with the synthetic-media flag set.
+- [x] AC-8 — Videos narrated by Kokoro are still uploaded with the synthetic-media flag set.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 (self-critique fold-in) |
+| Fix rounds | 2 (fix-1 review r1, fix-2 verify) |
+| Review findings: real / noise / deferred | 10 / 4 / 1 (B-13) |
+| Regressions introduced | 1 (protected test red in 7 commits on the branch, fixed in 4cfa7eb; never on master) |
+| Bugs escaped to production | 0 so far (pipeline not running) |
