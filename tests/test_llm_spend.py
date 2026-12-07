@@ -87,6 +87,14 @@ def test_cost_uses_the_short_and_the_long_prompt_tier():
     assert cost_usd("claude-haiku-5-5", usage(60_000, 0, cache_write=30_000, cache_read=20_000)) == Decimal("0.055")
 
 
+def test_tier_boundary_and_rounding_direction():
+    # Verify: AC-3 boundaries. Exactly 100K prompt tokens is still the short tier.
+    assert cost_usd("claude-haiku-5-5", usage(100_000, 0)) == Decimal("0.01")
+    assert cost_usd("claude-haiku-5-5", usage(100_001, 0)) == Decimal("0.050001")  # 0.0500005, rounded up
+    # $0.0000006 is rounded up, never down: the total must not under-state the bill.
+    assert cost_usd("claude-haiku-5-5", usage(1, 1)) == Decimal("0.000001")
+
+
 def test_an_unpriced_model_is_refused():
     with pytest.raises(llm_spend.UnpricedModel):
         cost_usd("claude-sonnet-5-5", usage(1, 1))
