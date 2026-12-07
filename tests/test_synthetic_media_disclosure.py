@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from services.metadata_gen import generator as metadata_gen
-from services.uploader.generator import _build_metadata, _build_shorts_metadata
+from services.uploader.generator import PRIVACY_STATUS, _build_metadata, _build_shorts_metadata
 from shared.config import Settings, settings
 from shared.models import VideoState
 from tests.test_uploader import FAKE_PUBLISH_AT, _FakeChannel, _FakeVideo
@@ -154,3 +154,41 @@ def test_short_upload_always_declares_synthetic_media(flag):
 
     assert metadata["status"]["containsSyntheticMedia"] is True
     assert metadata == reference
+
+
+# PB-2 pinned literally (VERIFY round 1, GAP-1): `metadata == reference`
+# above only shows the flag does not leak into other fields - both sides come
+# from the same builder. These fix every other field's value as it is today.
+# A category other than the default 27, so a hardcoded "27" is caught too.
+
+class _OtherCategoryChannel(_FakeChannel):
+    youtube_category_id = "22"
+
+
+@pytest.mark.parametrize("flag", [True, False, None])
+def test_long_upload_keeps_its_other_fields(flag):
+    metadata = _build_metadata(_video_with_flag(flag), _OtherCategoryChannel(), FAKE_PUBLISH_AT)
+
+    assert metadata["status"] == {
+        "privacyStatus": "private",
+        "publishAt": FAKE_PUBLISH_AT,
+        "selfDeclaredMadeForKids": False,
+        "containsSyntheticMedia": True,
+    }
+    assert metadata["snippet"]["categoryId"] == "22"
+    assert metadata["snippet"]["defaultLanguage"] == "en"
+    assert PRIVACY_STATUS == "private"
+
+
+@pytest.mark.parametrize("flag", [True, False, None])
+def test_short_upload_keeps_its_other_fields(flag):
+    metadata = _build_shorts_metadata(_video_with_flag(flag), _OtherCategoryChannel(), FAKE_PUBLISH_AT)
+
+    assert metadata["status"] == {
+        "privacyStatus": "private",
+        "publishAt": FAKE_PUBLISH_AT,
+        "selfDeclaredMadeForKids": False,
+        "containsSyntheticMedia": True,
+    }
+    assert metadata["snippet"]["categoryId"] == "22"
+    assert metadata["snippet"]["defaultLanguage"] == "en"
