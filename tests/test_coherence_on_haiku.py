@@ -195,3 +195,17 @@ async def test_a_sign_in_failure_skips_without_retry(haiku, allowance, monkeypat
     passed, reason = await quality_gate._check_edit_coherence("vid", video_dir, manifest, "mind_patterns")
     assert passed is True and "sign_in" in reason and len(starter.calls) == 1
     assert quality_gate._coherence_label(passed, reason).startswith("SKIPPED (")
+
+
+async def test_a_rejected_request_is_named_not_retried(haiku, allowance, monkeypatch):
+    # Review round 2, I-2: a 422 is not "the vision provider failing".
+    from shared.llm_client import ClaudeCodeRefused
+
+    starter = FakeStarter()
+    wire(monkeypatch, starter, allowance)
+    with pytest.raises(ClaudeCodeRefused) as refused:
+        await LLMClient().generate_json_vision(
+            prompt="x", images=[(b"%PDF", "application/pdf")], schema={"type": "object"},
+        )
+    assert refused.value.kind == "invalid_request"
+    assert starter.calls == [] and await allowance.used() == 0

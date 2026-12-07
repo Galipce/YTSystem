@@ -454,6 +454,11 @@ class LLMClient:
             raise ClaudeCodeTemporary(f"claude_text unreachable or too slow: {exc!r}") from exc
         if reply.status_code == 200:
             return reply.json()["result"]
+        if reply.status_code == 422:
+            # FastAPI refused the request shape: our own bug, and no retry
+            # fixes it - name it instead of calling it a provider failure
+            # (spec 0005, review round 2, I-2).
+            raise ClaudeCodeRefused("invalid_request", f"claude_text rejected the request: {reply.text[:300]}")
         try:
             detail = reply.json()
         except ValueError:
