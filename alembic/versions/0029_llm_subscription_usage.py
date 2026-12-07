@@ -23,6 +23,8 @@ def upgrade() -> None:
         sa.Column("requests", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("alert_80_sent_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("alert_cap_sent_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("alert_80_cap", sa.Integer(), nullable=True),
+        sa.Column("alert_cap_cap", sa.Integer(), nullable=True),
     )
     op.create_table(
         "llm_pauses",

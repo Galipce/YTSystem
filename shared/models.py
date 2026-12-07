@@ -227,6 +227,9 @@ class LlmUsageDay(Base):
     requests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     alert_80_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     alert_cap_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The allowance each alert fired at: a higher allowance the same day re-arms it.
+    alert_80_cap: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    alert_cap_cap: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class LlmPause(Base):

@@ -127,8 +127,17 @@ async def test_new_day_and_raised_allowance_reopen(session_factory, cap):
     with pytest.raises(AllowanceExhausted):
         await allowance.ensure_open()
 
-    cap(5)  # the owner raises the allowance
+    cap(5)  # the owner raises the allowance: the alerts re-arm for the new one
     await allowance.ensure_open()
+    await allowance.count()  # 3 of 5
+    assert len(eighty(telegram)) == 1
+    await allowance.count()  # 4 of 5 = 80%
+    assert len(eighty(telegram)) == 2
+    await allowance.count()  # 5 of 5
+    assert len(used_up(telegram)) == 2
+    with pytest.raises(AllowanceExhausted, match=r"allowance of 5 requests"):
+        await allowance.ensure_open()
+    assert len(used_up(telegram)) == 2
 
     cap(2)
     clock.now = datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc)  # next UTC day
@@ -138,5 +147,5 @@ async def test_new_day_and_raised_allowance_reopen(session_factory, cap):
     await allowance.count()
     with pytest.raises(AllowanceExhausted):
         await allowance.ensure_open()
-    assert len(eighty(telegram)) == 2
-    assert len(used_up(telegram)) == 2
+    assert len(eighty(telegram)) == 3
+    assert len(used_up(telegram)) == 3

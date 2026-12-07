@@ -14,7 +14,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from shared.config import settings
@@ -167,15 +167,22 @@ class Allowance:
         return int(row[0])
 
     async def _alert_once(self, kind: str, day: str, used: int, cap: int) -> None:
-        column = LlmUsageDay.alert_80_sent_at if kind == "80" else LlmUsageDay.alert_cap_sent_at
-        reached = LlmUsageDay.requests * 5 >= cap * 4 if kind == "80" else LlmUsageDay.requests >= cap
+        if kind == "80":
+            column, fired_at = LlmUsageDay.alert_80_sent_at, LlmUsageDay.alert_80_cap
+            reached = LlmUsageDay.requests * 5 >= cap * 4
+        else:
+            column, fired_at = LlmUsageDay.alert_cap_sent_at, LlmUsageDay.alert_cap_cap
+            reached = LlmUsageDay.requests >= cap
+        # Not sent yet today, or sent under a lower allowance that the owner
+        # has since raised (review round 1, M-2 - AC-6).
+        armed = or_(column.is_(None), fired_at.is_(None), fired_at < cap)
         claim = (
             update(LlmUsageDay)
-            .where(LlmUsageDay.day == day, column.is_(None), reached)
-            .values({column: self._now()})
+            .where(LlmUsageDay.day == day, armed, reached)
+            .values({column: self._now(), fired_at: cap})
             .returning(LlmUsageDay.day)
         )
-        release = update(LlmUsageDay).where(LlmUsageDay.day == day).values({column: None})
+        release = update(LlmUsageDay).where(LlmUsageDay.day == day).values({column: None, fired_at: None})
         if kind == "80":
             text = (
                 f"YTSystem: Claude subscription text used {used} of {cap} requests for {day} - 80% of "
