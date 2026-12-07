@@ -1,6 +1,6 @@
 # Spec 0002 — Text generation on Claude Haiku 5.5 with a monthly spend cap
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0002-plan.md`
 - Self-critique: done
