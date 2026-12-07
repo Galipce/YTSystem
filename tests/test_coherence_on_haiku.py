@@ -184,3 +184,14 @@ def test_the_gate_waits_longer_than_claude_text_on_claude_code(monkeypatch):
     assert quality_gate._subscription_timeout() > settings.claude_wait_timeout_s
     source = inspect.getsource(quality_gate._check_edit_coherence)
     assert 'settings.vision_provider != "claude_code"' in source and "_subscription_timeout()" in source
+
+
+async def test_a_sign_in_failure_skips_without_retry(haiku, allowance, monkeypatch):
+    # Review round 1, L-3 (AC-7 names sign-in).
+    video_dir, manifest = haiku
+    expired = stream(result="OAuth token has expired · Please run /login", is_error=True, returncode=1)
+    starter = FakeStarter([expired])
+    wire(monkeypatch, starter, allowance)
+    passed, reason = await quality_gate._check_edit_coherence("vid", video_dir, manifest, "mind_patterns")
+    assert passed is True and "sign_in" in reason and len(starter.calls) == 1
+    assert quality_gate._coherence_label(passed, reason).startswith("SKIPPED (")
