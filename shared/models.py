@@ -313,3 +313,19 @@ class CompetitorInsight(Base):
     vidpulse_report_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PublishedVideo(Base):
+    """A video already published on a channel, imported from its public page
+    (spec 0007) so idea_gen does not repeat it. History only: kept apart from
+    `videos`, which every production stage, review, upload and analytics job
+    claims from by state - an imported video can never enter any of them."""
+
+    __tablename__ = "published_videos"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("channels.id"), nullable=False, index=True)
+    youtube_video_id: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    title: Mapped[str] = mapped_column(String(512), nullable=False)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

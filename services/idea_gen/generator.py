@@ -18,6 +18,7 @@ from shared.models import (
     CompetitorInsight,
     PerformanceLesson,
     PolicyUpdate,
+    PublishedVideo,
     StateTransition,
     TrendSnapshot,
     Video,
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 LOOKBACK = timedelta(days=7)
 RECENT_BRIEFS_LIMIT = 10
+PUBLISHED_TITLES_LIMIT = 200
 
 
 def _prompt_path(slug: str) -> Path:
@@ -120,6 +122,23 @@ async def _recent_briefs_context(channel_id) -> str:
     return "\n".join(f"- [{v.sub_niche or 'unset'}] {v.concept_anchor}: {v.title}" for v in rows if v.concept_anchor)
 
 
+async def _published_titles_context(channel_id) -> str:
+    """The channel's already-published videos, imported from its public page
+    (spec 0007) - the database was lost with the VPS, so without these the
+    briefs above would not know what the channel has already covered."""
+    async with get_session() as session:
+        result = await session.execute(
+            select(PublishedVideo)
+            .where(PublishedVideo.channel_id == channel_id)
+            .order_by(PublishedVideo.published_at.desc().nulls_last())
+            .limit(PUBLISHED_TITLES_LIMIT)
+        )
+        rows = result.scalars().all()
+    if not rows:
+        return "(none imported)"
+    return "\n".join(f"- {v.title}" for v in rows)
+
+
 async def _recent_lessons_context(channel_id, limit: int = 5) -> str:
     """performance_analyzer's structured verdicts (CLAUDE.md section 6's
     feedback loop) - real +7d-analytics-grounded lessons, not guesses."""
@@ -184,6 +203,7 @@ async def run_idea_gen(channel_id: uuid.UUID) -> str:
     trend_context = await _recent_trend_context(channel.niche)
     policy_context = await _recent_policy_context()
     briefs_context = await _recent_briefs_context(channel_id)
+    published_context = await _published_titles_context(channel_id)
     lessons_context = await _recent_lessons_context(channel_id)
     competitor_context = await _recent_competitor_patterns_context(channel.slug)
 
@@ -191,6 +211,7 @@ async def run_idea_gen(channel_id: uuid.UUID) -> str:
         f"## Recent trend signals (category={channel.niche}, last 7 days)\n{trend_context}\n\n"
         f"## Recent platform/policy updates (last 7 days)\n{policy_context}\n\n"
         f"## Recent video briefs (avoid repeating these concept anchors and sub-niches)\n{briefs_context}\n\n"
+        f"## Already published on this channel - do not repeat these topics\n{published_context}\n\n"
         f"## Recent performance_analyzer lessons (real +7d results from past videos - apply these, don't repeat known mistakes)\n{lessons_context}\n\n"
         f"## Recent competitor_scout structural patterns (real >=1M-view videos in this niche - hook type/pacing shape only, never content to copy)\n{competitor_context}\n\n"
         "Produce today's brief per your instructions."
