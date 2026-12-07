@@ -23,11 +23,22 @@ Linux machine, `docs/open-questions.md` #10), before any channel is un-paused:
 2. `alembic upgrade head` (creates `llm_spend_months`, migration 0028).
 3. One live smoke call — `generate_json` at effort `low` — must answer and add a row to
    `llm_spend_months` (~$0.001); it also confirms Haiku 5.5 accepts adaptive thinking + effort.
-4. Channels stay paused until specs 0003 (Kokoro TTS) and 0004 (vision) ship: narration and the
+4. Channels stay paused until specs 0004 (Kokoro TTS) and 0005 (vision) ship: narration and the
    vision checks still use build.nvidia.com.
 
+**Deploy note, spec 0003 (text on the Claude subscription, ADR 0023)** — the owner's home Linux
+server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
+1. `.env`: `TEXT_PROVIDER=claude_code`, `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`, run by
+   the owner on a machine with a browser), `CLAUDE_DAILY_REQUEST_CAP=100`, Telegram values.
+   `ANTHROPIC_API_KEY` stays **empty** — `claude_text` refuses to start with one.
+2. `alembic upgrade head` (migration 0029: `llm_usage_days`, `llm_pauses`).
+3. `docker compose up -d --build claude_text`, then one live smoke call through it (one JSON task
+   at effort `low`): it must answer, add 1 to today's `llm_usage_days` row, and confirm the model id
+   `claude-haiku-5-5` and the CLI's JSON fields (plan 0003, R-2/R-6).
+4. Channels stay paused until specs 0004 (Kokoro TTS) and 0005 (vision) ship.
+
 ### Process
-- Since 2026-12-06 the repo runs on **ANEW v1.24.2, lite mode** (`AGENTS.md`): spec → plan →
+- Since 2026-12-06 the repo runs on **ANEW (v1.35 since 2026-12-07), lite mode** (`AGENTS.md`): spec → plan →
   build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one
   verification command. Shipped: B-1 (pinned SDKs, red tests fixed), spec 0001 (dashboard auth).
 - The original project constitution moved from `CLAUDE.md` into `docs/domain.md`,

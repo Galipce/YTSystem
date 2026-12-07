@@ -15,8 +15,8 @@ Thresholds marked *(proposed)* are design choices awaiting the owner's approval.
 No candidate passes every gate today, so no full launch: each surviving one goes through a pilot.
 
 ## Phase 0 — Decisions and clean-up ($0, VPS not needed)
-1. **Compliant model stack** (gate pending): Claude Haiku 5.5 + Kokoro-82M, $15/month prepaid cap →
-   ADR 0022 + migration spec (`data/strategy_report_2026-12-06-stack.md`).
+1. **Compliant model stack**: text on the owner's Claude subscription (ADR 0023, spec 0003) + Kokoro-82M (spec 0004) +
+   Haiku vision after a benchmark (spec 0005); ADR 0022 (`data/strategy_report_2026-12-06-stack.md`).
 2. **Channel clean-up in YouTube Studio (owner, manual):** Delta Ledger — set the duplicate
    "YouTube's New AI Label Rule Is Quietly Relying on the Honor…" upload to private; retitle the
    "Quietly" titles so no word repeats across the last 15. Mind Patterns — keep one of the three

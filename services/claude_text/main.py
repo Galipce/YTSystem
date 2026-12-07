@@ -1,0 +1,127 @@
+"""claude_text - the one place the Claude Code CLI runs (spec 0003, ADR 0023).
+
+Every text request of the pipeline on TEXT_PROVIDER=claude_code arrives here,
+so one semaphore is the system-wide concurrency limit and the subscription
+token lives in this container only. Before the CLI starts: the token must be
+set, no usage-limit pause may hold, and today's allowance must have room. Every
+attempt handed to the CLI is counted.
+
+Run: uvicorn services.claude_text.main:create_app --factory --host 0.0.0.0 --port 8100
+Internal network only - no published port.
+"""
+
+import asyncio
+import logging
+import os
+import tempfile
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta, timezone
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from services.claude_text import runner
+from shared.config import settings
+from shared.llm_allowance import Allowance, AllowanceExhausted, SubscriptionPaused
+
+logger = logging.getLogger(__name__)
+
+PAUSE_WITHOUT_RESET = timedelta(hours=1)
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
+
+class ApiKeyPresent(RuntimeError):
+    """ANTHROPIC_API_KEY in this container would bill the API, not the subscription."""
+
+
+class GenerateRequest(BaseModel):
+    prompt: str
+    system: str | None = None
+    json_schema: dict | None = Field(default=None, alias="schema")
+    effort: str = "low"
+
+
+def _refusal(status: int, kind: str, message: str) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"kind": kind, "message": message})
+
+
+def create_app(
+    *,
+    starter: runner.Starter | None = None,
+    allowance: Allowance | None = None,
+    env: Mapping[str, str] | None = None,
+    now: Callable[[], datetime] | None = None,
+) -> FastAPI:
+    host_env = os.environ if env is None else env
+    if host_env.get("ANTHROPIC_API_KEY"):
+        raise ApiKeyPresent(
+            "ANTHROPIC_API_KEY is set in claude_text's environment - with it `claude -p` bills the "
+            "Anthropic API instead of the subscription (ADR 0023). Remove it from .env."
+        )
+    start = starter or runner.run_process
+    usage = allowance or Allowance()
+    clock = now or (lambda: datetime.now(timezone.utc))
+    workdir = host_env.get("CLAUDE_TEXT_WORKDIR") or tempfile.gettempdir()
+    turn = asyncio.Semaphore(max(1, int(settings.claude_max_concurrent)))
+
+    app = FastAPI(title="claude_text", docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.get("/health")
+    async def health() -> dict:
+        return {"ok": True}
+
+    @app.post("/generate")
+    async def generate(request: GenerateRequest, http: Request):
+        token = settings.claude_code_oauth_token
+        if not token:
+            return _refusal(
+                503, "missing_token",
+                "CLAUDE_CODE_OAUTH_TOKEN is not set - run `claude setup-token` and put the token in "
+                ".env; no other provider is used instead",
+            )
+        effort = request.effort if request.effort in EFFORTS else "low"
+        async with turn:
+            # uvicorn keeps running a request whose client has gone; a caller that
+            # gave up while waiting must not cost a CLI run nor an allowance slot
+            # (review round 1, M-1).
+            if await http.is_disconnected():
+                return _refusal(503, "temporary", "the caller disconnected before its turn")
+            try:
+                await usage.ensure_open()
+            except SubscriptionPaused as exc:
+                return _refusal(429, "paused", str(exc))
+            except AllowanceExhausted as exc:
+                return _refusal(429, "allowance", str(exc))
+            await usage.count()
+            try:
+                result = await runner.run_once(
+                    start,
+                    prompt=request.prompt,
+                    system=request.system,
+                    schema=request.json_schema,
+                    effort=effort,
+                    model=settings.claude_text_model,
+                    token=token,
+                    timeout=float(settings.claude_call_timeout_s),
+                    now=clock(),
+                    host_env=host_env,
+                    cwd=workdir,
+                )
+            except runner.UsageLimit as exc:
+                until = exc.reset_at if exc.reset_at and exc.reset_at > clock() else clock() + PAUSE_WITHOUT_RESET
+                await usage.pause(until, str(exc))
+                return _refusal(429, "usage_limit", f"Claude subscription usage limit reached: {exc}")
+            except runner.SignInFailed as exc:
+                return _refusal(
+                    401, "sign_in",
+                    f"Claude Code sign-in failed ({exc}) - renew the token with `claude setup-token`",
+                )
+            except runner.InvalidAnswer as exc:
+                return _refusal(502, "invalid_answer", str(exc))
+            except runner.CliError as exc:
+                logger.warning("claude_text: temporary failure: %s", exc)
+                return _refusal(503, "temporary", str(exc))
+        return {"result": result}
+
+    return app
