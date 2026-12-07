@@ -160,12 +160,14 @@ async def test_rejected_answer_is_still_counted(production, ledger):
 async def test_request_over_cap_is_refused_without_calling_anthropic(production, ledger, monkeypatch):
     monkeypatch.setattr(settings, "anthropic_monthly_cap_usd", 1.0)
 
-    await ledger.add(Decimal("1.00"))
+    # Spent above the cap (in-flight overshoot), so the message can only show
+    # $1.00 by naming the ceiling itself (verify: AC-5 gap).
+    await ledger.add(Decimal("1.25"))
     fake = FakeAnthropic([reply()])
     client = client_with(fake, ledger)
 
     for _ in range(2):
-        with pytest.raises(SpendCapReached, match=r"\$1\.00"):
+        with pytest.raises(SpendCapReached, match=r"cap \$1\.00\b"):
             await client.generate_json(prompt="x", schema=SCHEMA)
 
     assert fake.messages.calls == []
