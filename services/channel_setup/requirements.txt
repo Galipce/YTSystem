@@ -1,0 +1,2 @@
+# Same pin as vision_bench / niche_analyzer: public pages only, no Data API quota.
+yt-dlp>=2026.7.4

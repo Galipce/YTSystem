@@ -88,6 +88,20 @@ services:
     volumes:
       - report_data:/app/data
 
+  # Spec 0007: channel setup + published-video import, run by hand only
+  # (docker compose --profile tools run --rm channel_setup python -m scripts.bootstrap_channels ...).
+  channel_setup:
+    profiles: ["tools"]
+    build:
+      context: .
+      dockerfile: services/channel_setup/Dockerfile
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   scheduler:
     restart: unless-stopped
     build:

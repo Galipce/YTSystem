@@ -1,49 +1,66 @@
-"""One-off setup script - run once, after alembic migration 0022 lands and
-before 0023 (which makes videos.channel_id NOT NULL). Idempotent - safe to
-rerun (upsert by slug, backfill is a no-op once every video has a
-channel_id).
+"""Channel setup (spec 0007) - creates or updates every channel by its slug;
+safe to re-run.
 
-Creates the "mind_patterns" channel row from today's real, live credentials
-(read from shared.config.settings, never hardcoded - same pattern
-alembic/env.py already uses for database_url) and a placeholder
-"ai_reality_check" row (status="placeholder", credentials NULL until the
-new YouTube channel + Google Cloud OAuth client exist). Then backfills
-every existing video's channel_id to "mind_patterns".
+Each channel reads ONLY its own keys from the environment (the server's
+.env): <SLUG>_YOUTUBE_CLIENT_ID, _CLIENT_SECRET, _REFRESH_TOKEN, and the
+optional _PLAYLIST_ID and _PROXY_URL - e.g. MIND_PATTERNS_YOUTUBE_CLIENT_ID.
+Every channel has its own Google Cloud project and OAuth client (quota is
+per project, docs/youtube-channel-setup-delta-ledger.md step 9), so two
+channels sharing a client id or a refresh token are both refused.
 
-Run: python -m scripts.bootstrap_channels
+The report says "set" / "missing" per key name and never prints a value.
+Each channel with keys is verified with one read-only YouTube call (1 quota
+unit); a failed verification leaves it paused. A new channel starts paused;
+only `--activate <slug>` un-pauses it, and only after this run verified it.
+
+Run on the server:
+  docker compose --profile tools run --rm channel_setup \\
+      python -m scripts.bootstrap_channels [--import-published] [--activate mind_patterns]
 """
 
+import argparse
 import asyncio
+import os
+import sys
+from collections.abc import Callable, Mapping
 
-from sqlalchemy import select, update
+import httpx
+from sqlalchemy import select
 
 from shared.config import settings
 from shared.db import get_session
-from shared.models import Channel, Video
+from shared.models import Channel
 
-# Today's real hardcoded per-channel constants, being moved into the DB -
-# see services/asset_gen/generator.py VOICE_ID, services/thumbnail_gen/
-# generator.py ACCENT_COLOR, services/uploader/generator.py CATEGORY_ID,
-# services/script_gen/generator.py's former TARGET_WORDS_MIN/MAX and
-# MIN_WORDS_HARD_FLOOR (measured from Mind Patterns' own TTS voice at
-# ~188 words/minute for its 7-9min target).
-MIND_PATTERNS_TTS_VOICE_ID = "SAz9YHcvj6GT2YYXdXww"
-MIND_PATTERNS_ACCENT_COLOR = "#C41E1E"
-MIND_PATTERNS_CATEGORY_ID = "27"
-MIND_PATTERNS_WORDS_MIN = 1300
-MIND_PATTERNS_WORDS_MAX = 1700
-MIND_PATTERNS_WORDS_FLOOR = 1034
+REQUIRED_KEYS = ("CLIENT_ID", "CLIENT_SECRET", "REFRESH_TOKEN")
+OPTIONAL_KEYS = ("PLAYLIST_ID", "PROXY_URL")
 
-# Delta Ledger's targets come from its own market research
-# (data/strategy_report_2026-08-20.md §4.5/§5.2: 9-13min fits a new
-# specialist channel), not copied from Mind Patterns - estimated at the
-# same ~188 wpm pending this channel's own TTS voice choice (tts_voice_id
-# stays NULL here, see config/channels/delta_ledger/models.yaml).
-DELTA_LEDGER_ACCENT_COLOR = "#C41E1E"  # same "verdict split" red-accent system, report §3.4
-DELTA_LEDGER_CATEGORY_ID = "28"  # "Science & Technology"
-DELTA_LEDGER_WORDS_MIN = 1700
-DELTA_LEDGER_WORDS_MAX = 2450
-DELTA_LEDGER_WORDS_FLOOR = 1400
+# Per-channel constants. Mind Patterns' script lengths were measured at
+# ~188 words/minute for its 7-9 min target; Delta Ledger's come from its
+# own market research (data/strategy_report_2026-08-20.md §4.5/§5.2).
+CHANNELS: dict[str, dict] = {
+    "mind_patterns": {
+        "name": "Mind Patterns",
+        "niche": "psychology_behavior_daily",
+        "youtube_category_id": "27",  # Education
+        "thumbnail_accent_color": "#C41E1E",
+        "script_target_words_min": 1300,
+        "script_target_words_max": 1700,
+        "script_min_words_hard_floor": 1034,
+        "keys_required": True,
+        "new_status": "paused",
+    },
+    "delta_ledger": {
+        "name": "Delta Ledger",
+        "niche": "ai_tech_reality_check",
+        "youtube_category_id": "28",  # Science & Technology
+        "thumbnail_accent_color": "#C41E1E",  # same "verdict split" red-accent system, report §3.4
+        "script_target_words_min": 1700,
+        "script_target_words_max": 2450,
+        "script_min_words_hard_floor": 1400,
+        "keys_required": False,  # closed until its own channel and OAuth client exist
+        "new_status": "placeholder",
+    },
+}
 
 # Spec 0004: each channel's Kokoro voice, chosen by the owner from the samples
 # (scripts/kokoro_samples.py). None = not chosen yet - narration then refuses
@@ -77,62 +94,197 @@ def apply_voice(channel, slug: str) -> None:
         channel.tts_voice_id = KOKORO_VOICES.get(slug)
 
 
-async def main() -> None:
+def key_name(slug: str, key: str) -> str:
+    return f"{slug.upper()}_YOUTUBE_{key}"
+
+
+def channel_keys(slug: str, env: Mapping[str, str]) -> dict[str, str]:
+    """This channel's own keys - never the shared YOUTUBE_* set."""
+    return {key: (env.get(key_name(slug, key)) or "").strip() for key in REQUIRED_KEYS + OPTIONAL_KEYS}
+
+
+def describe_keys(slug: str, keys: dict[str, str]) -> list[str]:
+    """Names and set/missing only - a value is never part of the report."""
+    return [f"  {key_name(slug, key)}: {'set' if keys[key] else 'missing'}" for key in REQUIRED_KEYS + OPTIONAL_KEYS]
+
+
+def has_access(keys: dict[str, str]) -> bool:
+    return all(keys[key] for key in REQUIRED_KEYS)
+
+
+def check_keys(all_keys: dict[str, dict[str, str]]) -> dict[str, str]:
+    """{slug: reason} for every channel whose keys are refused."""
+    refused: dict[str, str] = {}
+    for slug, keys in all_keys.items():
+        present = [key for key in REQUIRED_KEYS if keys[key]]
+        if CHANNELS[slug]["keys_required"] and len(present) < len(REQUIRED_KEYS):
+            refused[slug] = "missing " + ", ".join(key_name(slug, k) for k in REQUIRED_KEYS if not keys[k])
+        elif 0 < len(present) < len(REQUIRED_KEYS):
+            refused[slug] = "incomplete keys: missing " + ", ".join(
+                key_name(slug, k) for k in REQUIRED_KEYS if not keys[k]
+            )
+    slugs = list(all_keys)
+    for i, a in enumerate(slugs):
+        for b in slugs[i + 1:]:
+            for key in ("CLIENT_ID", "REFRESH_TOKEN"):
+                if all_keys[a][key] and all_keys[a][key] == all_keys[b][key]:
+                    reason = f"shares {key.lower().replace('_', ' ')} with another channel - each needs its own OAuth client"
+                    refused[a] = refused.get(a) or reason
+                    refused[b] = refused.get(b) or reason
+    return refused
+
+
+async def load_channel(session, slug: str) -> Channel | None:
+    return (await session.execute(select(Channel).where(Channel.slug == slug))).scalar_one_or_none()
+
+
+def _failure_kind(exc: Exception) -> str:
+    """Why a verification failed - by kind and status code only, never a body."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        if "oauth2.googleapis.com" in str(exc.request.url):
+            return f"access refused or expired (token exchange answered {code})"
+        if code in (401, 403):
+            return f"access refused (YouTube answered {code})"
+        return f"YouTube answered {code}"
+    if isinstance(exc, httpx.HTTPError):
+        return f"network error ({type(exc).__name__})"
+    return f"{type(exc).__name__}"
+
+
+async def verify(channel, client_factory: Callable) -> dict | None:
+    """One read-only call; {id, title, handle} or None, with the reason printed."""
+    client = client_factory(channel)
+    try:
+        await client.forget_access_token()
+        identity = await client.get_my_channel_identity()
+    except Exception as exc:
+        print(f"{channel.slug}: verification failed - {_failure_kind(exc)}; stays paused")
+        return None
+    if not identity:
+        print(f"{channel.slug}: verification failed - the access reaches no YouTube channel; stays paused")
+        return None
+    print(f"{channel.slug}: verified - {identity.get('title')} ({identity.get('handle')})")
+    return identity
+
+
+def _apply_settings(channel, slug: str) -> None:
+    spec = CHANNELS[slug]
+    channel.name = spec["name"]
+    channel.niche = spec["niche"]
+    channel.youtube_category_id = spec["youtube_category_id"]
+    channel.thumbnail_accent_color = spec["thumbnail_accent_color"]
+    channel.script_target_words_min = spec["script_target_words_min"]
+    channel.script_target_words_max = spec["script_target_words_max"]
+    channel.script_min_words_hard_floor = spec["script_min_words_hard_floor"]
+    channel.tts_voice_id = None  # nothing from a retired voice provider survives a re-run
+    apply_voice(channel, slug)
+
+
+def _apply_keys(channel, keys: dict[str, str]) -> None:
+    channel.youtube_client_id = keys["CLIENT_ID"] or None
+    channel.youtube_client_secret = keys["CLIENT_SECRET"] or None
+    channel.youtube_refresh_token = keys["REFRESH_TOKEN"] or None
+    channel.youtube_playlist_id_all_episodes = keys["PLAYLIST_ID"] or None
+    channel.youtube_proxy_url = keys["PROXY_URL"] or None
+
+
+def _default_client(channel):
+    from shared.youtube_client import YouTubeClient
+
+    return YouTubeClient(channel)
+
+
+async def run(
+    argv: list[str] | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+    session_factory: Callable = get_session,
+    client_factory: Callable = _default_client,
+    listing: Callable | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(description="Create or update the channels (spec 0007).")
+    parser.add_argument("--activate", action="append", default=[], choices=sorted(CHANNELS),
+                        help="un-pause this channel - only after this run verified it")
+    parser.add_argument("--import-published", action="store_true",
+                        help="import each verified channel's published videos from its public page")
+    args = parser.parse_args(argv)
+    env = os.environ if env is None else env
+
     check_kokoro_voices(KOKORO_VOICES)  # before anything is written
-    async with get_session() as session:
-        mind_patterns = (
-            await session.execute(select(Channel).where(Channel.slug == "mind_patterns"))
-        ).scalar_one_or_none()
-        if mind_patterns is None:
-            mind_patterns = Channel(slug="mind_patterns")
-            session.add(mind_patterns)
-        mind_patterns.name = "Mind Patterns"
-        mind_patterns.niche = "psychology_behavior_daily"
-        mind_patterns.status = "active"
-        mind_patterns.youtube_client_id = settings.youtube_client_id
-        mind_patterns.youtube_client_secret = settings.youtube_client_secret
-        mind_patterns.youtube_refresh_token = settings.youtube_refresh_token
-        mind_patterns.youtube_proxy_url = settings.youtube_proxy_url
-        mind_patterns.youtube_daily_quota_units = settings.youtube_daily_quota_units
-        mind_patterns.youtube_playlist_id_all_episodes = settings.youtube_playlist_id_all_episodes
-        mind_patterns.youtube_category_id = MIND_PATTERNS_CATEGORY_ID
-        mind_patterns.tts_voice_id = MIND_PATTERNS_TTS_VOICE_ID
-        apply_voice(mind_patterns, "mind_patterns")
-        mind_patterns.thumbnail_accent_color = MIND_PATTERNS_ACCENT_COLOR
-        mind_patterns.script_target_words_min = MIND_PATTERNS_WORDS_MIN
-        mind_patterns.script_target_words_max = MIND_PATTERNS_WORDS_MAX
-        mind_patterns.script_min_words_hard_floor = MIND_PATTERNS_WORDS_FLOOR
+    all_keys = {slug: channel_keys(slug, env) for slug in CHANNELS}
+    for slug, keys in all_keys.items():
+        print(f"{slug} keys:")
+        print("\n".join(describe_keys(slug, keys)))
+    refused = check_keys(all_keys)
 
-        delta_ledger = (
-            await session.execute(select(Channel).where(Channel.slug == "delta_ledger"))
-        ).scalar_one_or_none()
-        if delta_ledger is None:
-            delta_ledger = Channel(slug="delta_ledger")
-            session.add(delta_ledger)
-        delta_ledger.name = "Delta Ledger"
-        delta_ledger.niche = "ai_tech_reality_check"
-        delta_ledger.status = "placeholder"
-        delta_ledger.youtube_category_id = DELTA_LEDGER_CATEGORY_ID
-        delta_ledger.thumbnail_accent_color = DELTA_LEDGER_ACCENT_COLOR
-        delta_ledger.script_target_words_min = DELTA_LEDGER_WORDS_MIN
-        delta_ledger.script_target_words_max = DELTA_LEDGER_WORDS_MAX
-        delta_ledger.script_min_words_hard_floor = DELTA_LEDGER_WORDS_FLOOR
-        apply_voice(delta_ledger, "delta_ledger")
-        # youtube_client_id/secret/refresh_token/playlist_id and
-        # tts_voice_id stay NULL until the real channel + OAuth client +
-        # voice choice exist - status flips to "active" at that point.
+    rc = 0
+    verified: dict[str, tuple] = {}
+    async with session_factory() as session:
+        for slug in CHANNELS:
+            if slug in refused:
+                print(f"{slug}: refused - {refused[slug]}; nothing written for it")
+                rc = 1
+                continue
+            channel = await load_channel(session, slug)
+            if channel is None:
+                channel = Channel(slug=slug, status=CHANNELS[slug]["new_status"])
+                session.add(channel)
+            _apply_settings(channel, slug)
+            keys = all_keys[slug]
+            _apply_keys(channel, keys)
+            if not has_access(keys):
+                channel.status = "placeholder"
+                print(f"{slug}: placeholder - no YouTube access yet")
+                continue
+            await session.flush()
+            identity = await verify(channel, client_factory)
+            if identity is None:
+                if channel.status != "placeholder":  # a placeholder that cannot verify stays closed
+                    channel.status = "paused"
+                rc = 1
+                continue
+            channel.youtube_channel_id = identity.get("id")
+            channel.youtube_handle = identity.get("handle")
+            if channel.status == "placeholder":
+                channel.status = "paused"
+            verified[slug] = (channel, identity)
+            print(f"{slug}: status {channel.status}")
 
-        await session.flush()  # need mind_patterns.id before the backfill UPDATE
+        for slug in args.activate:
+            if slug in verified:
+                verified[slug][0].status = "active"
+                print(f"{slug}: activated")
+            else:
+                print(f"{slug}: activate refused - not verified in this run")
+                rc = 1
 
-        await session.execute(
-            update(Video).where(Video.channel_id.is_(None)).values(channel_id=mind_patterns.id)
-        )
+        if args.import_published:
+            from scripts import import_published
+
+            for slug, (channel, identity) in verified.items():
+                handle = identity.get("handle")
+                if not handle:
+                    print(f"{slug}: import skipped - YouTube gave no handle for its public page")
+                    continue
+                url = f"https://www.youtube.com/{handle}"
+                try:
+                    rows = import_published.list_published(url, **({"listing": listing} if listing else {}))
+                except Exception as exc:
+                    print(f"{slug}: import failed - {type(exc).__name__}; nothing imported")
+                    rc = 1
+                    continue
+                added = await import_published.import_rows(session, channel, rows)
+                undated = sum(1 for r in rows if r[2] is None)
+                print(f"{slug}: {len(rows)} published videos found, {added} new imported, {undated} without a date")
+
         await session.commit()
+    return rc
 
-        total = (await session.execute(select(Video.id).where(Video.channel_id == mind_patterns.id))).all()
-        print(f"mind_patterns: {mind_patterns.id} ({len(total)} videos backfilled)")
-        print(f"delta_ledger: {delta_ledger.id} (placeholder, no videos yet)")
+
+def main(argv: list[str] | None = None) -> int:
+    return asyncio.run(run(argv))
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(main())
