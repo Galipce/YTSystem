@@ -236,3 +236,27 @@ def test_the_request_cap_and_a_refusal_stop_the_run(tmp_path, capsys):
     assert code == 1 and len(refused) == 1
     assert "refused (allowance)" in capsys.readouterr().out
     assert not (tmp_path / "out3").exists()
+
+
+def test_a_broken_or_undated_newer_file_keeps_the_gate_off(tmp_path):
+    # Review round 2, L-1: never fall back to an older pass.
+    good = [{"video": "a", "narration_from": "a", "expected": e, "passes": e, "reason": ""}
+            for e in [True] * 10 + [False] * 10]
+    vb.write_result(tmp_path, "claude-haiku-5-5", good, date(2026, 12, 7))
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is True
+
+    trimmed = tmp_path / "vision-2026-12-08-claude-haiku-5-5.json"
+    trimmed.write_text(json.dumps({"model": "claude-haiku-5-5", "date": "2026-12-08", "passed": False}),
+                       encoding="utf-8")
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is False
+    trimmed.unlink()
+
+    odd = tmp_path / "vision-odd-claude-haiku-5-5.json"
+    odd.write_text(json.dumps({"model": "claude-haiku-5-5", "date": "2026-12-7", "passed": True, "cases": good}),
+                   encoding="utf-8")
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is False
+    odd.unlink()
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is True
+    # another model's broken file does not concern this one
+    (tmp_path / "vision-2026-12-09-claude-sonnet-5-5.json").write_text("{", encoding="utf-8")
+    assert vb.passed_for("claude-haiku-5-5", tmp_path) is True

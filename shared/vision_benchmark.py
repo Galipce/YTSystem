@@ -90,16 +90,31 @@ def passed_for(model: str, folder: Path = BENCH_DIR) -> bool:
     """True when the NEWEST kept result for exactly this model passed.
 
     The newest result decides (review round 1, M-1): an older pass never
-    outvotes a later failure, so re-running until something passes cannot
-    switch the gate on. The bar is re-checked from the cases, so a
-    hand-edited "passed": true does not count either."""
+    outvotes a later failure. Re-runs themselves are governed by backlog
+    B-14 and stay visible in git history. The bar is re-checked from the
+    cases, so a hand-edited "passed": true does not count.
+
+    Fails closed (review round 2, L-1): a file named for this model that
+    cannot be read, or any result for it without a valid ISO date, keeps
+    the gate off - a broken newest file must never hand the decision back
+    to an older pass."""
     if not folder.is_dir():
         return False
     results = []
     for path in folder.glob("vision-*.json"):
         data = _read(path)
-        if data is not None and data.get("model") == model:
-            results.append((str(data.get("date", "")), path.name, data))
+        if data is None:
+            if path.name.endswith(f"-{_slug(model)}.json"):
+                return False
+            continue
+        if data.get("model") != model:
+            continue
+        try:
+            day = date.fromisoformat(data["date"])
+        except (KeyError, TypeError, ValueError):
+            logger.warning("vision_benchmark: %s has no valid date - gate stays off", path.name)
+            return False
+        results.append((day, path.name, data))
     if not results:
         return False
     newest = max(results, key=lambda r: (r[0], r[1]))[2]
