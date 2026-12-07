@@ -164,3 +164,51 @@ def test_the_review_card_shows_the_result_as_text(validation, texts):
         assert text in html
     if validation is None or validation["status"] != "blocked":
         assert "Approving will not upload" not in html
+
+
+async def test_a_breaking_translation_does_not_block_and_is_not_sent(monkeypatch):
+    sent = {}
+    v = _approved(localizations={"fr": {"title": "é" * 101, "description": "d"},
+                                 "de": {"title": "Gut", "description": "d"}})
+    v.video_path = "v.mp4"
+    v.sub_niche = None
+    v.thumbnail_path = "t.jpg"
+    session = Session(v)
+
+    @contextlib.asynccontextmanager
+    async def get_session():
+        yield session
+
+    class YouTube:
+        def __init__(self, channel):
+            pass
+
+        async def upload_video(self, data, metadata):
+            return "YTID0000001"
+
+        async def set_video_thumbnail(self, *a):
+            return None
+
+        async def update_video_localizations(self, video_id, localizations):
+            sent.update(localizations)
+
+        async def add_video_to_playlist(self, *a):
+            return None
+
+    async def get_channel(session, channel_id):
+        from types import SimpleNamespace
+        return SimpleNamespace(slug="mind_patterns", youtube_category_id="27", youtube_playlist_id_all_episodes=None)
+
+    async def next_publish_at(*a):
+        from datetime import datetime, timezone
+        return datetime(2026, 12, 9, 0, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(uploader, "get_session", get_session)
+    monkeypatch.setattr(uploader, "YouTubeClient", YouTube)
+    monkeypatch.setattr(uploader, "get_channel", get_channel)
+    monkeypatch.setattr(uploader, "_next_publish_at", next_publish_at)
+    monkeypatch.setattr(uploader.Path, "read_bytes", lambda self: b"bytes")
+    monkeypatch.setattr(uploader, "_sub_niche_playlist_ids", lambda slug: {})
+
+    assert await uploader.upload_video_by_id(v.id) == "YTID0000001"
+    assert sent == {"de": {"title": "Gut", "description": "d"}}

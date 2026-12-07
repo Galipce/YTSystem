@@ -30,6 +30,10 @@ changing any channel setting automatically.
 3. When metadata generation produces a hard-limit break, it generates once more; if the second result
    still breaks one, the video goes to review blocked: the card says which limit and which field, and
    the video cannot be uploaded even if approved. Nothing is cut or rewritten silently.
+   Translations are the exception (amended at triage, review round 1 M-2, 2026-12-08): a localized
+   title or description that still breaks a limit after its one retry drops only that language, listed
+   as a warning on the card — the video is not blocked over one translation (three-byte scripts can
+   pass 5000 bytes with a normal English description). The uploader sends no breaking language.
 4. Channel-rule breaks do not block: the video goes to review with each break listed as a warning.
 5. The uploader checks the hard limits again right before sending; a break stops that upload with the
    reason in the video's history and an alert, and nothing is sent to YouTube.
@@ -78,7 +82,8 @@ changing any channel setting automatically.
   tags, keyword at character 200 / 201, 2 / 3 / 5 / 6 hashtags, Short title equal to the long title).
 - [ ] AC-3 — A first result with a hard-limit break triggers exactly one regeneration; a valid second
   result proceeds as passed; a second break leaves the video in review marked blocked with field and
-  limit named; no field is truncated.
+  limit named; no field is truncated; a translation still breaking after its retry drops only that
+  language, listed as a warning (amended, M-2).
 - [ ] AC-4 — Channel-rule breaks reach review as warnings and do not block.
 - [ ] AC-5 — A blocked video is never uploaded, even when approved; the uploader's own check stops an
   upload with a hard-limit break before any YouTube call, records the reason and alerts.

@@ -44,6 +44,7 @@ from shared.youtube_client import YouTubeClient
 from shared.youtube_metadata import (
     chapter_lines,
     hard_breaks,
+    localization_breaks,
     long_description,
     long_title,
     short_description,
@@ -242,7 +243,7 @@ def _upload_breaks(video: Video) -> list[str]:
     stored = video.metadata_validation or {}
     if stored.get("status") == "blocked":
         return list(stored.get("hard") or ["blocked at review"])
-    return [str(b) for b in hard_breaks(video)]
+    return [str(b) for b in hard_breaks(video, include_localizations=False)]
 
 
 async def _stop_upload(session, video: Video, which: str, breaks: list[str]) -> None:
@@ -288,7 +289,15 @@ async def upload_video_by_id(video_id) -> str:
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         thumbnail_bytes = (MEDIA_ROOT / video.thumbnail_path).read_bytes()
         metadata = _build_metadata(video, channel, _format_publish_at(publish_at_dt))
-        localizations = video.localizations
+        # Spec 0008 (amended, M-2): a translation that breaks a limit is not
+        # sent - it would make YouTube refuse all 18 - and never blocks the video.
+        localizations = {
+            lang: entry for lang, entry in (video.localizations or {}).items()
+            if not localization_breaks({lang: entry})
+        } or None
+        if video.localizations and len(localizations or {}) < len(video.localizations):
+            logger.warning("uploader: %s - translations over YouTube's limits not sent: %s", video.id,
+                           sorted(set(video.localizations) - set(localizations or {})))
         from_state = video.state
         sub_niche = video.sub_niche
 

@@ -100,7 +100,7 @@ class Video(Base):
     metadata_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: search tags
     metadata_chapters: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{label, start_s}], real audio-derived timestamps
     localizations: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # metadata_gen: {lang_code: {title, description}}, see docs/decisions/0020
-    metadata_validation: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # spec 0008: shared/youtube_metadata.validate(); NULL = not validated
+    metadata_validation: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0008: shared/youtube_metadata.validate(); NULL = not validated
     contains_synthetic_media: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # AI disclosure flag, CLAUDE.md section 2
     youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output, the real YouTube video ID
     shorts_youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output: the Shorts cut's own separate YouTube video ID

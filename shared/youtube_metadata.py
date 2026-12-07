@@ -127,8 +127,10 @@ def _tags_breaks(field: str, tags: list[str]) -> list[Break]:
     return [Break(field, f"{size} > {TAGS_MAX} characters")] if size > TAGS_MAX else []
 
 
-def hard_breaks(video, youtube_video_id: str | None = None) -> list[Break]:
-    """Everything YouTube would reject, on the text it would receive."""
+def hard_breaks(video, youtube_video_id: str | None = None, include_localizations: bool = True) -> list[Break]:
+    """Everything YouTube would reject, on the text it would receive. The
+    uploader leaves the translations out: a breaking language is not sent,
+    it never blocks the upload (spec 0008, amended M-2)."""
     out: list[Break] = []
     for i, variant in enumerate(video.metadata_titles or []):
         out += _title_breaks(f"title_variants[{i}].text", variant.get("text") or "")
@@ -139,7 +141,8 @@ def hard_breaks(video, youtube_video_id: str | None = None) -> list[Break]:
         "shorts_description", short_description(video, youtube_video_id or video.youtube_video_id or PLACEHOLDER_VIDEO_ID)
     )
     out += _tags_breaks("shorts_tags", short_tags(video))
-    out += localization_breaks(video.localizations)
+    if include_localizations:
+        out += localization_breaks(video.localizations)
     return out
 
 

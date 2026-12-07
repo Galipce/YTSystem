@@ -24,7 +24,7 @@ from sqlalchemy import select
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
-from shared.youtube_metadata import hard_breaks, validate
+from shared.youtube_metadata import hard_breaks, localization_breaks, validate
 from shared.queue import trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
@@ -177,13 +177,16 @@ async def _video_specific_candidates(concept_anchor: str) -> str:
 
 
 async def _generate_localizations(
-    llm: LLMClient, title: str, description: str, fix_note: str = ""
+    llm: LLMClient, title: str, description: str, instructions: str = ""
 ) -> dict | None:
     """Best-effort - a translation-call failure must not block the video
     from reaching PENDING_REVIEW over a nice-to-have layer."""
     try:
         localizations = await llm.generate_json(
-            prompt=f"## Title\n\n{title}\n\n## Description\n\n{description}{fix_note}",
+            # Instructions come BEFORE the text to translate, in their own
+            # section - never appended to the description, where a translator
+            # could take them as text (spec 0008, review round 1 M-1).
+            prompt=f"{instructions}## Title\n\n{title}\n\n## Description\n\n{description}",
             schema=LOCALIZATION_SCHEMA,
             system=LOCALIZATION_PROMPT_PATH.read_text(encoding="utf-8"),
             # 18 languages x (title + full description) + JSON structural
@@ -261,6 +264,16 @@ def _fields(video, result_json: dict, chapters: list[dict], localizations: dict 
     )
 
 
+def _translation_fix(breaks) -> str:
+    lines = "\n".join(f"- {b}" for b in breaks)
+    return (
+        "## Instructions (not part of the text to translate)\n\n"
+        "Your previous translations broke these YouTube limits - translate again so that every title is at "
+        "most 100 characters and every description at most 5000 bytes (UTF-8), rewriting rather than "
+        f"cutting words off:\n{lines}\n\n"
+    )
+
+
 def _fix_note(breaks) -> str:
     lines = "\n".join(f"- {b}" for b in breaks)
     return (
@@ -330,22 +343,14 @@ async def run_metadata_gen() -> str | None:
             prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(channel.slug), max_tokens=16384
         )
 
-        # Localize the actual title uploader will use (title_variants[0] -
-        # see services/uploader/generator.py) + the description, into
-        # LOCALIZATION_LANGUAGES. Best-effort, see _generate_localizations.
-        localizations = await _generate_localizations(
-            llm, result_json["title_variants"][0]["text"], result_json["description"]
-        )
         chapters = _chapters(result_json, scene_starts)
 
-        # Spec 0008: a hard-limit break is sent back once - only the call
-        # whose fields broke (a new main answer also needs new translations,
-        # since they translate its title and description). A second break
-        # blocks the video at review; nothing is cut silently.
-        breaks = hard_breaks(_fields(video, result_json, chapters, localizations))
-        main_breaks = [b for b in breaks if not b.field.startswith("localizations.")]
-        local_breaks = [b for b in breaks if b.field.startswith("localizations.")]
+        # Spec 0008: a hard-limit break is sent back once; a second break
+        # blocks the video at review. Nothing is cut silently. The main
+        # answer is checked before it is translated, so a break never pays
+        # for translations of a text about to be replaced (review r1, I-1).
         regenerated = []
+        main_breaks = hard_breaks(_fields(video, result_json, chapters, None))
         if main_breaks:
             result_json = await llm.generate_json(
                 prompt=prompt + _fix_note(main_breaks),
@@ -355,15 +360,29 @@ async def run_metadata_gen() -> str | None:
             )
             chapters = _chapters(result_json, scene_starts)
             regenerated.append("metadata")
-        if main_breaks or local_breaks:
-            localizations = await _generate_localizations(
-                llm,
-                result_json["title_variants"][0]["text"],
-                result_json["description"],
-                _fix_note(local_breaks) if local_breaks else "",
-            )
+
+        # Localize the actual title uploader will use (title_variants[0] -
+        # see services/uploader/generator.py) + the description, into
+        # LOCALIZATION_LANGUAGES. Best-effort, see _generate_localizations.
+        title, description = result_json["title_variants"][0]["text"], result_json["description"]
+        localizations = await _generate_localizations(llm, title, description)
+        local_breaks = localization_breaks(localizations)
+        dropped = []
+        if local_breaks:
+            localizations = await _generate_localizations(llm, title, description, _translation_fix(local_breaks))
             regenerated.append("localizations")
+            # Still breaking after its retry: only that language goes, listed
+            # as a warning - never the whole video over one translation
+            # (amended at triage, review r1 M-2).
+            dropped = localization_breaks(localizations)
+            if dropped:
+                gone = {b.field.split(".")[1] for b in dropped}
+                localizations = {k: v for k, v in localizations.items() if k not in gone} or None
         validation = validate(_fields(video, result_json, chapters, localizations))
+        if dropped:
+            validation["warnings"] += [f"{b} - language dropped" for b in dropped]
+            if validation["status"] == "passed":
+                validation["status"] = "warnings"
 
         video.metadata_titles = result_json["title_variants"]
         video.metadata_description = result_json["description"]

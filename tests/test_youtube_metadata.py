@@ -48,20 +48,20 @@ def test_a_valid_video_passes():
 @pytest.mark.parametrize("length, breaks", [(100, False), (101, True)])
 def test_title_100_characters(length, breaks):
     v = video(metadata_titles=[{"text": "a" * length, "keyword": "a"}, {"text": "b", "keyword": "b"}])
-    assert any(b.startswith("title_variants[0].text: 101 > 100") for b in hard(v)) is breaks
+    assert any(b.startswith("title_variants[0].text:") for b in hard(v)) is breaks
 
 
 @pytest.mark.parametrize("field", ["shorts_title"])
 @pytest.mark.parametrize("length, breaks", [(100, False), (101, True)])
 def test_short_title_100_characters(field, length, breaks):
     v = video(shorts_title="s" * length)
-    assert any(b.startswith("shorts_title: 101 > 100") for b in hard(v)) is breaks
+    assert any(b.startswith("shorts_title:") for b in hard(v)) is breaks
 
 
 @pytest.mark.parametrize("length, breaks", [(100, False), (101, True)])
 def test_localized_title_100_characters(length, breaks):
     v = video(localizations={"fr": {"title": "é" * length, "description": "x"}})
-    assert any(b.startswith("localizations.fr.title: 101 > 100") for b in hard(v)) is breaks
+    assert any(b.startswith("localizations.fr.title:") for b in hard(v)) is breaks
 
 
 def _description_of_bytes(total: int, v) -> str:
@@ -148,12 +148,13 @@ def test_title_60_characters(length, warns):
     v = video()
     v.metadata_titles[0]["text"] = "why you procrastinate " + "a" * (length - 22)
     assert len(v.metadata_titles[0]["text"]) == length
-    assert any(w.startswith("title_variants[0].text: 61 > 60") for w in warn(v)) is warns
+    assert any(w.startswith("title_variants[0].text:") for w in warn(v)) is warns
 
 
 @pytest.mark.parametrize("length, warns", [(60, False), (61, True)])
 def test_short_title_60_characters(length, warns):
-    assert any(w.startswith("shorts_title: 61 > 60") for w in warn(video(shorts_title="s" * length))) is warns
+    assert any(w.startswith("shorts_title:") and "characters" in w
+               for w in warn(video(shorts_title="s" * length))) is warns
 
 
 @pytest.mark.parametrize("count, warns", [(9, True), (10, False), (15, False), (16, True)])
@@ -198,3 +199,9 @@ def test_channel_rules_only_warn():
     v = video(metadata_tags=["one"])
     result = ym.validate(v)
     assert result["status"] == "warnings" and result["hard"] == []
+
+
+def test_the_uploader_view_leaves_translations_out():
+    v = video(localizations={"fr": {"title": "é" * 101, "description": "x"}})
+    assert any(b.startswith("localizations.fr.title:") for b in hard(v))
+    assert ym.hard_breaks(v, include_localizations=False) == []

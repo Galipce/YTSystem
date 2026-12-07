@@ -71,11 +71,12 @@ async def test_a_hard_break_is_sent_back_once_and_a_valid_second_answer_passes(m
     # AC-3
     first = broken(shorts_title="s" * 101)
     video, session, llm = await _run(monkeypatch, [first, GOOD])
-    assert [c[0] for c in llm.calls] == ["main", "local", "main", "local"]
-    assert "shorts_title: 101 > 100 characters" in llm.calls[2][1]  # the fix request names the break
+    # Checked before translating: the broken answer is never translated (review r1, I-1).
+    assert [c[0] for c in llm.calls] == ["main", "main", "local"]
+    assert "shorts_title: 101 > 100 characters" in llm.calls[1][1]  # the fix request names the break
     assert video.metadata_validation["status"] == "passed"
     assert video.shorts_title == GOOD["shorts_title"]
-    assert "regenerated: metadata, localizations" in session.added[-1].reason
+    assert "regenerated: metadata)" in session.added[-1].reason
 
 
 async def test_a_second_break_blocks_with_field_and_limit_and_nothing_is_cut(monkeypatch):
@@ -95,14 +96,30 @@ async def test_a_second_break_blocks_with_field_and_limit_and_nothing_is_cut(mon
     assert "blocked: title_variants[0].text: 120 > 100" in session.added[-1].reason
 
 
-async def test_an_over_long_translation_is_a_hard_break_not_clamped(monkeypatch):
-    # AC-3: the old 97 + "..." clamp is gone; only the translation call is repeated.
-    long_local = {"fr": {"title": "é" * 101, "description": "d"}}
+async def test_a_translation_still_too_long_drops_only_that_language(monkeypatch):
+    # AC-3 as amended (review r1, M-2): the old 97 + "..." clamp is gone; the
+    # translation call alone is repeated; a language still breaking is dropped
+    # and listed - the video is not blocked over one translation.
+    long_local = {"fr": {"title": "é" * 101, "description": "d"}, "de": {"title": "Gut", "description": "d"}}
     video, _, llm = await _run(monkeypatch, [GOOD], [long_local, long_local])
     assert [c[0] for c in llm.calls] == ["main", "local", "local"]
     assert "localizations.fr.title: 101 > 100 characters" in llm.calls[2][1]
-    assert video.localizations["fr"]["title"] == "é" * 101
-    assert video.metadata_validation["status"] == "blocked"
+    assert video.localizations == {"de": {"title": "Gut", "description": "d"}}  # fr dropped, nothing cut
+    result = video.metadata_validation
+    assert result["status"] == "warnings" and result["hard"] == []
+    assert "localizations.fr.title: 101 > 100 characters - language dropped" in result["warnings"]
+
+
+async def test_the_translation_fix_is_never_inside_the_text_to_translate(monkeypatch):
+    # Review r1, M-1: the instruction sits before "## Title", the description is verbatim.
+    long_local = {"hi": {"title": "t", "description": "क" * 1700}}
+    video, _, llm = await _run(monkeypatch, [GOOD], [long_local, GOOD_LOCAL])
+    retry = llm.calls[2][1]
+    instructions, text = retry.split("## Title", 1)
+    assert "## Instructions (not part of the text to translate)" in instructions
+    assert "localizations.hi.description: 5100 > 5000 bytes" in instructions
+    assert text.split("## Description\n\n", 1)[1] == GOOD["description"]
+    assert video.metadata_validation["status"] == "passed"
 
 
 async def test_a_fixed_translation_passes(monkeypatch):
@@ -134,3 +151,24 @@ def test_the_schema_asks_for_a_keyword_per_variant():
 def test_the_v2_prompts_name_the_keyword_and_the_limits(slug):
     text = metadata_gen._prompt_path(slug).read_text(encoding="utf-8")
     assert "`keyword`" in text and "at most 100 characters" in text and "500 characters" in text
+
+
+async def test_a_failed_retry_of_the_translations_leaves_none(monkeypatch):
+    # Review r1, I-2 (noise, pinned): best-effort - no translations, video not blocked.
+    long_local = {"fr": {"title": "é" * 101, "description": "d"}}
+
+    class Failing(ScriptedLLM):
+        async def generate_json(self, prompt, schema, **kwargs):
+            if schema is metadata_gen.LOCALIZATION_SCHEMA and len([c for c in self.calls if c[0] == "local"]) == 1:
+                self.calls.append(("local", prompt))
+                raise RuntimeError("translation failed")
+            return await super().generate_json(prompt, schema, **kwargs)
+
+    video = _assembled_video()
+    session = _FakeSession(video)
+    _wire(monkeypatch, session)
+    monkeypatch.setattr(metadata_gen, "LLMClient", Failing([GOOD], [long_local]))
+    monkeypatch.setattr(metadata_gen, "_generate_localizations", REAL_LOCALIZATIONS)
+    await metadata_gen.run_metadata_gen()
+    assert video.localizations is None
+    assert video.metadata_validation["status"] == "passed"
