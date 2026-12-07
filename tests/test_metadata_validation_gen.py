@@ -172,3 +172,18 @@ async def test_a_failed_retry_of_the_translations_leaves_none(monkeypatch):
     await metadata_gen.run_metadata_gen()
     assert video.localizations is None
     assert video.metadata_validation["status"] == "passed"
+
+
+async def test_all_languages_dropped_leaves_none(monkeypatch):
+    # Review r2, I-1(b): nothing usable left is stored as no translations, not {}.
+    long_local = {"fr": {"title": "é" * 101, "description": "d"}}
+    video, _, _ = await _run(monkeypatch, [GOOD], [long_local, long_local])
+    assert video.localizations is None
+    assert video.metadata_validation["status"] == "warnings"
+
+
+def test_the_validation_column_never_stores_json_null():
+    # Review r2, I-1(a): JSON null would hide a video from the uploader's claim.
+    from shared.models import Video
+
+    assert Video.metadata_validation.type.none_as_null is True

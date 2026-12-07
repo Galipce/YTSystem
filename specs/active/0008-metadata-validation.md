@@ -36,7 +36,8 @@ changing any channel setting automatically.
    pass 5000 bytes with a normal English description). The uploader sends no breaking language.
 4. Channel-rule breaks do not block: the video goes to review with each break listed as a warning.
 5. The uploader checks the hard limits again right before sending; a break stops that upload with the
-   reason in the video's history and an alert, and nothing is sent to YouTube.
+   reason in the video's history and an alert, and nothing is sent to YouTube. Translations excepted
+   (amended, M-2, see requirement 3): a breaking language is not sent and does not stop the upload.
 6. The review card shows the validation result per video: passed, warnings (listed), or blocked
    (listed).
 7. A read-only channel audit command reports, per channel, a checklist with pass / attention per item:
@@ -86,7 +87,8 @@ changing any channel setting automatically.
   language, listed as a warning (amended, M-2).
 - [ ] AC-4 — Channel-rule breaks reach review as warnings and do not block.
 - [ ] AC-5 — A blocked video is never uploaded, even when approved; the uploader's own check stops an
-  upload with a hard-limit break before any YouTube call, records the reason and alerts.
+  upload with a hard-limit break before any YouTube call, records the reason and alerts; a breaking
+  translation is left out of what is sent and does not stop the upload (amended, M-2).
 - [ ] AC-6 — The review card shows passed / warnings / blocked / not validated with the listed
   reasons, as text.
 - [ ] AC-7 — The audit command prints the checklist of requirement 7 from YouTube's answers, changes

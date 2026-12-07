@@ -156,7 +156,8 @@ def _card(validation):
     ({"status": "warnings", "hard": [], "warnings": ["tags: 3 tags, expected 10-15", "x: y"]},
      ["Metadata: 2 warnings", "Warning: tags: 3 tags, expected 10-15", "Warning: x: y"]),
     ({"status": "blocked", "hard": ['description: contains "<"'], "warnings": []},
-     ["Metadata: blocked", "Blocked: description: contains &#34;&lt;&#34;", "Approving will not upload"]),
+     ["Metadata: blocked", "Blocked: description: contains &#34;&lt;&#34;", "Approving will not upload",
+      "a fixed version needs a new generation"]),
 ])
 def test_the_review_card_shows_the_result_as_text(validation, texts):
     html = _render([_card(validation)])
