@@ -834,7 +834,8 @@ async def run_asset_gen() -> str | None:
     scene_manifest = []
     for i, scene in enumerate(breakdown["scenes"]):
         if targeted and i not in targeted and i < len(prior_scenes):
-            scene_manifest.append(await _keep_scene(tts, prior_scenes[i], i, voice_id, video_dir, audio_ext))
+            prior_scenes[i] = await _keep_scene(tts, prior_scenes[i], i, voice_id, video_dir, audio_ext)
+            scene_manifest.append(prior_scenes[i])
             continue
         stock_pick = await _pick_stock_asset(
             pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug,

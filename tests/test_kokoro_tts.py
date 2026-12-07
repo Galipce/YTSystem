@@ -169,8 +169,10 @@ async def test_a_targeted_repair_never_keeps_another_voice(kokoro, tmp_path):
     import inspect
 
     source = inspect.getsource(generator.run_asset_gen)
-    assert "_keep_scene(" in source, "the targeted branch must re-check kept scenes"
-    assert "scene_manifest.append(prior_scenes[i])" not in source
+    # every kept scene passes through _keep_scene before it is appended
+    assert "prior_scenes[i] = await _keep_scene(tts, prior_scenes[i], i, voice_id, video_dir, audio_ext)" in source
+    keep_at = source.index("prior_scenes[i] = await _keep_scene(")
+    assert source.index("scene_manifest.append(prior_scenes[i])") > keep_at
 
 
 def test_narration_clients_are_built_only_in_narration_tts():
