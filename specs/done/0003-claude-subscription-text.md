@@ -1,6 +1,6 @@
 # Spec 0003 — Text generation on the owner's Claude subscription
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0003-plan.md`
 - Self-critique: done
@@ -64,43 +64,43 @@ none — no user interface (Telegram alerts are text messages; their wording is 
   of the tool default — Galip Badem, 2026-12-07.
 
 ## Acceptance criteria
-- [ ] AC-1 — With the subscription setting and API, NVIDIA and proxy keys all present in a test
+- [x] AC-1 — With the subscription setting and API, NVIDIA and proxy keys all present in a test
   environment, a script, metadata and translation request each start the tool with model Haiku
   5.5 and the subscription token (medium effort for the script, low for the others); nothing
   reaches the API, build.nvidia.com or the proxy.
-- [ ] AC-2 — On the subscription path, an environment with an Anthropic API key fails at startup
+- [x] AC-2 — On the subscription path, an environment with an Anthropic API key fails at startup
   with a message naming that key; with no subscription token, a text request fails naming the
   token and the tool is never started.
-- [ ] AC-3 — A JSON task whose first answer does not parse is asked a second time; two unparsable
+- [x] AC-3 — A JSON task whose first answer does not parse is asked a second time; two unparsable
   answers fail the job; a parsable answer is returned as the task's data.
-- [ ] AC-4 — With the concurrency setting at 1, two simultaneous requests never run the tool at the
+- [x] AC-4 — With the concurrency setting at 1, two simultaneous requests never run the tool at the
   same time.
-- [ ] AC-5 — Requests up to the allowance pass; the request that reaches 80% triggers exactly one
+- [x] AC-5 — Requests up to the allowance pass; the request that reaches 80% triggers exactly one
   alert that day, also when two requests cross it together; a failed alert is sent by the next
   request; at the allowance a new request is refused naming the allowance without starting the
   tool, with exactly one alert that day; the count survives a restart.
-- [ ] AC-6 — On the next UTC day, and after the allowance is raised, requests pass again and the
+- [x] AC-6 — On the next UTC day, and after the allowance is raised, requests pass again and the
   alerts can fire again.
-- [ ] AC-7 — A usage-limit answer from the tool fails the job on the first attempt, sends one alert
+- [x] AC-7 — A usage-limit answer from the tool fails the job on the first attempt, sends one alert
   with the reported reset time, and refuses later requests without starting the tool until that
   time; after it, requests pass. With no reset time reported, requests are refused for one hour.
-- [ ] AC-8 — A sign-in failure fails on the first attempt with a renew-the-token message; a crash,
+- [x] AC-8 — A sign-in failure fails on the first attempt with a renew-the-token message; a crash,
   timeout or overload answer is retried.
-- [ ] AC-9 — Switching the setting back to the API path leaves spec 0002's tests green and the
+- [x] AC-9 — Switching the setting back to the API path leaves spec 0002's tests green and the
   monthly ledger in use; on the subscription path the monthly ledger is never written.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 2 (self-critique fold-in; effort amendment at plan approval) |
+| Fix rounds | 3 (fix-1 review r1, fix-2 review r2, fix-3 verify) |
+| Review findings: real / noise / deferred | 9 / 2 / 1 (B-11) |
+| Regressions introduced | 0 |
+| Bugs escaped to production | 0 so far (not deployed) |
