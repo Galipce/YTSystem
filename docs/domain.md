@@ -87,7 +87,9 @@ better place, one spec at a time.
   classifies the cause (hook / thumbnail / topic / retention_pacing / …) and writes a lesson for `idea_gen`.
 - **BR-11 Niche scoring (0–100):** demand 25 · competition weakness 20 · RPM/geo value 20 ·
   producibility 15 · policy risk (inverse) 10 · multi-language scalability 10. Score ≥ 70 → pilot
-  channel (10-video experiment) → revise with real metrics.
+  channel (10-video experiment) → revise with real metrics. **Superseded by ADR 0021 (2026-12-07):**
+  gates (AI-made & earning, high-CPM audience, policy fit) → measured evidence → 4-video pilot; the
+  weighted score is informational until `niche_analyzer` is rebuilt. Plan: `docs/roadmap.md`.
 - **BR-12 Metadata:** title ≤ 60 chars, keyword first; description's first two lines matter most;
   chapters from real ffprobe timestamps (the LLM never invents timestamps); natural writing in the
   target language; A/B title/thumbnail pairs for YouTube "Test & Compare".
