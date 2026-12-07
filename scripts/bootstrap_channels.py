@@ -50,8 +50,8 @@ DELTA_LEDGER_WORDS_FLOOR = 1400
 # for that channel. No two channels may share a voice (an inauthentic-content
 # signal). Written to tts_voice_id when TTS_PROVIDER=kokoro.
 KOKORO_VOICES: dict[str, str | None] = {
-    "mind_patterns": None,
-    "delta_ledger": None,
+    "mind_patterns": "af_heart",   # owner, 2026-12-07, from the samples
+    "delta_ledger": "am_michael",  # owner, 2026-12-07, from the samples
 }
 
 
