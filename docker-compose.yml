@@ -54,6 +54,20 @@ services:
       redis:
         condition: service_healthy
 
+  # Spec 0003 / ADR 0023: the only container that runs the Claude Code CLI and
+  # holds CLAUDE_CODE_OAUTH_TOKEN. No published port - the text services reach
+  # it on the compose network. Refuses to start when ANTHROPIC_API_KEY is set.
+  claude_text:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/claude_text/Dockerfile
+    env_file: .env
+    mem_limit: 768m
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   scheduler:
     restart: unless-stopped
     build:
