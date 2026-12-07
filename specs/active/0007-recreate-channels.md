@@ -1,6 +1,6 @@
 # Spec 0007 — Re-create the channels on the home server
 
-- Status: Shipped
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0007-plan.md`
 - Self-critique: done
@@ -73,41 +73,37 @@ with another channel (refused); access refused / expired (written, stays paused,
   verification never leaves the channel un-paused.
 
 ## Acceptance criteria
-- [x] AC-1 — Running setup twice on an empty database yields exactly one Mind Patterns and one Delta
+- [ ] AC-1 — Running setup twice on an empty database yields exactly one Mind Patterns and one Delta
   Ledger row with the specified settings; Mind Patterns carries its Kokoro voice and paused status;
   Delta Ledger is placeholder with no YouTube access.
-- [x] AC-2 — With Mind Patterns' keys missing, setup refuses for it and writes nothing for it; with
+- [ ] AC-2 — With Mind Patterns' keys missing, setup refuses for it and writes nothing for it; with
   its keys equal to Delta Ledger's, setup refuses both.
-- [x] AC-3 — Setup output and logs show only "set" / "missing" for every credential, never a value
+- [ ] AC-3 — Setup output and logs show only "set" / "missing" for every credential, never a value
   (checked with known fake values).
-- [x] AC-4 — Verification makes one read-only YouTube call per channel and reports title and handle;
+- [ ] AC-4 — Verification makes one read-only YouTube call per channel and reports title and handle;
   a refused access is reported and the channel stays paused; the activate option un-pauses only
   after a successful verification in the same run, and is refused otherwise.
-- [x] AC-5 — Import adds the channel's published videos (id, title, date) without any YouTube Data
+- [ ] AC-5 — Import adds the channel's published videos (id, title, date) without any YouTube Data
   API call; a second run adds none; an imported video is never picked up by any production stage,
   review or upload.
-- [x] AC-6 — Idea generation's past-video context for the channel includes imported titles.
-- [x] AC-7 — `docs/domain.md` BR-5 states "In production" consent and the actual upload privacy;
+- [ ] AC-6 — Idea generation's past-video context for the channel includes imported titles.
+- [ ] AC-7 — `docs/domain.md` BR-5 states "In production" consent and the actual upload privacy;
   the channel-setup docs tell the owner the consent-screen step and the token-tool container run.
-- [x] AC-8 — Live: on the home server Mind Patterns is verified and its published videos are
-  imported (split at ship, 2026-12-08: 64 imported, channel id `UC8XXdy9yjD9D41shuDTrhPQ`; evidence in
-  the plan).
-- [ ] ~~AC-9 — Live: after the owner un-pauses Mind Patterns, one pilot video reaches human
-  review.~~ → moved to spec 0008 — Galip Badem, 2026-12-08, the owner asked for a full metadata
-  validation and channel audit before any production; the pilot is that spec's last step.
+- [ ] AC-8 — Live: on the home server Mind Patterns is verified, its published videos are imported,
+  and after the owner un-pauses it one pilot video reaches human review.
 
 ## Definition of Done
-- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [x] `scripts/check` green
-- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [x] Docs / ADRs updated if behavior or architecture changed
-- [x] Spec moved to `specs/done/` (it becomes immutable there)
+- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [ ] `scripts/check` green
+- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [ ] Docs / ADRs updated if behavior or architecture changed
+- [ ] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | 2 (activate option at PLAN — no dashboard pause control; AC-8 split at ship, pilot moved to 0008) |
-| Fix rounds | 3 (fix-1 review r1; fix-2 review r2, test only; fix-3 VERIFY r1, test + docs) |
-| Review findings: real / noise / deferred | 10 / 4 / 0 (+ VERIFY: 2 real, 1 noise) |
-| Regressions introduced | 0 |
-| Bugs escaped to production | 0 so far (setup + import ran live; pipeline not started) |
+| Spec revisions | |
+| Fix rounds | |
+| Review findings: real / noise / deferred | |
+| Regressions introduced | |
+| Bugs escaped to production | |
