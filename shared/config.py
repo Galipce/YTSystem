@@ -46,8 +46,19 @@ class Settings(BaseSettings):
     # whatever anthropic_base_url / nvidia_api_key say. "legacy" = the routed /
     # NIM behaviour documented below, unchanged. Vision is NOT switched by
     # this (spec 0004): it keeps following anthropic_base_url.
-    text_provider: Literal["legacy", "anthropic"] = "legacy"  # anything else fails at startup
+    text_provider: Literal["legacy", "anthropic", "claude_code"] = "legacy"  # anything else fails at startup
     claude_text_model: str = "claude-haiku-5-5"
+    # Spec 0003 / ADR 0023. "claude_code" = every text request goes to the
+    # claude_text service, which runs the unmodified Claude Code CLI on the
+    # owner's subscription (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`).
+    # That host must not carry ANTHROPIC_API_KEY: in -p mode an API key
+    # silently replaces the subscription (claude_text refuses to start).
+    claude_text_url: str = "http://claude_text:8100"
+    claude_code_oauth_token: str = ""
+    claude_daily_request_cap: int = 100      # attempts per UTC day, all services
+    claude_max_concurrent: int = 1           # CLI runs at the same time, system-wide
+    claude_call_timeout_s: float = 300.0     # one CLI run; past it the process is killed
+    claude_wait_timeout_s: float = 900.0     # a client's wait for its turn + the run
     # Hard monthly ceiling for the anthropic text path, in USD (UTC month).
     # Telegram alert at 70%; at the ceiling new text requests are refused.
     anthropic_monthly_cap_usd: float = 15.0

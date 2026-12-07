@@ -216,6 +216,31 @@ class LlmSpendMonth(Base):
     alert_cap_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class LlmUsageDay(Base):
+    """Claude Code CLI attempts in one UTC day on the subscription path (spec
+    0003, ADR 0023). Written only by shared/llm_allowance.py, with the same
+    single-row statements and alert claims as LlmSpendMonth."""
+
+    __tablename__ = "llm_usage_days"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)  # "YYYY-MM-DD", UTC
+    requests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    alert_80_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    alert_cap_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class LlmPause(Base):
+    """Single row (id=1): until when the subscription's usage limit holds text
+    work (spec 0003). Replaced on every new limit; its alert is claimed once."""
+
+    __tablename__ = "llm_pauses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    until: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    reason: Mapped[str] = mapped_column(String(300), nullable=False)
+    alert_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class VideoAnalytics(Base):
     """Real YouTube Analytics API pull for one uploaded video, one +48h/+7d
     window (CLAUDE.md section 6). analytics_collector writes these;
