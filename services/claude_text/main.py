@@ -29,8 +29,11 @@ from shared.llm_allowance import Allowance, AllowanceExhausted, SubscriptionPaus
 logger = logging.getLogger(__name__)
 
 PAUSE_WITHOUT_RESET = timedelta(hours=1)
-MAX_IMAGES = 4
-MAX_IMAGE_BASE64 = 8_000_000  # ~6 MB of image; the CLI's piped stdin is capped at 10 MB
+# One image per request - the contact sheet is all spec 0005 sends - so a
+# request's images can never add up past the CLI's 10 MB piped-stdin cap
+# (review round 2, L-2).
+MAX_IMAGES = 1
+MAX_IMAGE_BASE64 = 8_000_000  # ~6 MB of image
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 

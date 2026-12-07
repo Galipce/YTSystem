@@ -352,3 +352,13 @@ async def test_bad_images_are_refused_before_counting(token, allowance):
             reply = await generate(client, images=images)
             assert reply.status_code == 422, images
     assert starter.calls == [] and await allowance.used() == 0
+
+
+async def test_one_image_per_request(token, allowance):
+    # Review round 2, L-2: two large images could pass per-image limits and
+    # still overflow the CLI's stdin after being counted.
+    starter = FakeStarter()
+    async with gateway(starter, allowance) as client:
+        reply = await generate(client, images=[{"media_type": "image/jpeg", "data": "QUJD"}] * 2)
+    assert reply.status_code == 422
+    assert starter.calls == [] and await allowance.used() == 0
