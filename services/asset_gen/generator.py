@@ -1103,6 +1103,9 @@ async def backfill_shorts(video_id) -> bool:
         )
         return False
 
+    # Same provider choice as run_asset_gen: on TTS_PROVIDER=kokoro the Shorts
+    # cut is spoken in the channel's Kokoro voice (review round 1, L-1).
+    tts, audio_ext = _narration_tts(channel)
     video_dir = MEDIA_ROOT / str(video_id)
     llm = LLMClient()
     breakdown = await llm.generate_json(
@@ -1116,8 +1119,6 @@ async def backfill_shorts(video_id) -> bool:
         logger.warning("asset_gen: backfill for %s produced no Shorts scenes", video_id)
         return False
 
-    tts = nvidia_tts.NvidiaTTS() if nvidia_tts.configured() else TTSClient()
-    audio_ext = getattr(tts, "AUDIO_EXT", "mp3")
 
     shorts_scene_manifest = []
     for i, shorts_scene in enumerate(shorts_scenes):
