@@ -178,8 +178,12 @@ async def test_request_over_cap_is_refused_without_calling_anthropic(production,
         api_error(anthropic.BadRequestError, 400, "Your credit balance is too low to access the Anthropic API."),
         api_error(anthropic.AuthenticationError, 401, "invalid x-api-key"),
         api_error(anthropic.BadRequestError, 400, "invalid_request_error: max_tokens"),
+        api_error(anthropic.PaymentRequiredError, 402, "billing unavailable"),
+        api_error(anthropic.RequestTooLargeError, 413, "request_too_large"),
+        api_error(anthropic.UnprocessableEntityError, 422, "unprocessable"),
+        api_error(anthropic.EnforcedSpendLimitReachedError, 429, "spend limit reached"),
     ],
-    ids=["no-credit", "bad-key", "invalid-request"],
+    ids=["no-credit", "bad-key", "invalid-request", "402", "413", "422", "spend-limit-429"],
 )
 async def test_permanent_errors_fail_once_transient_are_retried(production, ledger, error):
     fake = FakeAnthropic([error, reply()])
@@ -193,8 +197,9 @@ async def test_permanent_errors_fail_once_transient_are_retried(production, ledg
     [
         api_error(anthropic.RateLimitError, 429, "rate_limit_error"),
         api_error(anthropic.InternalServerError, 529, "overloaded_error"),
+        anthropic.APIConnectionError(request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages")),
     ],
-    ids=["rate-limit", "overloaded"],
+    ids=["rate-limit", "overloaded", "connection"],
 )
 async def test_transient_errors_are_retried(production, ledger, error):
     fake = FakeAnthropic([error, reply()])

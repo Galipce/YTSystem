@@ -10,11 +10,14 @@ import logging
 import re
 
 from anthropic import (
+    APIConnectionError,
     AsyncAnthropic,
-    AuthenticationError,
-    BadRequestError,
-    NotFoundError,
-    PermissionDeniedError,
+    ContractSpendLimitReachedError,
+    EnforcedSpendLimitReachedError,
+    InternalServerError,
+    RampLimitExceededError,
+    RateLimitError,
+    RequestTimeoutError,
 )
 
 from shared import llm_spend, nvidia_client
@@ -330,20 +333,32 @@ class ClaudeRefusal(RuntimeError):
     """stop_reason == "refusal": asking the same prompt again will not help."""
 
 
-# Claude text path (TEXT_PROVIDER=anthropic, spec 0002): errors no retry can
-# fix. Anthropic answers "credit balance is too low" as a 400 BadRequestError.
-# Rate limits, 5xx/529 overloaded, timeouts, connection errors and parse
-# failures are not listed - they keep the second attempt.
-_CLAUDE_NO_RETRY = (
-    BadRequestError,
-    AuthenticationError,
-    PermissionDeniedError,
-    NotFoundError,
+# Claude text path (TEXT_PROVIDER=anthropic, spec 0002, requirement 7): an
+# allow-list of what may get the second attempt; every other error fails at
+# once. Anthropic answers "credit balance is too low" as a 400, a linked
+# organisation's billing limit as a 402 - neither is listed. The account
+# spend / ramp limits arrive as RateLimitError subclasses but never clear on
+# retry, so they are carved out (review round 1, L-1).
+_CLAUDE_NEVER_RETRY = (
     llm_spend.SpendCapReached,
-    llm_spend.UnpricedModel,
+    llm_spend.UnpricedModel,  # a ValueError, so it must win over the parse-failure rule
     ClaudeRefusal,
     MissingAnthropicKey,
+    EnforcedSpendLimitReachedError,
+    ContractSpendLimitReachedError,
+    RampLimitExceededError,
 )
+_CLAUDE_RETRY = (
+    RateLimitError,
+    InternalServerError,  # 5xx, 529 overloaded
+    RequestTimeoutError,  # 408
+    APIConnectionError,  # incl. APITimeoutError
+    ValueError,  # unparseable JSON or missing required keys (JSONDecodeError is a ValueError)
+)
+
+
+def _claude_retryable(exc: Exception) -> bool:
+    return not isinstance(exc, _CLAUDE_NEVER_RETRY) and isinstance(exc, _CLAUDE_RETRY)
 
 
 def _response_text(response) -> str:
@@ -422,8 +437,8 @@ class LLMClient:
     async def _generate_json_claude(
         self, prompt: str, schema: dict, system: str | None, max_tokens: int, effort: str
     ) -> dict:
-        """One model, no fallback chain (ADR 0022): a permanent error fails at
-        once, anything else gets one more attempt."""
+        """One model, no fallback chain (ADR 0022): only a transient error
+        (_claude_retryable) gets one more attempt; anything else fails at once."""
         last_exc: Exception | None = None
         for attempt in range(2):
             try:
@@ -436,9 +451,9 @@ class LLMClient:
                 )
                 result = json.loads(_response_text(response), strict=False)
                 return _require_schema_keys(result, schema)
-            except _CLAUDE_NO_RETRY:
-                raise
             except Exception as exc:
+                if not _claude_retryable(exc):
+                    raise
                 last_exc = exc
                 logger.warning("llm_client: Claude generate_json failed (attempt %d/2): %s", attempt + 1, exc)
                 if attempt == 0:
