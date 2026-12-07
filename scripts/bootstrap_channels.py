@@ -45,8 +45,35 @@ DELTA_LEDGER_WORDS_MIN = 1700
 DELTA_LEDGER_WORDS_MAX = 2450
 DELTA_LEDGER_WORDS_FLOOR = 1400
 
+# Spec 0004: each channel's Kokoro voice, chosen by the owner from the samples
+# (scripts/kokoro_samples.py). None = not chosen yet - narration then refuses
+# for that channel. No two channels may share a voice (an inauthentic-content
+# signal). Written to tts_voice_id when TTS_PROVIDER=kokoro.
+KOKORO_VOICES: dict[str, str | None] = {
+    "mind_patterns": None,
+    "delta_ledger": None,
+}
+
+
+def check_kokoro_voices(voices: dict[str, str | None]) -> None:
+    """Refuse a setup that gives two channels the same voice."""
+    seen: dict[str, str] = {}
+    for slug, voice in voices.items():
+        if not voice:
+            continue
+        if voice in seen:
+            raise ValueError(f"Kokoro voice {voice!r} is set for both {seen[voice]!r} and {slug!r}")
+        seen[voice] = slug
+
+
+def apply_voice(channel, slug: str) -> None:
+    """On the Kokoro path the channel carries its chosen Kokoro voice."""
+    if settings.tts_provider == "kokoro":
+        channel.tts_voice_id = KOKORO_VOICES.get(slug)
+
 
 async def main() -> None:
+    check_kokoro_voices(KOKORO_VOICES)  # before anything is written
     async with get_session() as session:
         mind_patterns = (
             await session.execute(select(Channel).where(Channel.slug == "mind_patterns"))
@@ -65,6 +92,7 @@ async def main() -> None:
         mind_patterns.youtube_playlist_id_all_episodes = settings.youtube_playlist_id_all_episodes
         mind_patterns.youtube_category_id = MIND_PATTERNS_CATEGORY_ID
         mind_patterns.tts_voice_id = MIND_PATTERNS_TTS_VOICE_ID
+        apply_voice(mind_patterns, "mind_patterns")
         mind_patterns.thumbnail_accent_color = MIND_PATTERNS_ACCENT_COLOR
         mind_patterns.script_target_words_min = MIND_PATTERNS_WORDS_MIN
         mind_patterns.script_target_words_max = MIND_PATTERNS_WORDS_MAX
@@ -84,6 +112,7 @@ async def main() -> None:
         delta_ledger.script_target_words_min = DELTA_LEDGER_WORDS_MIN
         delta_ledger.script_target_words_max = DELTA_LEDGER_WORDS_MAX
         delta_ledger.script_min_words_hard_floor = DELTA_LEDGER_WORDS_FLOOR
+        apply_voice(delta_ledger, "delta_ledger")
         # youtube_client_id/secret/refresh_token/playlist_id and
         # tts_voice_id stay NULL until the real channel + OAuth client +
         # voice choice exist - status flips to "active" at that point.
