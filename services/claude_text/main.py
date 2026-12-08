@@ -12,6 +12,7 @@ Internal network only - no published port.
 
 import asyncio
 import logging
+import math
 import os
 import tempfile
 from collections.abc import Callable, Mapping
@@ -56,9 +57,10 @@ class GenerateRequest(BaseModel):
     # Spec 0005: [{"media_type": "image/jpeg", "data": "<base64>"}]
     images: list[ImageIn] | None = Field(default=None, max_length=MAX_IMAGES)
     # Spec 0010: a longer limit for one request, capped by CLAUDE_CALL_TIMEOUT_MAX_S.
-    # Non-finite values are a 422 before anything is counted: NaN slipped past min/max
-    # (review round 1, L-1).
-    time_limit_s: float | None = Field(default=None, allow_inf_nan=False)
+    # A non-finite value is refused in the handler before anything is counted (review round 1,
+    # L-1); pydantic's own finite check cannot be used: FastAPI's 422 body echoes the input and
+    # NaN is not JSON.
+    time_limit_s: float | None = None
 
 
 def _run_limit(requested: float | None) -> float:
@@ -107,6 +109,8 @@ def create_app(
                 "CLAUDE_CODE_OAUTH_TOKEN is not set - run `claude setup-token` and put the token in "
                 ".env; no other provider is used instead",
             )
+        if request.time_limit_s is not None and not math.isfinite(request.time_limit_s):
+            return _refusal(422, "invalid_request", "time_limit_s must be a finite number of seconds")
         effort = request.effort if request.effort in EFFORTS else "low"
         async with turn:
             # uvicorn keeps running a request whose client has gone; a caller that
