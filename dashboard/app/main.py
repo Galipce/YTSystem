@@ -13,6 +13,7 @@ from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_session
 from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
+from shared.queue import trigger_idea_gen_if_room
 from services.uploader.generator import upload_shorts_by_id, upload_video_by_id
 
 LOOKBACK = timedelta(days=7)
@@ -419,4 +420,8 @@ async def reject_video(video_id: str, reason: str = Form(...)):
             )
         )
         await session.commit()
+        channel_id = video.channel_id
+    # Spec 0011, requirement 5: the owner's reject starts the channel's next
+    # video under the limits; after the day's 2 it waits for 00:00 UTC.
+    await trigger_idea_gen_if_room(channel_id)
     return RedirectResponse("/review", status_code=303)

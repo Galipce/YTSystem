@@ -1,9 +1,14 @@
+import logging
+from datetime import datetime, timezone
+
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
 from sqlalchemy import func, select
 from sqlalchemy.sql.expression import ColumnExpressionArgument
 
 from shared.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 def redis_settings() -> RedisSettings:
@@ -72,55 +77,93 @@ async def enqueue_up_to(function_name: str, queue_name: str, max_concurrent: int
     return dispatched
 
 
-async def trigger_idea_gen_if_room(channel_id, max_in_flight: int = 5) -> int:
-    """Tops this channel up to max_in_flight videos in active production,
-    queueing one idea per free slot and returning how many were queued. Without this,
-    idea_gen's 6h cron kept creating a new video per channel regardless
-    of how backed up that channel's own pipeline already was - found
-    live 2026-08-24: one channel had accumulated 32 REJECTED + a dozen
-    more sitting mid-pipeline while still getting a fresh idea every 6h,
-    burning LLM budget on ideas that would just sit unworked for a long
-    time.
+# Spec 0011: the states in which a video still uses its channel's automated
+# production. PENDING_REVIEW and later belong to the owner (or are dead).
+IN_PRODUCTION_STATES = (
+    "IDEA",
+    "SCRIPTED",
+    "ORIGINALITY_PASSED",
+    "ASSETS_READY",
+    "ASSEMBLED",
+    "METADATA_READY",
+)
+WAITING_STATES = ("PENDING_REVIEW", "APPROVED")
 
-    "In production" deliberately excludes PENDING_REVIEW/APPROVED/
-    UPLOADED/PUBLISHED/ANALYZED/REJECTED - those states are no longer
-    consuming this channel's automated-production capacity (a human has
-    it, or it's dead), so they free a slot. Called from two event points
-    (metadata_gen reaching PENDING_REVIEW, quality_gate rejecting) so a
-    freed slot gets refilled immediately rather than waiting for the
-    next 6h cron tick, which stays in place as the cadence ceiling/
-    backstop, same reasoning as every other stage's chained trigger.
+
+def utc_midnight(now: datetime) -> datetime:
+    now = now.astimezone(timezone.utc)
+    return now.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+async def production_hold(session, channel_id, now: datetime | None = None) -> str | None:
+    """Why this channel may not start a video now, or None when it may (spec 0011).
+
+    Checked in order:
+    1. a video already in production (requirement 1, one at a time);
+    2. the daily limit: distinct videos that reached PENDING_REVIEW since
+       00:00 UTC, whatever happened to them afterwards (requirement 3);
+    3. the waiting limit: videos in review, or approved and not uploaded
+       (requirement 4).
+    """
+    from shared.models import StateTransition, Video, VideoState
+
+    now = now or datetime.now(timezone.utc)
+    in_production = await session.scalar(
+        select(func.count()).select_from(Video).where(
+            Video.channel_id == channel_id,
+            Video.state.in_([VideoState(s) for s in IN_PRODUCTION_STATES]),
+        )
+    )
+    if (in_production or 0) >= settings.production_in_flight_limit:
+        return "in production"
+
+    reviewed_today = await session.scalar(
+        select(func.count(func.distinct(StateTransition.video_id)))
+        .select_from(StateTransition)
+        .join(Video, Video.id == StateTransition.video_id)
+        .where(
+            Video.channel_id == channel_id,
+            StateTransition.to_state == VideoState.PENDING_REVIEW,
+            StateTransition.created_at >= utc_midnight(now),
+        )
+    )
+    if (reviewed_today or 0) >= settings.daily_review_limit:
+        return f"daily limit: {reviewed_today} reached review today (UTC), limit {settings.daily_review_limit}"
+
+    waiting = await session.scalar(
+        select(func.count()).select_from(Video).where(
+            Video.channel_id == channel_id,
+            Video.state.in_([VideoState(s) for s in WAITING_STATES]),
+        )
+    )
+    if (waiting or 0) >= settings.waiting_review_limit:
+        return f"waiting limit: {waiting} waiting for the owner, limit {settings.waiting_review_limit}"
+    return None
+
+
+async def trigger_idea_gen_if_room(channel_id, now: datetime | None = None) -> int:
+    """Queues this channel's next idea when production_hold allows it; returns
+    how many it queued (0 or 1). Every path that starts a video comes through
+    here: the 10-minute self-heal sweep, idea_gen's cron backstop, a video
+    reaching review, and every gate or owner rejection (spec 0011).
+
+    A daily or waiting hold is logged with the channel and the limit
+    (requirement 7); "in production" is the normal case and stays silent,
+    since the sweep runs every ten minutes against every channel.
+
+    Replaced 2026-12-08: the 2026-09-11 rule "keep 5 in flight per channel,
+    always" filled every free slot at once - on 2026-12-08 that created five
+    ideas in the same minute, which then queued 8-10 h at asset_gen.
     """
     from shared.db import get_session
-    from shared.models import Video, VideoState
+    from shared.models import Channel
 
-    in_flight_states = [
-        VideoState.IDEA,
-        VideoState.SCRIPTED,
-        VideoState.ORIGINALITY_PASSED,
-        VideoState.ASSETS_READY,
-        VideoState.ASSEMBLED,
-    ]
     async with get_session() as session:
-        count = await session.scalar(
-            select(func.count()).select_from(Video).where(Video.channel_id == channel_id, Video.state.in_(in_flight_states))
-        )
-    # Fills the channel up to max_in_flight rather than adding a single
-    # idea per call, and returns how many it queued.
-    #
-    # Adding one at a time only holds the cap when exactly one slot frees
-    # at a time. It does not survive the cases that actually happen here:
-    # a channel unpaused with a large backlog, several videos finishing
-    # together, or a bulk re-processing pass. Measured 2026-09-11 with
-    # both channels: delta_ledger sat at 1 in production and
-    # mind_patterns at 0 new ideas for a day, because each 6h tick added
-    # one and the pipeline drained faster than that.
-    #
-    # Explicit user instruction the same day: keep 5 in flight per
-    # channel, always.
-    room = max_in_flight - (count or 0)
-    if room <= 0:
-        return 0
-    for _ in range(room):
-        await enqueue("generate_idea", str(channel_id), queue_name="idea_gen")
-    return room
+        hold = await production_hold(session, channel_id, now)
+        if hold is not None:
+            if hold != "in production":
+                slug = await session.scalar(select(Channel.slug).where(Channel.id == channel_id))
+                logger.info("idea_gen held: channel=%s %s", slug or channel_id, hold)
+            return 0
+    await enqueue("generate_idea", str(channel_id), queue_name="idea_gen")
+    return 1

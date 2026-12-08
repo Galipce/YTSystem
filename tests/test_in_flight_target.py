@@ -1,55 +1,45 @@
-"""Every active channel is held at its in-flight target.
+"""Every active channel is checked for its next video on the ten-minute sweep.
 
-Adding one idea per call only holds a cap when exactly one slot frees at
-a time, which is not what happens here: a channel gets unpaused with a
-backlog, several videos finish together, or a bulk re-processing pass
-moves a batch at once.
-
-Measured 2026-09-11 with both channels live: delta_ledger sat at 1 video
-in production and mind_patterns produced no new idea for a full day,
-while both had room. The 6h cron and the two event points (a video
-reaching PENDING_REVIEW, a video being rejected) only ever refill a slot
-when something finishes - nothing was watching for a channel that was
-simply below target.
-
-Explicit user instruction that day: keep 5 in flight per channel,
-always.
+History: on 2026-09-11 the owner's rule was "keep 5 in flight per channel, always", and this file
+pinned the fill-every-free-slot loop that held it. Spec 0011 (owner, 2026-12-08) replaces that rule:
+one video in production per channel, at most 2 a day to review, nothing new while 2 wait for the
+owner. On 2026-12-08 the old loop had created five ideas in the same minute, which then queued
+8-10 h at asset_gen. The behaviour of the new rule is proven in tests/test_daily_production.py.
+What stays pinned here is that the sweep exists: without one, a channel with room sat idle for a
+day (measured 2026-09-11).
 """
 
 import inspect
 
-from shared import queue as queue_module
+from shared.config import settings
 from shared.queue import trigger_idea_gen_if_room
 
 
-def test_it_fills_every_free_slot_not_just_one():
-    source = inspect.getsource(trigger_idea_gen_if_room)
+def test_one_video_at_a_time_is_the_production_rule():
+    """Spec 0011, requirement 1 - replaces the 2026-09-11 target of 5."""
+    assert settings.production_in_flight_limit == 1
+    assert settings.daily_review_limit == 2
+    assert settings.waiting_review_limit == 2
 
-    assert "room = max_in_flight - (count or 0)" in source
-    assert "for _ in range(room):" in source, "one enqueue per free slot"
 
-
-def test_it_reports_how_many_it_queued():
-    """The caller in self_heal logs this; a bool cannot say 'three'."""
+def test_it_starts_at_most_one_and_reports_it():
+    """The caller in self_heal logs this; it is 0 or 1 now, never a batch."""
     assert inspect.signature(trigger_idea_gen_if_room).return_annotation is int
-
     source = inspect.getsource(trigger_idea_gen_if_room)
-    assert "return room" in source
-    assert "return 0" in source, "a full channel queues nothing"
+    assert "for _ in range(" not in source, "no batch of ideas at once"
+    assert "return 0" in source and "return 1" in source
 
 
-def test_a_full_channel_is_a_no_op():
-    """This now runs every ten minutes against every channel, so the
-    full case has to stay cheap and silent."""
+def test_a_held_channel_is_a_no_op():
+    """This runs every ten minutes against every channel, so the held case has to stay cheap:
+    it returns before queueing anything."""
     source = inspect.getsource(trigger_idea_gen_if_room)
-    body = source[source.index("room = max_in_flight"):]
-
-    assert body.index("return 0") < body.index("enqueue"), "returns before queueing anything"
+    assert source.index("return 0") < source.index("await enqueue(")
 
 
-def test_the_target_is_held_on_the_ten_minute_sweep():
-    """The 6h cron and the two event points only refill when something
-    finishes. A channel merely below target was invisible to all three."""
+def test_every_active_channel_is_checked_on_the_ten_minute_sweep():
+    """The event points only start a video when something finishes; a hold that ends on its own
+    (a new UTC day, an upload) is seen by this sweep."""
     from scheduler.main import self_heal_pipeline
 
     source = inspect.getsource(self_heal_pipeline)
@@ -59,8 +49,8 @@ def test_the_target_is_held_on_the_ten_minute_sweep():
 
 
 def test_the_sweep_still_runs_every_ten_minutes():
-    """If this cadence is ever slowed, the in-flight target goes with
-    it."""
+    """If this cadence is ever slowed, a hold ending on its own waits longer than spec 0011's
+    ten minutes."""
     from scheduler.main import WorkerSettings
 
     heal = [c for c in WorkerSettings.cron_jobs if "self_heal" in str(c.coroutine)]

@@ -19,7 +19,7 @@ from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
-from shared.queue import enqueue, queue_depth, trigger_idea_gen_if_room
+from shared.queue import enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -420,8 +420,6 @@ STALE_CHECKS = [
 ]
 
 
-IDEA_GEN_STALE_MINUTES = 6 * 60 + 30  # 6h cadence + slack for one slow/missed tick
-
 # self_heal_pipeline's staleness re-trigger exists to survive a missed
 # cron tick or one transient failure - it was never meant to paper over a
 # *deterministic* bug that fails the same way every single time (found
@@ -433,103 +431,49 @@ IDEA_GEN_STALE_MINUTES = 6 * 60 + 30  # 6h cadence + slack for one slow/missed t
 # forever in silence.
 STALE_ALERT_THRESHOLD = 3
 
-# originality_gate blocks (not silently passes) a script whose illustrative
-# example is too close to a recent one - by design, see services/
-# originality_gate/checker.py's docstring: it stays in SCRIPTED forever
-# otherwise, waiting on a human to rewrite it. Found in production
-# (2026-08-18): 8 scripts piled up blocked over a week because nothing ever
-# re-triggered them - the STALE_CHECKS entry for SCRIPTED above only covers
-# the *unscored* case (still needs its first check), not the *already-
-# scored-but-blocked* case. Auto-retry is safe now that script_gen sees its
-# own recently-used angles (prompts/script_gen/v1.md) - that alone raised
-# the pass rate from 0/8 to 4/8 on the first retry. Capped at
-# MAX_SCRIPT_RETRIES: rewriting the same concept_anchor a 3rd time doesn't
-# reliably help (found for real: 4/4 videos that exhausted 2 retries kept
-# colliding with the same closest match every time - the concept itself
-# overlaps existing content, not just the wording/example). Once exhausted,
-# retire the video and queue a fresh idea_gen brief instead of leaving it to
-# rot or retrying forever (explicit user decision, 2026-08-18: "if it can't
-# pass, reject it and immediately start a new one"). BLOCKED_SCRIPT_STALE_
-# MINUTES gives a human a window to intervene manually first if they're
-# already looking.
-MAX_SCRIPT_RETRIES = 2
-BLOCKED_SCRIPT_STALE_MINUTES = 60
-
-
+# A SCRIPTED video with an originality score set is one the gate blocked
+# before spec 0011, when blocked scripts stayed SCRIPTED and this sweep
+# rewrote the same idea up to twice. Since spec 0011 the gate rejects at once
+# and starts the channel's next idea, so nothing new lands here. A row left
+# over from before deploy is retired the same way - no rewrite (on
+# 2026-12-08 both rewrites of a blocked idea failed again and cost four
+# Claude requests) - and its own channel's next video is triggered. Before,
+# the replacement idea was enqueued with no channel id.
 async def _retry_blocked_script(session, now: datetime) -> None:
     result = await session.execute(
-        select(Video.id, Video.updated_at, Video.script_retry_count, Video.originality_score, Video.concept_anchor)
+        select(Video.id, Video.channel_id, Video.originality_score, Video.concept_anchor)
         .where(
             Video.state == VideoState.SCRIPTED,
             Video.originality_score.is_not(None),
         )
-        # Stalest first, not oldest-created - same reason as the
-        # STALE_CHECKS sweep above: ordering by created_at lets one
-        # recently-touched video at the head of the queue hide every
-        # genuinely stuck video behind it, and this only ever looks at
-        # one row. Handling one per tick is fine here (a blocked script
-        # is rare); being unable to see past the first row is not.
         .order_by(Video.updated_at.asc())
         .limit(1)
     )
     row = result.first()
     if row is None:
         return
-    video_id, updated_at, retry_count, originality_score, concept_anchor = row
-    if updated_at >= now - timedelta(minutes=BLOCKED_SCRIPT_STALE_MINUTES):
-        return
-
+    video_id, channel_id, originality_score, concept_anchor = row
     video = await session.get(Video, video_id)
-
-    if retry_count >= MAX_SCRIPT_RETRIES:
-        logger.info(
-            "self_heal: %s exhausted %d retries, still blocked (score=%.1f) - retiring and queuing a replacement idea",
-            video_id, retry_count, originality_score,
-        )
-        session.add(
-            StateTransition(
-                id=uuid.uuid4(),
-                video_id=video.id,
-                from_state=VideoState.SCRIPTED,
-                to_state=VideoState.REJECTED,
-                reason=(
-                    f"self_heal: exhausted {retry_count} auto-retries, still blocked "
-                    f"(score={originality_score:.1f}) - concept_anchor {concept_anchor!r} likely "
-                    f"collides with existing content at the concept level, not just wording. "
-                    f"Retired; a replacement idea was queued."
-                ),
-            )
-        )
-        video.state = VideoState.REJECTED
-        await session.commit()
-        await enqueue("generate_idea", queue_name="idea_gen")
-        return
-
     logger.info(
-        "self_heal: %s blocked by originality_gate (score=%.1f), auto-rewriting (retry %d/%d)",
-        video_id, originality_score, retry_count + 1, MAX_SCRIPT_RETRIES,
+        "self_heal: %s was blocked by originality_gate (score=%.1f) - retiring it, no rewrite (spec 0011)",
+        video_id, originality_score,
     )
     session.add(
         StateTransition(
             id=uuid.uuid4(),
             video_id=video.id,
             from_state=VideoState.SCRIPTED,
-            to_state=VideoState.IDEA,
+            to_state=VideoState.REJECTED,
             reason=(
-                f"self_heal: originality_gate blocked (score={originality_score:.1f}), "
-                f"auto-retry {retry_count + 1}/{MAX_SCRIPT_RETRIES}"
+                f"self_heal: blocked by originality_gate (score={originality_score:.1f}, "
+                f"concept_anchor {concept_anchor!r}) - retired without a rewrite (spec 0011); "
+                f"the channel's next video starts under the production limits."
             ),
         )
     )
-    video.script = None
-    video.unique_angle = None
-    video.shorts_segment = None
-    video.cta_line = None
-    video.originality_score = None
-    video.script_retry_count = retry_count + 1
-    video.state = VideoState.IDEA
+    video.state = VideoState.REJECTED
     await session.commit()
-    await enqueue("generate_script", queue_name="script_gen")
+    await trigger_idea_gen_if_room(channel_id)
 
 
 # How many coherence-rejected videos to revive per tick.
@@ -598,7 +542,16 @@ async def revive_coherence_rejects(ctx) -> None:
             .limit(COHERENCE_REVIVE_PER_TICK)
         )).scalars().unique().all()
 
+        # Spec 0011, requirement 1: a revival puts a video back into
+        # production, so it waits like any new video - only for a channel
+        # with room, and at most one per channel per tick.
+        revived = []
         for video in rows:
+            if any(v.channel_id == video.channel_id for v in revived):
+                continue
+            if await production_hold(session, video.channel_id) is not None:
+                continue
+            revived.append(video)
             video.state = VideoState.ORIGINALITY_PASSED
             video.vidpulse_score = None
             video.edit_coherence_passed = None
@@ -619,9 +572,9 @@ async def revive_coherence_rejects(ctx) -> None:
             )
         await session.commit()
 
-    if rows:
-        logger.info("scheduler: revived %d coherence-rejected video(s) for re-sourcing", len(rows))
-        for _ in rows:
+    if revived:
+        logger.info("scheduler: revived %d coherence-rejected video(s) for re-sourcing", len(revived))
+        for _ in revived:
             await enqueue("generate_assets", queue_name="asset_gen")
 
 
@@ -647,26 +600,14 @@ async def self_heal_pipeline(ctx) -> None:
     producing videos on schedule would otherwise mask a second channel's
     idea_gen silently dying - the exact failure class this docstring
     already describes, just per-channel instead of system-wide.
+
+    Spec 0011: that per-channel idea check is now the sweep at the end of
+    this function - every active channel, every tick, through
+    trigger_idea_gen_if_room's limits. The old "no new video for 6.5 h"
+    check here is gone: it was a second trigger in the same tick.
     """
     now = datetime.now(timezone.utc)
     async with get_session() as session:
-        channels = await _active_channels(session)
-        for channel in channels:
-            latest_created_at = await session.scalar(
-                select(Video.created_at)
-                .where(Video.channel_id == channel.id)
-                .order_by(Video.created_at.desc())
-                .limit(1)
-            )
-            if latest_created_at is None or latest_created_at < now - timedelta(minutes=IDEA_GEN_STALE_MINUTES):
-                logger.info(
-                    "self_heal: no new video created for channel=%s in over %dmin (latest=%s), re-triggering idea_gen",
-                    channel.slug,
-                    IDEA_GEN_STALE_MINUTES,
-                    latest_created_at,
-                )
-                await trigger_idea_gen_if_room(channel.id)
-
         for state, extra_where, queue_name, function_name, stale_minutes in STALE_CHECKS:
             conditions = [Video.state == state]
             if extra_where is not None:
@@ -734,28 +675,19 @@ async def self_heal_pipeline(ctx) -> None:
         await _retry_blocked_script(session, now)
         await _release_stranded(session, now)
 
-    # Hold every active channel at its in-flight target, every tick.
-    #
-    # The 6h cron and the two event points (a video reaching
-    # PENDING_REVIEW, a video being rejected) between them only refill a
-    # slot when something finishes. They do not cover a channel that is
-    # simply below target - unpaused with a backlog, several videos
-    # finishing at once, or a bulk re-processing pass. Measured
-    # 2026-09-11: delta_ledger sat at 1 in production and mind_patterns
-    # produced no new idea for a day while both had room.
-    #
-    # Ten minutes is the cadence this sweep already runs at, and
-    # trigger_idea_gen_if_room is a no-op when the channel is full, so
-    # this costs one count query per channel per tick.
+    # Start every active channel's next video when it has room, every tick
+    # (spec 0011). The event points (a video reaching review, a gate or the
+    # owner rejecting one) start the next at once; this sweep covers the
+    # holds that end without an event in the pipeline - a new UTC day, an
+    # upload, a reject that found the day full - within ten minutes, and
+    # logs each daily or waiting hold (requirement 7). Measured 2026-09-11:
+    # without a sweep a channel with room could sit idle for a day.
     async with get_session() as session:
         channels = await _active_channels(session)
     for channel in channels:
         queued = await trigger_idea_gen_if_room(channel.id)
         if queued:
-            logger.info(
-                "self_heal: topped %s up with %d new idea(s) to hold the in-flight target",
-                channel.slug, queued,
-            )
+            logger.info("self_heal: started %s's next video (spec 0011 limits allow it)", channel.slug)
 
 
 async def trigger_analytics_collector(ctx) -> None:

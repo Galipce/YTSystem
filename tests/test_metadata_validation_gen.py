@@ -99,7 +99,8 @@ async def test_a_second_break_blocks_with_field_and_limit_and_nothing_is_cut(mon
     assert video.shorts_title == answer["shorts_title"]
     assert video.metadata_tags == answer["tags"]
     assert video.shorts_description == answer["shorts_description"]
-    assert video.state == VideoState.PENDING_REVIEW  # reviewed, never uploaded (AC-5)
+    # Spec 0011 (supersedes 0008/AC-3's "left in review"): rejected, never reviewed nor uploaded.
+    assert video.state == VideoState.REJECTED
     assert "blocked: title_variants[0].text: 120 > 100" in session.added[-1].reason
 
 
