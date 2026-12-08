@@ -12,6 +12,7 @@ Internal network only - no published port.
 
 import asyncio
 import logging
+import math
 import os
 import tempfile
 from collections.abc import Callable, Mapping
@@ -55,6 +56,19 @@ class GenerateRequest(BaseModel):
     effort: str = "low"
     # Spec 0005: [{"media_type": "image/jpeg", "data": "<base64>"}]
     images: list[ImageIn] | None = Field(default=None, max_length=MAX_IMAGES)
+    # Spec 0010: a longer limit for one request, capped by CLAUDE_CALL_TIMEOUT_MAX_S.
+    # A non-finite value is refused in the handler before anything is counted (review round 1,
+    # L-1); pydantic's own finite check cannot be used: FastAPI's 422 body echoes the input and
+    # NaN is not JSON.
+    time_limit_s: float | None = None
+
+
+def _run_limit(requested: float | None) -> float:
+    """The CLI run's time limit: the default without a request, else the request floored at 1 s
+    and capped at `claude_call_timeout_max_s` (spec 0010, CB-1)."""
+    if requested is None:
+        return float(settings.claude_call_timeout_s)
+    return min(max(float(requested), 1.0), float(settings.claude_call_timeout_max_s))
 
 
 def _refusal(status: int, kind: str, message: str) -> JSONResponse:
@@ -95,6 +109,8 @@ def create_app(
                 "CLAUDE_CODE_OAUTH_TOKEN is not set - run `claude setup-token` and put the token in "
                 ".env; no other provider is used instead",
             )
+        if request.time_limit_s is not None and not math.isfinite(request.time_limit_s):
+            return _refusal(422, "invalid_request", "time_limit_s must be a finite number of seconds")
         effort = request.effort if request.effort in EFFORTS else "low"
         async with turn:
             # uvicorn keeps running a request whose client has gone; a caller that
@@ -118,7 +134,7 @@ def create_app(
                     effort=effort,
                     model=settings.claude_text_model,
                     token=token,
-                    timeout=float(settings.claude_call_timeout_s),
+                    timeout=_run_limit(request.time_limit_s),
                     now=clock(),
                     host_env=host_env,
                     cwd=workdir,

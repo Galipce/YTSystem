@@ -437,17 +437,27 @@ class LLMClient:
     def _claude_code_mode(self) -> bool:
         return settings.text_provider == "claude_code"
 
+    @staticmethod
+    def _claude_code_wait(time_limit_s: float | None) -> float:
+        """How long the caller waits for claude_text: the default wait, or a requested run limit
+        plus the same queue margin a default request gets (spec 0010, CB-2)."""
+        if time_limit_s is None:
+            return settings.claude_wait_timeout_s
+        return time_limit_s + (settings.claude_wait_timeout_s - settings.claude_call_timeout_s)
+
     async def _claude_code_once(
         self, prompt: str, system: str | None, schema: dict | None, effort: str,
-        images: list[dict] | None = None,
+        images: list[dict] | None = None, time_limit_s: float | None = None,
     ) -> str | dict:
         """One request to the claude_text service = one CLI attempt."""
         body = {"prompt": prompt, "system": system, "schema": schema, "effort": effort}
         if images:
             body["images"] = images
+        if time_limit_s is not None:
+            body["time_limit_s"] = time_limit_s
         try:
             async with httpx.AsyncClient(
-                transport=self._claude_code_transport, timeout=settings.claude_wait_timeout_s
+                transport=self._claude_code_transport, timeout=self._claude_code_wait(time_limit_s)
             ) as http:
                 reply = await http.post(f"{settings.claude_text_url.rstrip('/')}/generate", json=body)
         except httpx.HTTPError as exc:
@@ -473,7 +483,7 @@ class LLMClient:
 
     async def _claude_code(
         self, prompt: str, system: str | None, schema: dict | None, effort: str,
-        images: list[dict] | None = None, attempts: int = 2,
+        images: list[dict] | None = None, attempts: int = 2, time_limit_s: float | None = None,
     ) -> str | dict:
         """Two attempts, as on every other path; a refusal (ClaudeCodeRefused)
         fails at once. A JSON answer missing required keys counts as a failed
@@ -481,7 +491,7 @@ class LLMClient:
         last_exc: Exception | None = None
         for attempt in range(attempts):
             try:
-                result = await self._claude_code_once(prompt, system, schema, effort, images)
+                result = await self._claude_code_once(prompt, system, schema, effort, images, time_limit_s)
                 if schema is None:
                     return result
                 if not isinstance(result, dict):
@@ -592,11 +602,14 @@ class LLMClient:
         model: str = DEFAULT_MODEL,
         max_tokens: int = 2048,
         effort: str = "low",
+        time_limit_s: float | None = None,
     ) -> dict:
         # TEXT_PROVIDER=claude_code: the owner's subscription through the
         # claude_text service (spec 0003); `model` is ignored here too.
+        # `time_limit_s` (spec 0010) only means something there; the other
+        # providers never see it.
         if self._claude_code_mode:
-            return await self._claude_code(prompt, system, schema, effort)
+            return await self._claude_code(prompt, system, schema, effort, time_limit_s=time_limit_s)
         # TEXT_PROVIDER=anthropic: Claude only, `model` is ignored in favour
         # of CLAUDE_TEXT_MODEL (spec 0002). No caller passes one today.
         if self._claude_text_mode:
