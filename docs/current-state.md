@@ -80,6 +80,14 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0011 (daily production per channel)** — home server: `docker compose up -d --build` for every
+service (`shared/queue.py` and `shared/config.py` changed, and each image carries its own copy of
+`shared/`); no migration, no `.env` change (the limits default to 1 / 2 / 2). At deploy Mind Patterns already has videos in production and 2 waiting
+for the owner, so nothing new starts until they finish and one waiting video is uploaded or rejected;
+the scheduler log says `idea_gen held: channel=… waiting limit …` meanwhile. An originality fail or
+blocked metadata now rejects the video at once (history names the reason) instead of a rewrite or a
+blocked card.
+
 **Deploy note, spec 0010 (longer Claude limit for the scene breakdown, B-19)** — home server:
 `docker compose up -d --build claude_text asset_gen`; `.env` may set `CLAUDE_CALL_TIMEOUT_MAX_S`
 (default 360). asset_gen now builds one video at a time: until spec 0011, a video waiting its turn there
