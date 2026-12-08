@@ -139,7 +139,9 @@ def _extract_frame(path: Path) -> bytes:
             )
         data = out.stdout
     try:
-        Image.open(BytesIO(data)).verify()
+        # A full decode, not verify(): a truncated JPEG passes verify() and only fails when
+        # decoded (VERIFY round 1, V-1).
+        Image.open(BytesIO(data)).load()
     except Exception as exc:
         raise ThumbnailSourceMissing(f"no readable image from {path.name}: {exc!r}") from exc
     return data

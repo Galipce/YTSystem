@@ -247,6 +247,20 @@ async def test_an_unreadable_first_clip_falls_through_to_the_next_scene(wired, m
     assert "source=frame scene_1.mp4 (kie: not configured)" in _reason(wired.session)
 
 
+async def test_a_truncated_still_falls_through_to_the_next_scene(wired, monkeypatch):
+    """VERIFY round 1, V-1 / CB-4: a half-written JPEG passes Pillow's verify() but cannot be
+    decoded; it must count as unusable, not fail the job before the next scene is tried."""
+    monkeypatch.setattr(settings, "kie_api_key", "")
+    buf = BytesIO()
+    Image.new("RGB", (320, 180), (200, 0, 0)).save(buf, format="JPEG")
+    (wired.dir / "scene_0.jpg").write_bytes(buf.getvalue()[: len(buf.getvalue()) // 2])
+    _png(wired.dir / "scene_1.png")
+    wired.video.assets_manifest = _manifest("scene_0.jpg", "scene_1.png")
+    assert await thumb.run_thumbnail_gen() == str(wired.video.id)
+    assert _dominant_region(Image.open(wired.dir / "thumbnail.jpg").convert("RGB")) == "green"
+    assert "source=frame scene_1.png (kie: not configured)" in _reason(wired.session)
+
+
 @needs_ffmpeg
 async def test_every_scene_unreadable_fails_clearly_and_writes_nothing(wired, monkeypatch):
     monkeypatch.setattr(settings, "kie_api_key", "")
