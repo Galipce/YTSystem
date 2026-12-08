@@ -82,7 +82,9 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 
 **Deploy note, spec 0010 (longer Claude limit for the scene breakdown, B-19)** — home server:
 `docker compose up -d --build claude_text asset_gen`; `.env` may set `CLAUDE_CALL_TIMEOUT_MAX_S`
-(default 360). asset_gen now builds one video at a time.
+(default 360). asset_gen now builds one video at a time: until spec 0011, a video waiting its turn there
+can trigger a self-heal "stuck … likely a real bug" or stranded Telegram alert although it is only
+queued (B-20) — check the asset_gen log before acting on it.
 
 **Deploy note, spec 0009 (thumbnail without Kie.ai)** — home server: no `.env` change
 (`KIE_API_KEY` stays empty, owner's decision 2026-12-08); `docker compose up -d --build
