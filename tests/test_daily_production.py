@@ -162,6 +162,10 @@ async def test_revival_waits_for_room(db, monkeypatch):
     async def fake_enqueue(function_name, *args, queue_name=None, **kwargs):
         db.enqueued.append((function_name, args, queue_name))
 
+    async def no_idea_job(_queue):
+        return 0
+
+    monkeypatch.setattr(scheduler, "queue_depth", no_idea_job)
     monkeypatch.setattr(scheduler, "enqueue", fake_enqueue)
     await scheduler.revive_coherence_rejects(None)
     states = [(await db.get(v)).state for v in rejected]
@@ -174,12 +178,14 @@ async def test_revival_waits_for_room(db, monkeypatch):
 # --- AC-2: next one at once ---------------------------------------------------------------
 
 
-def _metadata_run(monkeypatch, answers, recorder):
+def _metadata_run(monkeypatch, answers, recorder, channel_id=None):
     from services.metadata_gen import generator as metadata_gen
     from tests.test_metadata_validation_gen import REAL_LOCALIZATIONS, GOOD_LOCAL, ScriptedLLM
     from tests.test_synthetic_media_disclosure import _assembled_video, _FakeSession, _wire
 
     video = _assembled_video()
+    if channel_id is not None:
+        video.channel_id = channel_id  # a real, active channel row (spec 0011, M-3)
     session = _FakeSession(video)
     _wire(monkeypatch, session)
     monkeypatch.setattr(metadata_gen, "LLMClient", ScriptedLLM(answers, [GOOD_LOCAL] * 3))
@@ -191,7 +197,8 @@ def _metadata_run(monkeypatch, answers, recorder):
 async def test_reaching_review_queues_one_idea_for_that_channel(db, monkeypatch):
     from tests.test_metadata_validation_gen import GOOD
 
-    metadata_gen, video, _ = _metadata_run(monkeypatch, [GOOD], queue_module.trigger_idea_gen_if_room)
+    metadata_gen, video, _ = _metadata_run(monkeypatch, [GOOD], queue_module.trigger_idea_gen_if_room,
+                                         channel_id=await db.channel())
     await metadata_gen.run_metadata_gen()
     assert video.state == VideoState.PENDING_REVIEW
     assert db.ideas() == [str(video.channel_id)]  # exactly one, for that channel, in the same step
@@ -380,7 +387,8 @@ async def test_blocked_metadata_is_rejected_not_reviewed(db, monkeypatch):
     from tests.test_metadata_validation_gen import GOOD, broken
 
     bad = broken(title_variants=[{"text": "w" * 120, "keyword": "", "rationale": "r"}, GOOD["title_variants"][1]])
-    metadata_gen, video, session = _metadata_run(monkeypatch, [bad, bad], queue_module.trigger_idea_gen_if_room)
+    metadata_gen, video, session = _metadata_run(monkeypatch, [bad, bad], queue_module.trigger_idea_gen_if_room,
+                                               channel_id=await db.channel())
     await metadata_gen.run_metadata_gen()
     assert video.state == VideoState.REJECTED
     row = session.added[-1]
@@ -488,3 +496,100 @@ async def test_a_hold_is_logged_with_channel_and_limit(db, caplog):
     assert [r.getMessage() for r in caplog.records] == [
         "idea_gen held: channel=third waiting limit: 2 waiting for the owner, limit 2"
     ]
+
+
+# --- review round 1 (fix-1) ---------------------------------------------------------------
+
+
+async def test_revival_waits_for_a_running_idea_job(db, monkeypatch):
+    """M-1: an idea job past its hold check but still waiting for Claude has no row yet; arq keeps
+    it in its queue until it finishes, so a non-empty idea_gen queue skips the revival."""
+    from scheduler import main as scheduler
+
+    ch = await db.channel()
+    vid = await db.video(ch, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW)
+    async with db.factory() as s:
+        s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
+                              to_state=VideoState.REJECTED,
+                              reason="quality_gate: edit_coherence failed (x)", created_at=NOW))
+        await s.commit()
+    depths = []
+
+    async def idea_job_running(queue):
+        depths.append(queue)
+        return 1
+
+    monkeypatch.setattr(scheduler, "get_session", db.session)
+    monkeypatch.setattr(scheduler, "queue_depth", idea_job_running)
+    monkeypatch.setattr(settings, "coherence_revive_created_after", "2026-01-01")
+    await scheduler.revive_coherence_rejects(None)
+    assert depths == ["idea_gen"]
+    assert (await db.get(vid)).state == VideoState.REJECTED
+    assert db.enqueued == []
+
+
+async def test_a_blocked_approval_does_not_count_as_waiting(db):
+    """M-2: an approved video whose metadata is blocked is never uploaded (the uploader never
+    claims it), so it cannot hold the channel forever."""
+    ch = await db.channel()
+    yesterday = NOW - timedelta(days=1)
+    await db.video(ch, VideoState.PENDING_REVIEW, reviewed_at=yesterday)
+    await db.video(ch, VideoState.APPROVED, reviewed_at=yesterday,
+                   metadata_validation={"status": "blocked", "hard": ["x"], "warnings": []})
+    assert await trigger(ch) == 1
+    db.enqueued.clear()
+    await db.video(ch, VideoState.APPROVED, reviewed_at=yesterday,
+                   metadata_validation={"status": "warnings", "hard": [], "warnings": ["w"]})
+    assert await trigger(ch) == 0  # an uploadable approval still waits
+
+
+@pytest.mark.parametrize("status", ["paused", "placeholder"])
+async def test_a_channel_that_is_not_active_is_held_even_after_an_owner_reject(db, monkeypatch, status):
+    """M-3: requirement 1 - a paused or placeholder channel has none in production."""
+    ch = await db.channel(status=status)
+    vid = await db.video(ch, VideoState.PENDING_REVIEW, reviewed_at=NOW - timedelta(days=1))
+    await _reject(db, monkeypatch, vid)
+    assert (await db.get(vid)).state == VideoState.REJECTED
+    assert db.ideas() == []
+    async with db.factory() as s:
+        assert await queue_module.production_hold(s, ch, NOW) == f"channel not active ({status})"
+
+
+async def test_a_reject_is_saved_even_when_the_next_video_cannot_be_started(db, monkeypatch):
+    """L-1: Redis down after the reject is saved - no error for the owner; the sweep starts the
+    next video later."""
+    import dashboard.app.main as dashboard
+
+    ch = await db.channel()
+    vid = await db.video(ch, VideoState.PENDING_REVIEW, reviewed_at=NOW - timedelta(days=1))
+
+    async def redis_down(*args, **kwargs):
+        raise ConnectionError("redis unreachable")
+
+    monkeypatch.setattr(queue_module, "enqueue", redis_down)
+    monkeypatch.setattr(dashboard, "get_session", db.session)
+    monkeypatch.setattr(queue_module, "datetime", _Frozen)
+    reply = await dashboard.reject_video(str(vid), reason="not good enough")
+    assert reply.status_code == 303
+    assert (await db.get(vid)).state == VideoState.REJECTED
+
+
+async def test_another_channel_at_the_waiting_limit_does_not_hold_this_one(db):
+    """L-2: the waiting count is per channel."""
+    full = await db.channel("mind_patterns")
+    free = await db.channel("delta_ledger")
+    yesterday = NOW - timedelta(days=1)
+    await db.video(full, VideoState.PENDING_REVIEW, reviewed_at=yesterday)
+    await db.video(full, VideoState.APPROVED, reviewed_at=yesterday)
+    assert await trigger(full) == 0
+    assert await trigger(free) == 1
+    assert db.ideas() == [str(free)]
+
+
+async def test_a_review_at_exactly_midnight_counts_for_the_new_day(db):
+    """L-2: the day starts at 00:00:00 UTC inclusive."""
+    ch = await db.channel()
+    midnight = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+    await db.video(ch, VideoState.UPLOADED, reviewed_at=midnight)
+    await db.video(ch, VideoState.UPLOADED, reviewed_at=midnight + timedelta(hours=1))
+    assert await trigger(ch) == 0  # both count today: the one at 00:00:00 is not yesterday's

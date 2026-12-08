@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -15,6 +16,8 @@ from shared.db import get_session
 from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 from shared.queue import trigger_idea_gen_if_room
 from services.uploader.generator import upload_shorts_by_id, upload_video_by_id
+
+logger = logging.getLogger(__name__)
 
 LOOKBACK = timedelta(days=7)
 
@@ -423,5 +426,11 @@ async def reject_video(video_id: str, reason: str = Form(...)):
         channel_id = video.channel_id
     # Spec 0011, requirement 5: the owner's reject starts the channel's next
     # video under the limits; after the day's 2 it waits for 00:00 UTC.
-    await trigger_idea_gen_if_room(channel_id)
+    # The reject is already saved: if starting the next video fails (Redis
+    # down), the 10-minute sweep starts it - the owner must not see an error
+    # for a reject that worked (review round 1, L-1).
+    try:
+        await trigger_idea_gen_if_room(channel_id)
+    except Exception:
+        logger.exception("reject: saved, but the next video was not started - the sweep will")
     return RedirectResponse("/review", status_code=303)

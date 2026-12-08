@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.sql.expression import ColumnExpressionArgument
 
 from shared.config import settings
@@ -87,7 +87,6 @@ IN_PRODUCTION_STATES = (
     "ASSEMBLED",
     "METADATA_READY",
 )
-WAITING_STATES = ("PENDING_REVIEW", "APPROVED")
 
 
 def utc_midnight(now: datetime) -> datetime:
@@ -103,11 +102,20 @@ async def production_hold(session, channel_id, now: datetime | None = None) -> s
     2. the daily limit: distinct videos that reached PENDING_REVIEW since
        00:00 UTC, whatever happened to them afterwards (requirement 3);
     3. the waiting limit: videos in review, or approved and not uploaded
-       (requirement 4).
+       (requirement 4) - an approved video whose metadata is blocked is left
+       out: the uploader never claims it, so it can never stop waiting
+       (review round 1, M-2).
+
+    A channel that is not active (paused, placeholder) is always held
+    (requirement 1, review round 1, M-3): an owner reject on a paused
+    channel must not spend a Claude request on an idea nothing will build.
     """
-    from shared.models import StateTransition, Video, VideoState
+    from shared.models import Channel, StateTransition, Video, VideoState
 
     now = now or datetime.now(timezone.utc)
+    status = await session.scalar(select(Channel.status).where(Channel.id == channel_id))
+    if status != "active":
+        return f"channel not active ({status or 'unknown'})"
     in_production = await session.scalar(
         select(func.count()).select_from(Video).where(
             Video.channel_id == channel_id,
@@ -133,7 +141,16 @@ async def production_hold(session, channel_id, now: datetime | None = None) -> s
     waiting = await session.scalar(
         select(func.count()).select_from(Video).where(
             Video.channel_id == channel_id,
-            Video.state.in_([VideoState(s) for s in WAITING_STATES]),
+            or_(
+                Video.state == VideoState.PENDING_REVIEW,
+                and_(
+                    Video.state == VideoState.APPROVED,
+                    or_(
+                        Video.metadata_validation.is_(None),
+                        Video.metadata_validation["status"].as_string() != "blocked",
+                    ),
+                ),
+            ),
         )
     )
     if (waiting or 0) >= settings.waiting_review_limit:

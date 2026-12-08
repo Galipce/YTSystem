@@ -505,7 +505,16 @@ async def revive_coherence_rejects(ctx) -> None:
     score or too much AI imagery is not fixed by re-sourcing scenes, and
     those stay rejected. Oldest first, so the backlog drains in order
     rather than the same few rows being retried.
+
+    Spec 0011 (review round 1, M-1): an idea job that has passed its hold
+    check but is still waiting for Claude has no row yet, so production_hold
+    alone would let a revival join it as a second video in production. arq
+    keeps a job in its queue until the job finishes, so a non-empty idea_gen
+    queue covers queued and running jobs alike: skip this tick then.
     """
+    if await queue_depth("idea_gen") > 0:
+        logger.info("scheduler: revival skipped - an idea job is queued or running (spec 0011)")
+        return
     async with get_session() as session:
         rows = (await session.execute(
             select(Video)
