@@ -11,7 +11,7 @@ from io import BytesIO
 from pathlib import Path
 
 import httpx
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
@@ -125,6 +125,19 @@ def _extract_frame(path: Path) -> bytes:
     return data
 
 
+def _cover_16_9(data: bytes) -> bytes:
+    """Centre-crop to the thumbnail's 16:9 before `burn_text`'s plain resize, so a portrait or
+    4:3 stock source is cropped like the assembler does, never squashed (review round 1, F-1)."""
+    img = Image.open(BytesIO(data)).convert("RGB")
+    out = BytesIO()
+    ImageOps.fit(img, THUMBNAIL_SIZE, method=Image.LANCZOS).save(out, format="PNG")
+    return out.getvalue()
+
+
+def _fallback_frame(source: Path) -> bytes:
+    return _cover_16_9(_extract_frame(source))
+
+
 async def _background(image_prompt: str, manifest: dict | None, video_dir: Path) -> tuple[bytes, str]:
     """Kie.ai's image when it is configured and answers; otherwise a frame of the video's own
     footage (spec 0009, CB-1/CB-2). Returns the bytes and the source note for the history."""
@@ -138,7 +151,7 @@ async def _background(image_prompt: str, manifest: dict | None, video_dir: Path)
     else:
         why = "kie: not configured"
     source = _frame_source(manifest, video_dir)
-    frame = await asyncio.to_thread(_extract_frame, source)
+    frame = await asyncio.to_thread(_fallback_frame, source)
     return frame, f"frame {source.name} ({why})"
 
 

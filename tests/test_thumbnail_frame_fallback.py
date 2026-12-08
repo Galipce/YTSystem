@@ -218,6 +218,24 @@ async def test_fallback_output_is_burned_1280x720_at_the_usual_path_with_source_
     )
 
 
+async def test_a_portrait_source_is_cropped_to_16_9_not_squashed(wired, monkeypatch):
+    """Review round 1, F-1: Pixabay sources are not always 16:9. A 9:16 still with red / green /
+    blue thirds: a centre crop keeps only the green middle; a plain resize would put red at the
+    top of the thumbnail."""
+    monkeypatch.setattr(settings, "kie_api_key", "")
+    img = Image.new("RGB", (180, 320), (0, 200, 0))
+    img.paste((200, 0, 0), (0, 0, 180, 107))
+    img.paste((0, 0, 200), (0, 214, 180, 320))
+    img.save(wired.dir / "scene_0.png", format="PNG")
+    wired.video.assets_manifest = _manifest("scene_0.png")
+    await thumb.run_thumbnail_gen()
+    out = Image.open(wired.dir / "thumbnail.jpg").convert("RGB")
+    assert out.size == (1280, 720)
+    for xy in [(1200, 10), (640, 10), (1200, 360)]:  # top edge and right middle, away from the text box
+        r, g, b = out.getpixel(xy)
+        assert g > 150 and r < 80 and b < 80, (xy, (r, g, b))
+
+
 async def test_nothing_usable_fails_clearly_and_writes_nothing(wired, monkeypatch):
     monkeypatch.setattr(settings, "kie_api_key", "")
     # manifest names scene_0.mp4 / scene_1.mp4, neither exists on disk
