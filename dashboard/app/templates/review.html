@@ -25,6 +25,7 @@
     .filter-pills a.pill { text-decoration: none; border: 1px solid transparent; }
     .filter-pills a.pill.active { border-color: currentColor; }
     .filter-pills a.pill:hover { filter: brightness(1.1); }
+    .validation .blocked-reasons { color: var(--status-bad); }
   </style>
 </head>
 <body>
@@ -50,6 +51,22 @@
       <span class="review-meta title">{{ v.title or "(untitled)" }}</span>
       <div class="review-meta">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
         {% if v.contains_synthetic_media %}<span class="pill muted">AI-generated content</span>{% endif %}
+      </div>
+      {# spec 0008: the metadata check, as text - never colour only #}
+      {% set mv = v.metadata_validation %}
+      <div class="review-meta validation" data-status="{{ mv.status if mv else 'not-validated' }}">
+        {% if not mv %}
+        <span class="pill muted">Metadata: not validated</span> <span class="hint">(made before the check existed; the uploader still checks YouTube's limits)</span>
+        {% elif mv.status == "passed" %}
+        <span class="pill good">Metadata: passed</span>
+        {% elif mv.status == "warnings" %}
+        <span class="pill warn">Metadata: {{ mv.warnings|length }} warning{{ "" if mv.warnings|length == 1 else "s" }}</span>
+        <ul>{% for w in mv.warnings %}<li>Warning: {{ w }}</li>{% endfor %}</ul>
+        {% else %}
+        <span class="pill bad">Metadata: blocked</span>
+        <ul class="blocked-reasons">{% for h in mv.hard %}<li>Blocked: {{ h }}</li>{% endfor %}</ul>
+        {% if mv.warnings %}<ul>{% for w in mv.warnings %}<li>Warning: {{ w }}</li>{% endfor %}</ul>{% endif %}
+        {% endif %}
       </div>
 
       {% if v.video_path %}
@@ -77,6 +94,7 @@
       <div class="actions">
         <form method="post" action="/review/{{ v.id }}/approve">
           <button type="submit" class="btn approve">Approve</button>
+          {% if mv and mv.status == "blocked" %}<p class="hint">Approving will not upload: YouTube would reject this metadata. Reject it with the reason; a fixed version needs a new generation.</p>{% endif %}
         </form>
         <form method="post" action="/review/{{ v.id }}/reject">
           <textarea name="reason" class="reason" placeholder="Reason for rejection..." required></textarea>
