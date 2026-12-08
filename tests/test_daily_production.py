@@ -220,6 +220,19 @@ async def test_daily_limit_boundary_and_midnight(db):
     assert await trigger(ch, now=NOW.replace(hour=0, minute=5) + timedelta(days=1)) == 1  # next UTC day
 
 
+async def test_a_video_reviewed_twice_in_a_day_counts_once(db):
+    """VERIFY round 1, F-1: the daily count is distinct videos - a video reaching review twice the
+    same day (a metadata re-run) must not hold the channel one video early."""
+    ch = await db.channel()
+    vid = await db.video(ch, VideoState.UPLOADED, reviewed_at=NOW.replace(hour=1))
+    async with db.factory() as s:
+        s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
+                              to_state=VideoState.PENDING_REVIEW, reason="metadata_gen (re-run)",
+                              created_at=NOW.replace(hour=2)))
+        await s.commit()
+    assert await trigger(ch) == 1  # one video today, not two
+
+
 async def test_videos_dropped_by_a_gate_do_not_count(db):
     ch = await db.channel()
     await db.video(ch, VideoState.REJECTED, rejected_at=NOW.replace(hour=2))
