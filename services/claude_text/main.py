@@ -56,7 +56,9 @@ class GenerateRequest(BaseModel):
     # Spec 0005: [{"media_type": "image/jpeg", "data": "<base64>"}]
     images: list[ImageIn] | None = Field(default=None, max_length=MAX_IMAGES)
     # Spec 0010: a longer limit for one request, capped by CLAUDE_CALL_TIMEOUT_MAX_S.
-    time_limit_s: float | None = None
+    # Non-finite values are a 422 before anything is counted: NaN slipped past min/max
+    # (review round 1, L-1).
+    time_limit_s: float | None = Field(default=None, allow_inf_nan=False)
 
 
 def _run_limit(requested: float | None) -> float:

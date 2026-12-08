@@ -102,6 +102,19 @@ async def test_the_limit_is_capped_and_floored(subscription, allowance, requeste
     assert starter.timeouts == [used]
 
 
+@pytest.mark.parametrize("raw", ['NaN', 'Infinity', '-Infinity'])
+async def test_a_non_finite_limit_is_refused_before_anything_is_counted(subscription, allowance, raw):
+    """Review round 1, L-1: NaN slipped past min/max; a non-finite limit is a 422 before the
+    allowance counts a request or the CLI starts."""
+    starter = Starter()
+    body = '{"prompt": "x", "time_limit_s": %s}' % raw
+    async with _gateway(starter, allowance) as client:
+        reply = await client.post("/generate", content=body, headers={"content-type": "application/json"})
+    assert reply.status_code == 422
+    assert starter.timeouts == []
+    assert await allowance.used() == 0
+
+
 async def test_the_cap_comes_from_settings(subscription, allowance, monkeypatch):
     monkeypatch.setattr(settings, "claude_call_timeout_max_s", 200.0)
     starter = Starter()
