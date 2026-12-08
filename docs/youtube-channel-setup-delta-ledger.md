@@ -44,18 +44,13 @@ between the two channels.
    - **Credentials** → **Create OAuth client ID** → type **Desktop app**
      (avoids the "Web application" redirect-URI-mismatch friction Mind
      Patterns' setup notes warn about).
-   - **OAuth consent screen**: add yourself as a test user (stays in
-     "Testing" mode, matching the system's current-wide decision — see
-     `config/get_youtube_token.py`'s own docstring for why).
-   - Copy the client ID + client secret.
-10. Locally: put the new client_id/secret in this repo's `.env` as
-    `YOUTUBE_CLIENT_ID`/`YOUTUBE_CLIENT_SECRET` (temporarily — only to
-    run the token script), then `python config/get_youtube_token.py`.
-    Send me the printed refresh token — I'll write all three
-    (client_id, client_secret, refresh_token) into the `channels` table's
-    `delta_ledger` row directly (not `.env` — see PR1: per-channel
-    credentials live in Postgres now, not env vars) and flip its
-    `status` to `active`.
+   - **OAuth consent screen**: publishing status **In production**
+     (unverified, personal use — BR-5; "Testing" expires every 7 days).
+10. Token, server keys and setup: follow "YouTube access on the home
+    server" in `docs/youtube-channel-setup.md` with the slug
+    `DELTA_LEDGER` (spec 0007). Setup moves the channel from
+    placeholder to paused once its own keys verify; `--activate
+    delta_ledger` un-pauses it. Never paste a value in chat.
 11. Once the channel exists and step 10 is done, I'll run
     `python -m scripts.apply_channel_branding delta_ledger` to push the
     banner + watermark automatically (see branding assets below).

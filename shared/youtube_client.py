@@ -169,6 +169,23 @@ class YouTubeClient:
         items = data.get("items", [])
         return items[0]["status"] if items else None
 
+    async def forget_access_token(self) -> None:
+        """Drop the cached access token, so the next call proves the stored
+        refresh token itself - channel setup verifies new keys this way and
+        never against a token minted from the old ones (spec 0007)."""
+        await self._redis.delete(self._token_key)
+
+    async def get_my_channel_identity(self) -> dict | None:
+        """{id, title, handle} of the channel this access reaches - one
+        read-only call at the lowest cost, used by channel setup to verify
+        a channel's keys (spec 0007). None when the access reaches no channel."""
+        data = await self._get("channels", {"part": "snippet", "mine": "true"}, COST_CHANNELS_LIST)
+        items = data.get("items", [])
+        if not items:
+            return None
+        snippet = items[0].get("snippet", {})
+        return {"id": items[0].get("id"), "title": snippet.get("title"), "handle": snippet.get("customUrl")}
+
     async def get_video_snippet(self, video_id: str) -> dict:
         """videos.list(part=snippet) for one video - update_video_snippet
         requires the FULL snippet object on every call (YouTube rejects a

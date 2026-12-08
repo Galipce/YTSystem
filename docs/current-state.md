@@ -64,6 +64,16 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
    --channel <url>`; copy the result into `config/benchmarks/`, commit it, rebuild quality_gate, and
    only then set `COHERENCE_CHECK_ENABLED=true`.
 
+**Deploy note, spec 0007 (channels re-created)** — home server:
+1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (only the dashboard image carries `alembic.ini`) (migration 0030,
+   `published_videos`).
+2. Per channel, "YouTube access on the home server" in `docs/youtube-channel-setup.md`: own Google
+   Cloud project, consent screen **In production**, Desktop OAuth client, token tool in Docker on the
+   owner's computer, `<SLUG>_YOUTUBE_*` keys typed into `.env` by the owner.
+3. `docker compose --profile tools run --rm channel_setup python -m scripts.bootstrap_channels
+   --import-published`; on "verified", the same with `--activate mind_patterns`.
+4. Delta Ledger stays placeholder until its own channel and OAuth client exist.
+
 ### Process
 - Since 2026-12-06 the repo runs on **ANEW (v1.35 since 2026-12-07), lite mode** (`AGENTS.md`): spec → plan →
   build → independent review → verify; `scripts/check` (pytest in Docker, network off) is the one
@@ -74,8 +84,8 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 ### Channels (`channels` table, multi-channel since migration 0022)
 | Slug | Name | Niche | Status in code | Live status |
 |---|---|---|---|---|
-| `mind_patterns` | Mind Patterns (`@mindpatternspsych`) | `psychology_behavior_daily` | created `active` by `scripts/bootstrap_channels.py` | *unknown* |
-| `delta_ledger` | Delta Ledger | `ai_tech_reality_check` (AI/tech "reality check", CEP-R structure) | created `placeholder`; channel setup in `docs/youtube-channel-setup-delta-ledger.md` | *unknown* |
+| `mind_patterns` | Mind Patterns (`@mindpatternspsych`) | `psychology_behavior_daily` | created `paused` by `scripts/bootstrap_channels.py`; `--activate` after a verified run (spec 0007) | *unknown* |
+| `delta_ledger` | Delta Ledger | `ai_tech_reality_check` (AI/tech "reality check", CEP-R structure) | `placeholder` until its own keys verify; channel setup in `docs/youtube-channel-setup-delta-ledger.md` | *unknown* |
 
 Per channel: own OAuth credentials (plain text, backlog B-3), quota, category, TTS voice,
 accent color, script length targets. A paused channel spends no capacity at any stage.
@@ -120,9 +130,11 @@ B-7 import-boundary test · B-9 very long thumbnail text · B-10 pin guard tight
 **"Mind Patterns"**, handle `@mindpatternspsych`, channel ID `UC8XXdy9yjD9D41shuDTrhPQ`. Niche: `psychology_behavior_daily` / US (see "Pilot niche decided" below for how this was chosen). Branding (profile picture, banner, watermark) and channel description/tags are live, generated from `config/sub_niches.yaml`'s 10 long-tail buckets.
 
 **Known real-world account limitations (not code bugs):**
-- OAuth consent screen is still in Google's "Testing" publishing status → refresh tokens expire in ~7 days. Explicitly deferred by the user ("publishing'i en sona bırak", reconfirmed 2026-08-04 - verification is enough hassle that the user would rather re-mint manually) — re-mint via `config/get_youtube_token.py` if `uploader`/`analytics_collector` start failing with `invalid_grant`.
+- *(Superseded 2026-12-07 by spec 0007: each channel's consent screen is "In production"; see BR-5.)*
+  OAuth consent screen is still in Google's "Testing" publishing status → refresh tokens expire in ~7 days. Explicitly deferred by the user ("publishing'i en sona bırak", reconfirmed 2026-08-04 - verification is enough hassle that the user would rather re-mint manually) — re-mint via `config/get_youtube_token.py` if `uploader`/`analytics_collector` start failing with `invalid_grant`.
 - ~~The channel is not phone-verified~~ **Resolved 2026-08-04** — user completed YouTube's phone verification. `thumbnails.set` should now work; `uploader`'s custom thumbnail step no longer needs the fallback tolerance it was written for (still safe to leave the try/except in place - a good defensive default regardless).
-- **Publish-to-public is a deliberate manual step for the first 10 videos (user decision, 2026-08-04):** `uploader` always uploads `privacyStatus: unlisted` (per its own docstring - unaffected by phone verification, which only blocks the thumbnail call, not the privacy field). Rather than automating the unlisted→public flip, the channel owner reviews each `APPROVED`+uploaded video directly in YouTube Studio and flips it to public themselves. Revisit whether to automate this after the first 10.
+- *(Superseded: uploads are `private` with a scheduled `publishAt` — BR-5, specs 0006 and 0007.)*
+  **Publish-to-public is a deliberate manual step for the first 10 videos (user decision, 2026-08-04):** `uploader` always uploads `privacyStatus: unlisted` (per its own docstring - unaffected by phone verification, which only blocks the thumbnail call, not the privacy field). Rather than automating the unlisted→public flip, the channel owner reviews each `APPROVED`+uploaded video directly in YouTube Studio and flips it to public themselves. Revisit whether to automate this after the first 10.
 
 ### The pipeline (Phase 2), full state machine
 

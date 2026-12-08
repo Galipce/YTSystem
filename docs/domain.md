@@ -71,10 +71,11 @@ better place, one spec at a time.
   (`shared/config.py`; 70.0 since ADR 0015) goes to `REJECTED`, like a human rejection.
 - **BR-4 Human review:** for the first 90 days every video needs one-click human approval
   (reject requires a reason). Automation is increased gradually once metrics and policy confidence settle.
-- **BR-5 Unlisted upload:** `uploader` always uploads `privacyStatus: unlisted`. For the first 10
-  videos the owner reviews each in YouTube Studio and makes it public by hand (decision 2026-08-04);
-  revisit afterwards. OAuth consent stays in "Testing" (refresh token re-minted ~weekly with
-  `config/get_youtube_token.py`).
+- **BR-5 Private, scheduled upload:** `uploader` uploads `privacyStatus: private` with a scheduled
+  `publishAt` (YouTube makes it public at that time). Every video passes human review first (BR-4).
+  Each channel has its own Google Cloud OAuth client with the consent screen **In production**
+  (unverified, personal use — spec 0007, 2026-12-07), so its access does not expire weekly; the daily
+  token check alerts if it is ever revoked.
 - **BR-6 AI disclosure:** videos with synthetic voice/visuals/realistic AI scenes are uploaded with
   `status.containsSyntheticMedia = true`.
 - **BR-7 Quota:** every YouTube Data API call goes through `shared/quota.py` (10,000 units/day per

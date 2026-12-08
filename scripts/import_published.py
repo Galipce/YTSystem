@@ -1,0 +1,85 @@
+"""Import a channel's already-published videos (spec 0007, requirement 7).
+
+Reads the channel's public /videos page with yt-dlp - no YouTube Data API
+call, no quota - and keeps id, title and publish date in `published_videos`
+so idea_gen can avoid repeating them. Re-running adds only new ids. Called
+by `scripts/bootstrap_channels.py --import-published`.
+"""
+
+from collections.abc import Callable
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from shared.models import PublishedVideo
+
+
+def _date_of(entry: dict) -> datetime | None:
+    for key in ("timestamp", "release_timestamp"):
+        value = entry.get(key)
+        if isinstance(value, (int, float)):
+            return datetime.fromtimestamp(value, tz=timezone.utc)
+    day = entry.get("upload_date")
+    if isinstance(day, str) and len(day) == 8 and day.isdigit():
+        return datetime.strptime(day, "%Y%m%d").replace(tzinfo=timezone.utc)
+    return None
+
+
+def _yt_dlp_listing(channel_url: str) -> list[dict]:
+    import yt_dlp
+
+    with yt_dlp.YoutubeDL({"quiet": True, "extract_flat": True, "skip_download": True}) as ydl:
+        info = ydl.extract_info(channel_url.rstrip("/") + "/videos", download=False)
+    return list(info.get("entries") or [])
+
+
+def _yt_dlp_video(video_id: str) -> dict:
+    import yt_dlp
+
+    with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True}) as ydl:
+        return ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False) or {}
+
+
+def list_published(
+    channel_url: str,
+    listing: Callable[[str], list[dict]] = _yt_dlp_listing,
+    page: Callable[[str], dict] = _yt_dlp_video,
+) -> list[tuple[str, str, datetime | None]]:
+    """[(youtube_video_id, title, published_at | None)] from the public page.
+
+    The date comes from the flat listing when it has one, else from one
+    read of the video's own page; a date that cannot be read stays None -
+    the title still reaches idea_gen (plan 0007, R-1)."""
+    rows = []
+    for entry in listing(channel_url):
+        video_id, title = entry.get("id"), entry.get("title")
+        if not video_id or not title:
+            continue
+        published = _date_of(entry)
+        if published is None:
+            try:
+                published = _date_of(page(video_id))
+            except Exception as exc:
+                print(f"  {video_id}: no publish date ({type(exc).__name__})")
+        rows.append((video_id, title, published))
+    return rows
+
+
+async def import_rows(session, channel, rows) -> int:
+    """Insert the ids not yet kept for any channel; returns how many were added."""
+    ids = [r[0] for r in rows]
+    if not ids:
+        return 0
+    known = set(
+        (await session.execute(select(PublishedVideo.youtube_video_id).where(PublishedVideo.youtube_video_id.in_(ids))))
+        .scalars()
+        .all()
+    )
+    added = 0
+    for video_id, title, published in rows:
+        if video_id in known:
+            continue
+        session.add(PublishedVideo(channel_id=channel.id, youtube_video_id=video_id, title=title[:512], published_at=published))
+        known.add(video_id)
+        added += 1
+    return added

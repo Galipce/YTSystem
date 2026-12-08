@@ -37,11 +37,11 @@ async def heartbeat(ctx) -> None:
 async def check_youtube_tokens(ctx) -> None:
     """Exercise every channel's refresh token and say so when one is dead.
 
-    The OAuth consent screen is deliberately left in "Testing" mode
-    (CLAUDE.md section 6), which expires a refresh token about every
-    seven days, and the owner renews them by hand. Nothing checked them,
-    so the failure surfaced only when a stage tried to use one - and the
-    stages that use them are the last ones in the pipeline. On 2026-09-15
+    Each channel's OAuth consent screen is "In production" since spec 0007
+    (BR-5), so a token no longer expires weekly - but it can still be
+    revoked, or its OAuth client changed. Nothing used to check, so the
+    failure surfaced only when a stage tried to use one - and the stages
+    that use them are the last ones in the pipeline. On 2026-09-15
     delta_ledger and the Petrichor livestream had both been dead for some
     time before anyone noticed; the livestream had been off air.
 
@@ -87,8 +87,9 @@ async def check_youtube_tokens(ctx) -> None:
         + ", ".join(slug for slug, _ in dead)
         + " cannot refresh their YouTube token. Uploads and analytics for "
         "those channels are stopped until it is renewed "
-        "(config/get_youtube_token.py). The consent screen is in Testing "
-        "mode, so this is expected roughly weekly."
+        "(config/get_youtube_token.py, then scripts/bootstrap_channels.py). "
+        "The consent screen is in production, so this means the access was "
+        "revoked or the OAuth client changed."
     )
 
 

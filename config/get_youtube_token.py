@@ -1,34 +1,37 @@
 """
-YouTube refresh token almak için bir kere çalıştır (yeni OAuth client
-oluşturduğunda ya da mevcut refresh_token "unauthorized_client" hatası
-verdiğinde - refresh token'lar belirli bir client_id'ye bağlıdır).
+YouTube refresh token almak için, kanal başına bir kere çalıştır (yeni OAuth
+client oluşturduğunda ya da token kontrolü "cannot refresh" dediğinde -
+refresh token'lar belirli bir client_id'ye bağlıdır).
 
-Google'ın eski "urn:ietf:wg:oauth:2.0:oob" (manuel kod yapıştırma) akışı
-kaldırıldı - bunun yerine run_local_server() kullanılıyor: taraycıda bir
-sekme açılır, izin verdikten sonra Google seni otomatik olarak
-http://localhost:<port> adresine yönlendirir ve akış kendiliğinden biter,
-kod kopyalamana gerek kalmaz.
+Kendi bilgisayarında, Docker ile (spec 0007) - repo kökünde, PowerShell'de:
 
-Önce yerelde kur: pip install google-auth-oauthlib python-dotenv
+  docker run --rm -it -p 8765:8765 -v "${PWD}/config:/tool:ro" python:3.12-slim sh -c "pip install -q google-auth-oauthlib==1.2.* && python /tool/get_youtube_token.py"
 
-Çalıştır: python config/get_youtube_token.py
-Çıkan refresh_token'ı .env dosyasına YOUTUBE_REFRESH_TOKEN olarak yaz.
+Git Bash'te aynısı, başına MSYS_NO_PATHCONV=1 ve -v "$(pwd -W)/config:/tool:ro" ile.
 
-Sorun giderme: "redirect_uri_mismatch" hatası alırsan, Google Cloud
-Console'da bu OAuth client'ın tipi "Web application" ise
-"Authorized redirect URIs" listesine http://localhost:8765/ eklemen (ve
-aşağıdaki port=0 satırını port=8765 yapman) gerekir. Client tipi
-"Desktop app" ise bu adım gerekmez - localhost yönlendirmesini otomatik
-kabul eder (bu yüzden yeni client oluşturuyorsan "Desktop app" seçmek
-daha az sürtünme yaratır).
+Client ID ve secret'ı sorar (secret yazılırken görünmez), bir adres basar:
+adresi tarayıcıda aç, kanalın hesabıyla izin ver. "Google bu uygulamayı
+doğrulamadı" uyarısında Gelişmiş -> devam et (onay ekranı "In production",
+doğrulanmamış, kişisel kullanım - BR-5). Google seni
+http://localhost:8765 adresine döndürür ve refresh token SADECE senin
+ekranına basılır.
+
+Çıkan üç değeri sunucudaki ~/ytsystem/.env dosyasına kanalın kendi
+anahtarlarıyla yaz, sonra kurulum script'ini çalıştır:
+  <SLUG>_YOUTUBE_CLIENT_ID, <SLUG>_YOUTUBE_CLIENT_SECRET, <SLUG>_YOUTUBE_REFRESH_TOKEN
+  (örn. MIND_PATTERNS_YOUTUBE_CLIENT_ID)
+
+Client tipi "Desktop app" olmalı - localhost yönlendirmesini her portta
+kabul eder. "Web application" ise "Authorized redirect URIs" listesine
+http://localhost:8765/ eklemen gerekir.
 """
 
+import getpass
 import os
 
-from dotenv import load_dotenv
 from google_auth_oauthlib.flow import InstalledAppFlow
 
-load_dotenv()
+PORT = 8765
 
 # 'youtube' (tam yönetim) branding işlemleri için şart (channelBanners.insert,
 # watermarks.set, channels.update) - sadece youtube.upload bunları kapsamaz.
@@ -39,11 +42,14 @@ SCOPES = [
     "https://www.googleapis.com/auth/yt-analytics.readonly",
 ]
 
+client_id = os.getenv("YOUTUBE_CLIENT_ID") or input("OAuth client ID: ").strip()
+client_secret = os.getenv("YOUTUBE_CLIENT_SECRET") or getpass.getpass("OAuth client secret (görünmez): ").strip()
+
 flow = InstalledAppFlow.from_client_config(
     {
         "installed": {
-            "client_id": os.getenv("YOUTUBE_CLIENT_ID"),
-            "client_secret": os.getenv("YOUTUBE_CLIENT_SECRET"),
+            "client_id": client_id,
+            "client_secret": client_secret,
             "auth_uri": "https://accounts.google.com/o/oauth2/auth",
             "token_uri": "https://oauth2.googleapis.com/token",
         }
@@ -53,7 +59,17 @@ flow = InstalledAppFlow.from_client_config(
 
 # access_type="offline" + prompt="consent" -> Google her zaman bir
 # refresh_token döner (daha önce bu client için izin verilmiş olsa bile).
-creds = flow.run_local_server(port=0, access_type="offline", prompt="consent")
+# Container içinde: 0.0.0.0'a bağlan (Docker'ın -p 8765:8765'i ulaşsın),
+# tarayıcı açmaya çalışma, adresi bas.
+creds = flow.run_local_server(
+    host="localhost",
+    bind_addr="0.0.0.0",
+    port=PORT,
+    open_browser=False,
+    access_type="offline",
+    prompt="consent",
+    authorization_prompt_message="Bu adresi tarayıcıda aç:\n{url}\n",
+)
 
-print("\nRefresh token (bunu .env'e YOUTUBE_REFRESH_TOKEN olarak yaz):")
+print("\nRefresh token (sunucudaki .env'e <SLUG>_YOUTUBE_REFRESH_TOKEN olarak yaz):")
 print(creds.refresh_token)
