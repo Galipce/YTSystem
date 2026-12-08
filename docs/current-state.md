@@ -80,6 +80,11 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0009 (thumbnail without Kie.ai)** — home server: no `.env` change
+(`KIE_API_KEY` stays empty, owner's decision 2026-12-08); `docker compose up -d --build
+thumbnail_gen` (its image now carries ffmpeg). Each thumbnail's history line names its source
+(`source=frame scene_N.mp4 (kie: not configured)`).
+
 **Deploy note, VidPulse on the home server (VidPulse ADR 0005, 2026-12-08)** — quality_gate's Pulse
 Score comes from VidPulse (`~/vidpulse`, its own compose project, branch with gate mode) on the same
 Docker network (`ytsystem_default`, alias `vidpulse`): `LLM_PROVIDER=claude_code` (one request per

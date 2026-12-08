@@ -4,13 +4,16 @@ eye-catching image plus a punchy on-image hook, distinct from the full
 video title, per user direction.
 """
 
+import asyncio
+import subprocess
 import uuid
 from io import BytesIO
 from pathlib import Path
 
 import httpx
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
@@ -63,6 +66,115 @@ THUMBNAIL_SCHEMA = {
 
 def _system_prompt(slug: str) -> str:
     return _prompt_path(slug).read_text(encoding="utf-8")
+
+
+STILL_SUFFIXES = {".png", ".jpg", ".jpeg"}
+VIDEO_SUFFIXES = {".mp4"}
+FRAME_TIMEOUT_S = 30
+
+
+class ThumbnailSourceMissing(Exception):
+    """No usable background: Kie.ai unavailable and no scene of the video's own footage to
+    take a frame from (spec 0009, CB-4)."""
+
+
+def _frame_sources(manifest: dict | None, video_dir: Path) -> list[Path]:
+    """Every scene visual that exists on disk, in scene order (spec 0009, CB-1)."""
+    scenes = (manifest or {}).get("scenes") or []
+    if not scenes:
+        raise ThumbnailSourceMissing(f"no scenes in assets_manifest for {video_dir.name}")
+    found = []
+    for scene in scenes:
+        visual = scene.get("visual")
+        if not visual:
+            continue
+        path = video_dir / Path(visual).name
+        if path.suffix.lower() in STILL_SUFFIXES | VIDEO_SUFFIXES and path.is_file():
+            found.append(path)
+    if not found:
+        raise ThumbnailSourceMissing(f"no scene visual found on disk in {video_dir}")
+    return found
+
+
+def _frame_source(manifest: dict | None, video_dir: Path) -> Path:
+    """The first scene visual that exists on disk."""
+    return _frame_sources(manifest, video_dir)[0]
+
+
+def _first_usable_frame(sources: list[Path]) -> tuple[bytes, Path]:
+    """Tries each source in order; fails only when none gives a frame (review round 1, F-2 /
+    CB-4)."""
+    errors = []
+    for source in sources:
+        try:
+            return _fallback_frame(source), source
+        except ThumbnailSourceMissing as exc:
+            errors.append(str(exc))
+    raise ThumbnailSourceMissing("no usable scene frame: " + "; ".join(errors))
+
+
+def _extract_frame(path: Path) -> bytes:
+    """A still as-is; a clip's middle frame as PNG. Anything unreadable is a named error."""
+    if path.suffix.lower() in STILL_SUFFIXES:
+        data = path.read_bytes()
+    else:
+        try:
+            probe = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                 "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+                capture_output=True, text=True, timeout=FRAME_TIMEOUT_S,
+            )
+            middle = float(probe.stdout.strip()) / 2
+            out = subprocess.run(
+                ["ffmpeg", "-v", "error", "-ss", f"{middle:.3f}", "-i", str(path),
+                 "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"],
+                capture_output=True, timeout=FRAME_TIMEOUT_S,
+            )
+        except (subprocess.TimeoutExpired, ValueError, OSError) as exc:
+            raise ThumbnailSourceMissing(f"no frame from {path.name}: {exc!r}") from exc
+        if out.returncode != 0:
+            raise ThumbnailSourceMissing(
+                f"no frame from {path.name}: ffmpeg exit {out.returncode} "
+                f"{out.stderr.decode(errors='replace')[:200]}"
+            )
+        data = out.stdout
+    try:
+        # A full decode, not verify(): a truncated JPEG passes verify() and only fails when
+        # decoded (VERIFY round 1, V-1).
+        Image.open(BytesIO(data)).load()
+    except Exception as exc:
+        raise ThumbnailSourceMissing(f"no readable image from {path.name}: {exc!r}") from exc
+    return data
+
+
+def _cover_16_9(data: bytes) -> bytes:
+    """Centre-crop to the thumbnail's 16:9 before `burn_text`'s plain resize, so a portrait or
+    4:3 stock source is cropped like the assembler does, never squashed (review round 1, F-1)."""
+    img = Image.open(BytesIO(data)).convert("RGB")
+    out = BytesIO()
+    ImageOps.fit(img, THUMBNAIL_SIZE, method=Image.LANCZOS).save(out, format="PNG")
+    return out.getvalue()
+
+
+def _fallback_frame(source: Path) -> bytes:
+    return _cover_16_9(_extract_frame(source))
+
+
+async def _background(image_prompt: str, manifest: dict | None, video_dir: Path) -> tuple[bytes, str]:
+    """Kie.ai's image when it is configured and answers; otherwise a frame of the video's own
+    footage (spec 0009, CB-1/CB-2). Returns the bytes and the source note for the history."""
+    if settings.kie_api_key:
+        try:
+            kie = KieClient()
+            image_urls = await kie.generate_image(image_prompt, aspect_ratio="16:9", resolution="1K")
+            return await _download(image_urls[0]), "kie"
+        except Exception as exc:
+            why = f"kie failed: {type(exc).__name__}"
+    else:
+        why = "kie: not configured"
+    sources = _frame_sources(manifest, video_dir)
+    frame, source = await asyncio.to_thread(_first_usable_frame, sources)
+    return frame, f"frame {source.name} ({why})"
 
 
 async def _download(url: str) -> bytes:
@@ -156,12 +268,10 @@ async def run_thumbnail_gen() -> str | None:
             max_tokens=1024,
         )
 
-        kie = KieClient()
-        image_urls = await kie.generate_image(concept["image_prompt"], aspect_ratio="16:9", resolution="1K")
-        image_bytes = await _download(image_urls[0])
+        video_dir = MEDIA_ROOT / str(video.id)
+        image_bytes, source = await _background(concept["image_prompt"], video.assets_manifest, video_dir)
         final_bytes = burn_text(image_bytes, concept["thumbnail_text"].upper(), _hex_to_rgb(channel.thumbnail_accent_color))
 
-        video_dir = MEDIA_ROOT / str(video.id)
         video_dir.mkdir(parents=True, exist_ok=True)
         (video_dir / "thumbnail.jpg").write_bytes(final_bytes)
 
@@ -173,7 +283,7 @@ async def run_thumbnail_gen() -> str | None:
                 video_id=video.id,
                 from_state=VideoState.ASSEMBLED,
                 to_state=VideoState.ASSEMBLED,
-                reason=f"thumbnail_gen: text={concept['thumbnail_text']!r}",
+                reason=f"thumbnail_gen: text={concept['thumbnail_text']!r} source={source}",
             )
         )
         await session.commit()
