@@ -55,7 +55,7 @@ better place, one spec at a time.
 | Quality gate | `quality_gate`: VidPulse pulse score + edit-coherence checks on the assembled video. | Not the originality gate. |
 | Coherence verdict | Vision-model judgment whether the cut hangs together; can name scenes to re-source. | |
 | Shorts cut | Vertical short derived from a long video; optional — its failure never destroys the long video. | |
-| In-flight target | How many videos a channel keeps in production at once. | |
+| In-flight target | How many videos a channel keeps in production at once: one (BR-20, spec 0011). | |
 | Stranded sweep / self-heal | Scheduler jobs that re-trigger videos stuck in a state. | |
 | Performance lesson | `performance_analyzer`'s structured classification of why a video under/overperformed, fed back into `idea_gen`. | |
 | Review gate | Dashboard `/review`: the human approve/reject (+ reason) before upload. | |
@@ -65,8 +65,9 @@ better place, one spec at a time.
 - **BR-1 Video state machine:** `IDEA → SCRIPTED → ORIGINALITY_PASSED → ASSETS_READY → ASSEMBLED →
   METADATA_READY → PENDING_REVIEW → APPROVED → UPLOADED → PUBLISHED → ANALYZED` (plus `REJECTED`).
   Every transition is logged (`state_transitions`); every state can be retried.
-- **BR-2 Originality gate:** a script below the originality threshold cannot leave production; it
-  stays `SCRIPTED` rather than advancing silently.
+- **BR-2 Originality gate:** a script below the originality threshold cannot leave production: it goes
+  to `REJECTED` (score in its history) and the channel's next video starts under BR-20 - it never
+  advances silently (spec 0011; before it, the script stayed `SCRIPTED` and was rewritten).
 - **BR-3 Quality gate:** a video whose pulse score is below `settings.vidpulse_score_threshold`
   (`shared/config.py`; 70.0 since ADR 0015) goes to `REJECTED`, like a human rejection.
 - **BR-4 Human review:** for the first 90 days every video needs one-click human approval
