@@ -60,6 +60,13 @@ class Settings(BaseSettings):
     claude_call_timeout_s: float = 120.0     # one CLI run; past it the process is killed
     # Spec 0010 (B-19): the most a single request may ask for (asset_gen's scene breakdown).
     claude_call_timeout_max_s: float = 360.0
+
+    # Spec 0011 (owner, 2026-12-08): per active channel, one video in
+    # production at a time; at most 2 reach review per UTC day; nothing new
+    # starts while 2 wait for the owner (in review, or approved and not uploaded).
+    production_in_flight_limit: int = 1
+    daily_review_limit: int = 2
+    waiting_review_limit: int = 2
     # A client's wait for its turn + the run: two attempts (2 x 140 s) fit in arq's
     # default 300 s job_timeout, so the retry still happens inside the job (review r1, M-1).
     claude_wait_timeout_s: float = 140.0

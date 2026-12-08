@@ -55,7 +55,7 @@ better place, one spec at a time.
 | Quality gate | `quality_gate`: VidPulse pulse score + edit-coherence checks on the assembled video. | Not the originality gate. |
 | Coherence verdict | Vision-model judgment whether the cut hangs together; can name scenes to re-source. | |
 | Shorts cut | Vertical short derived from a long video; optional — its failure never destroys the long video. | |
-| In-flight target | How many videos a channel keeps in production at once. | |
+| In-flight target | How many videos a channel keeps in production at once: one (BR-20, spec 0011). | |
 | Stranded sweep / self-heal | Scheduler jobs that re-trigger videos stuck in a state. | |
 | Performance lesson | `performance_analyzer`'s structured classification of why a video under/overperformed, fed back into `idea_gen`. | |
 | Review gate | Dashboard `/review`: the human approve/reject (+ reason) before upload. | |
@@ -65,8 +65,9 @@ better place, one spec at a time.
 - **BR-1 Video state machine:** `IDEA → SCRIPTED → ORIGINALITY_PASSED → ASSETS_READY → ASSEMBLED →
   METADATA_READY → PENDING_REVIEW → APPROVED → UPLOADED → PUBLISHED → ANALYZED` (plus `REJECTED`).
   Every transition is logged (`state_transitions`); every state can be retried.
-- **BR-2 Originality gate:** a script below the originality threshold cannot leave production; it
-  stays `SCRIPTED` rather than advancing silently.
+- **BR-2 Originality gate:** a script below the originality threshold cannot leave production: it goes
+  to `REJECTED` (score in its history) and the channel's next video starts under BR-20 - it never
+  advances silently (spec 0011; before it, the script stayed `SCRIPTED` and was rewritten).
 - **BR-3 Quality gate:** a video whose pulse score is below `settings.vidpulse_score_threshold`
   (`shared/config.py`; 70.0 since ADR 0015) goes to `REJECTED`, like a human rejection.
 - **BR-4 Human review:** for the first 90 days every video needs one-click human approval
@@ -115,6 +116,14 @@ better place, one spec at a time.
 - **BR-19 Intelligence outputs:** a weekly bulletin (trend changes, niche scores, competitor moves,
   platform/policy news, recommended actions) and a live dashboard (niche scores, channel metrics,
   pipeline status, revenue).
+- **BR-20 Production pace (spec 0011):** per active channel, one video in production at a time
+  (idea → finished cut); the next starts as soon as one reaches review or is dropped. At most 2 videos
+  per channel reach review per UTC day, and nothing new starts while 2 wait for the owner (in review,
+  or approved and not uploaded; an approved video whose metadata is blocked never uploads, so it does
+  not count). A gate failure — originality, quality score, metadata still breaking
+  a YouTube hard limit, or the owner's reject — drops the video and starts a replacement under those
+  limits; a temporary failure (time-out, allowance, unreachable service) keeps the same video and
+  retries it. Limits: `PRODUCTION_IN_FLIGHT_LIMIT`, `DAILY_REVIEW_LIMIT`, `WAITING_REVIEW_LIMIT`.
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo

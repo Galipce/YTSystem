@@ -6,7 +6,8 @@ never invented by the LLM. Also generates YouTube's native per-language
 docs/decisions/0020) for LOCALIZATION_LANGUAGES; a translation failure doesn't
 block the video from reaching PENDING_REVIEW, it just ships without
 localizations that run. Advances state to PENDING_REVIEW - the last
-automated stage before the human review gate.
+automated stage before the human review gate - or to REJECTED when the
+metadata still breaks a YouTube hard limit after its one regeneration (spec 0011).
 """
 
 import asyncio
@@ -398,7 +399,13 @@ async def run_metadata_gen() -> str | None:
         # (CLAUDE.md's human review gate), so there's no reason to make
         # METADATA_READY a separate resting state that needs its own
         # trigger to advance.
-        video.state = VideoState.PENDING_REVIEW
+        # Spec 0011, requirement 5 (supersedes 0008/AC-3's "blocked goes to
+        # review"): metadata still breaking a YouTube hard limit after its one
+        # regeneration rejects the video - the metadata stays stored and the
+        # reason names field and limit - and the channel's next video starts.
+        blocked = validation["status"] == "blocked"
+        next_state = VideoState.REJECTED if blocked else VideoState.PENDING_REVIEW
+        video.state = next_state
         video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
 
         session.add(
@@ -406,7 +413,7 @@ async def run_metadata_gen() -> str | None:
                 id=uuid.uuid4(),
                 video_id=video.id,
                 from_state=VideoState.ASSEMBLED,
-                to_state=VideoState.PENDING_REVIEW,
+                to_state=next_state,
                 reason=(
                     f"metadata_gen: {len(result_json['title_variants'])} title variants, "
                     f"{len(chapters)} chapters, "
@@ -418,8 +425,8 @@ async def run_metadata_gen() -> str | None:
             )
         )
         await session.commit()
-    # This video just left the channel's active-production count (see
-    # trigger_idea_gen_if_room's docstring) - refill the freed slot right
-    # away instead of waiting for idea_gen's own 6h cron tick.
+    # This video just left the channel's production (review or rejected) -
+    # start the next one now, under the spec 0011 limits (see
+    # trigger_idea_gen_if_room).
     await trigger_idea_gen_if_room(video.channel_id)
     return str(video.id)

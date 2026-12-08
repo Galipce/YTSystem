@@ -4,6 +4,7 @@ N briefs (to avoid repeats) + the trusted-concept grounding list, and asks
 Claude for a structured brief (CLAUDE.md section 6.1 originality intent).
 """
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,7 +14,7 @@ from sqlalchemy import select
 
 from shared.db import get_channel, get_session
 from shared.llm_client import LLMClient
-from shared.queue import enqueue_up_to
+from shared.queue import enqueue_up_to, production_hold
 from shared.models import (
     CompetitorInsight,
     PerformanceLesson,
@@ -24,6 +25,8 @@ from shared.models import (
     Video,
     VideoState,
 )
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -196,8 +199,16 @@ def _system_prompt(slug: str) -> str:
     )
 
 
-async def run_idea_gen(channel_id: uuid.UUID) -> str:
+async def run_idea_gen(channel_id: uuid.UUID) -> str | None:
     async with get_session() as session:
+        # Spec 0011: two triggers can queue this channel's idea before either
+        # job has created the video. With one idea job at a time (main.py),
+        # checking the hold here - before any Claude request - means the
+        # second job sees the first one's video and stops.
+        hold = await production_hold(session, channel_id)
+        if hold is not None:
+            logger.info("idea_gen: channel %s held (%s) - no idea created", channel_id, hold)
+            return None
         channel = await get_channel(session, channel_id)
 
     trend_context = await _recent_trend_context(channel.niche)
@@ -257,10 +268,10 @@ async def run_idea_gen(channel_id: uuid.UUID) -> str:
         await session.commit()
 
     # Chained immediately - see script_gen's identical comment for why
-    # (2026-08-23). idea_gen itself deliberately stays on its own 6h
-    # per-channel cron (that cadence is the intended content pace, not a
-    # bottleneck to route around) - only the stages AFTER it should react
-    # immediately instead of waiting for their own next tick.
+    # (2026-08-23). idea_gen itself is started by shared.queue's
+    # trigger_idea_gen_if_room under the spec 0011 limits (one video in
+    # production per channel, daily and waiting limits) - the stages AFTER
+    # it react immediately instead of waiting for their own next tick.
     # enqueue_up_to (2026-08-24): sweeps up any other IDEA backlog too,
     # not just this one video - see shared/queue.py's docstring. LLM-only
     # work, not CPU-bound, so a higher cap is safe.

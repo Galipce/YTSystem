@@ -16,3 +16,7 @@ class WorkerSettings:
     queue_name = "idea_gen"
     functions = [generate_idea]
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    # Spec 0011: one idea at a time, so two queued jobs for the same channel
+    # run one after the other and the second sees the first one's video
+    # (run_idea_gen checks production_hold before any Claude request).
+    max_jobs = 1

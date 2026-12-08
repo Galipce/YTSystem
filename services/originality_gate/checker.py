@@ -1,8 +1,8 @@
 """Originality gate per CLAUDE.md section 2: every script must be embedded
 and compared against the channel's last N *already-passed* scripts before
-it's allowed to leave production. Below-threshold videos stay in SCRIPTED
-forever (blocked) rather than silently advancing — a human/rewrite has to
-break the tie, matching "esik altindaki videolar uretimden cikamaz".
+it's allowed to leave production. Below-threshold videos are REJECTED and
+the channel's next idea starts (spec 0011) - they never silently advance,
+matching "esik altindaki videolar uretimden cikamaz".
 
 Embedding model: sentence-transformers/all-MiniLM-L6-v2, CPU-only. No
 external API needed for this (Anthropic has no embeddings endpoint; this
@@ -24,7 +24,7 @@ from sqlalchemy import select
 
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
-from shared.queue import enqueue_up_to
+from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -104,27 +104,32 @@ async def run_originality_gate() -> dict | None:
 
         video.originality_score = originality_score
         video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
-        if passed:
-            video.state = VideoState.ORIGINALITY_PASSED
-        # else: state stays SCRIPTED, but originality_score is now set, so
-        # this video won't be re-picked up by this query again - it's
-        # blocked until a human rewrites it (originality_score reset to NULL).
+        # Spec 0011, requirement 5: a failed check rejects the video at once
+        # and the channel's next idea starts (under the production limits).
+        # The old path - stay SCRIPTED, self_heal rewrites the same idea twice
+        # 70 min apart - never passed on 2026-12-08: the collision is at the
+        # concept level, and each rewrite cost two Claude requests.
+        video.state = VideoState.ORIGINALITY_PASSED if passed else VideoState.REJECTED
 
         session.add(
             StateTransition(
                 id=uuid.uuid4(),
                 video_id=video.id,
                 from_state=VideoState.SCRIPTED,
-                to_state=VideoState.ORIGINALITY_PASSED if passed else VideoState.SCRIPTED,
+                to_state=VideoState.ORIGINALITY_PASSED if passed else VideoState.REJECTED,
                 reason=(
                     f"originality_gate: score={originality_score:.1f} "
                     f"max_similarity={max_similarity:.3f} "
                     f"vs closest={closest_title!r} ({closest_id}) "
-                    f"compared_against={len(history)} -> {'PASS' if passed else 'BLOCKED'}"
+                    f"compared_against={len(history)} -> "
+                    + ("PASS" if passed else "REJECTED (new idea queued)")
                 ),
             )
         )
         await session.commit()
+
+        if not passed:
+            await trigger_idea_gen_if_room(video.channel_id)
 
         if passed:
             # Chained immediately - see script_gen's identical comment for

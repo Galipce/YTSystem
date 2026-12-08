@@ -166,6 +166,11 @@ async def test_idea_gen_prompt_carries_the_published_section(monkeypatch):
     monkeypatch.setattr(idea_gen, "_published_titles_context", published)
     monkeypatch.setattr(idea_gen, "get_session", get_session)
     monkeypatch.setattr(idea_gen, "get_channel", get_channel)
+
+    async def no_hold(session, channel_id):  # spec 0011 (A-1): the channel has room
+        return None
+
+    monkeypatch.setattr(idea_gen, "production_hold", no_hold)
     monkeypatch.setattr(idea_gen, "LLMClient", FakeLLM)
 
     try:
