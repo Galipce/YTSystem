@@ -234,16 +234,23 @@ async def test_both_breakdowns_ask_for_the_long_limit(monkeypatch):
 
 def test_no_other_caller_asks_for_a_limit():
     """CB-3: only asset_gen's two breakdown calls pass `time_limit_s`."""
+    # Review round 1, I-2: every Python file outside tests/ (dashboard, scheduler, scripts too),
+    # and any call passing the keyword, not only calls named generate_json. The client's own
+    # plumbing in shared/llm_client.py is the one other place allowed to pass it on.
     callers = []
-    for path in list((ROOT / "services").rglob("*.py")) + list((ROOT / "shared").rglob("*.py")):
+    skip = {"tests", ".git", ".venv", "node_modules", "alembic"}
+    for path in ROOT.rglob("*.py"):
+        if skip & set(path.relative_to(ROOT).parts):
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and any(k.arg == "time_limit_s" for k in node.keywords):
                 func = node.func
                 name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "?")
-                if name == "generate_json":
-                    callers.append(path.relative_to(ROOT).as_posix())
-    assert sorted(callers) == ["services/asset_gen/generator.py", "services/asset_gen/generator.py"]
+                callers.append((path.relative_to(ROOT).as_posix(), name))
+    outside_client = sorted(c for c in callers if c[0] != "shared/llm_client.py")
+    assert outside_client == [("services/asset_gen/generator.py", "generate_json")] * 2
+    assert {name for path, name in callers if path == "shared/llm_client.py"} == {"_claude_code"}
 
 
 def test_asset_gen_runs_one_job_at_a_time():
