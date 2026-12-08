@@ -78,19 +78,39 @@ class ThumbnailSourceMissing(Exception):
     take a frame from (spec 0009, CB-4)."""
 
 
-def _frame_source(manifest: dict | None, video_dir: Path) -> Path:
-    """The first scene visual that exists on disk, in scene order (spec 0009, CB-1)."""
+def _frame_sources(manifest: dict | None, video_dir: Path) -> list[Path]:
+    """Every scene visual that exists on disk, in scene order (spec 0009, CB-1)."""
     scenes = (manifest or {}).get("scenes") or []
     if not scenes:
         raise ThumbnailSourceMissing(f"no scenes in assets_manifest for {video_dir.name}")
+    found = []
     for scene in scenes:
         visual = scene.get("visual")
         if not visual:
             continue
         path = video_dir / Path(visual).name
         if path.suffix.lower() in STILL_SUFFIXES | VIDEO_SUFFIXES and path.is_file():
-            return path
-    raise ThumbnailSourceMissing(f"no scene visual found on disk in {video_dir}")
+            found.append(path)
+    if not found:
+        raise ThumbnailSourceMissing(f"no scene visual found on disk in {video_dir}")
+    return found
+
+
+def _frame_source(manifest: dict | None, video_dir: Path) -> Path:
+    """The first scene visual that exists on disk."""
+    return _frame_sources(manifest, video_dir)[0]
+
+
+def _first_usable_frame(sources: list[Path]) -> tuple[bytes, Path]:
+    """Tries each source in order; fails only when none gives a frame (review round 1, F-2 /
+    CB-4)."""
+    errors = []
+    for source in sources:
+        try:
+            return _fallback_frame(source), source
+        except ThumbnailSourceMissing as exc:
+            errors.append(str(exc))
+    raise ThumbnailSourceMissing("no usable scene frame: " + "; ".join(errors))
 
 
 def _extract_frame(path: Path) -> bytes:
@@ -150,8 +170,8 @@ async def _background(image_prompt: str, manifest: dict | None, video_dir: Path)
             why = f"kie failed: {type(exc).__name__}"
     else:
         why = "kie: not configured"
-    source = _frame_source(manifest, video_dir)
-    frame = await asyncio.to_thread(_fallback_frame, source)
+    sources = _frame_sources(manifest, video_dir)
+    frame, source = await asyncio.to_thread(_first_usable_frame, sources)
     return frame, f"frame {source.name} ({why})"
 
 

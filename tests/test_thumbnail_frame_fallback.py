@@ -236,6 +236,28 @@ async def test_a_portrait_source_is_cropped_to_16_9_not_squashed(wired, monkeypa
         assert g > 150 and r < 80 and b < 80, (xy, (r, g, b))
 
 
+@needs_ffmpeg
+async def test_an_unreadable_first_clip_falls_through_to_the_next_scene(wired, monkeypatch):
+    """Review round 1, F-2 / CB-4: the job fails only when no scene gives a frame."""
+    monkeypatch.setattr(settings, "kie_api_key", "")
+    (wired.dir / "scene_0.mp4").write_bytes(b"truncated")
+    _clip(wired.dir / "scene_1.mp4")
+    assert await thumb.run_thumbnail_gen() == str(wired.video.id)
+    assert _dominant_region(Image.open(wired.dir / "thumbnail.jpg").convert("RGB")) == "blue"
+    assert "source=frame scene_1.mp4 (kie: not configured)" in _reason(wired.session)
+
+
+@needs_ffmpeg
+async def test_every_scene_unreadable_fails_clearly_and_writes_nothing(wired, monkeypatch):
+    monkeypatch.setattr(settings, "kie_api_key", "")
+    (wired.dir / "scene_0.mp4").write_bytes(b"truncated")
+    (wired.dir / "scene_1.mp4").write_bytes(b"truncated")
+    with pytest.raises(thumb.ThumbnailSourceMissing, match="scene_0.mp4.*scene_1.mp4"):
+        await thumb.run_thumbnail_gen()
+    assert not (wired.dir / "thumbnail.jpg").exists()
+    assert wired.session.commits == 0
+
+
 async def test_nothing_usable_fails_clearly_and_writes_nothing(wired, monkeypatch):
     monkeypatch.setattr(settings, "kie_api_key", "")
     # manifest names scene_0.mp4 / scene_1.mp4, neither exists on disk
