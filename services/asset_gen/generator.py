@@ -112,6 +112,11 @@ REVISUAL_SCHEMA = {
 }
 
 
+# Spec 0010 (B-19): the breakdown echoes a whole script back and often needs more than the
+# 120 s every other Claude request gets; claude_text caps it at CLAUDE_CALL_TIMEOUT_MAX_S.
+BREAKDOWN_TIME_LIMIT_S = 360
+
+
 async def _revisual_breakdown(llm: LLMClient, slug: str, prior: list[str], manifest: dict) -> dict:
     """Re-source the visuals for a video that already has narration.
 
@@ -144,6 +149,7 @@ async def _revisual_breakdown(llm: LLMClient, slug: str, prior: list[str], manif
         schema=REVISUAL_SCHEMA,
         system=_system_prompt(slug),
         max_tokens=16384,
+        time_limit_s=BREAKDOWN_TIME_LIMIT_S,
     )
     visuals = result.get("visuals", [])
     if len(visuals) != len(prior):
@@ -808,6 +814,7 @@ async def run_asset_gen() -> str | None:
             # JSON gets truncated mid-string (hit this at 4096, then again
             # margin-of-error at 8192 with the old coarser scene count).
             max_tokens=16384,
+            time_limit_s=BREAKDOWN_TIME_LIMIT_S,
         )
 
     video_dir = MEDIA_ROOT / str(video_id)

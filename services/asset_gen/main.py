@@ -26,12 +26,11 @@ class WorkerSettings:
     # is an outer safety ceiling, not the expected duration - most runs
     # finish well under it.
     job_timeout = 10800
-    # Explicit, not just relying on arq's own default (also 10): this
-    # now matters for real, unlike before - trigger_asset_gen enqueues
-    # one job per active channel (scheduler/main.py, 2026-08-23) so
-    # claim_oldest_video's per-channel-fair SKIP LOCKED claiming can
-    # actually run multiple videos concurrently in this one container
-    # instead of always processing exactly one at a time. This workload
-    # is I/O-bound (Pixabay/Kie.ai/Anthropic/ElevenLabs API calls), a
-    # good fit for asyncio concurrency without needing separate replicas.
-    max_jobs = 10
+    # One video at a time (spec 0010, B-19). Every job starts with a long
+    # Claude scene breakdown, and claude_text runs one CLI at a time: with
+    # several jobs here the breakdowns queued behind each other and the
+    # waiting ones gave up (2026-12-08). Jobs enqueued for other videos wait
+    # in this queue and are claimed in claim_oldest_video's per-channel
+    # order. (Was 10 since 2026-08-23, when the providers were remote APIs
+    # with no shared turn.)
+    max_jobs = 1

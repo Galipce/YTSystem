@@ -30,7 +30,9 @@ class _LLM:
         self.prompt = None
         self.schema = None
 
-    async def generate_json(self, prompt, schema, system, max_tokens):
+    async def generate_json(self, prompt, schema, system, max_tokens, time_limit_s=None):
+        # Spec 0010 (A-1): the re-source breakdown asks for the long time limit.
+        assert time_limit_s == 360
         self.prompt = prompt
         self.schema = schema
         return {"visuals": self._visuals}

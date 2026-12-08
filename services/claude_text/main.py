@@ -55,6 +55,16 @@ class GenerateRequest(BaseModel):
     effort: str = "low"
     # Spec 0005: [{"media_type": "image/jpeg", "data": "<base64>"}]
     images: list[ImageIn] | None = Field(default=None, max_length=MAX_IMAGES)
+    # Spec 0010: a longer limit for one request, capped by CLAUDE_CALL_TIMEOUT_MAX_S.
+    time_limit_s: float | None = None
+
+
+def _run_limit(requested: float | None) -> float:
+    """The CLI run's time limit: the default without a request, else the request floored at 1 s
+    and capped at `claude_call_timeout_max_s` (spec 0010, CB-1)."""
+    if requested is None:
+        return float(settings.claude_call_timeout_s)
+    return min(max(float(requested), 1.0), float(settings.claude_call_timeout_max_s))
 
 
 def _refusal(status: int, kind: str, message: str) -> JSONResponse:
@@ -118,7 +128,7 @@ def create_app(
                     effort=effort,
                     model=settings.claude_text_model,
                     token=token,
-                    timeout=float(settings.claude_call_timeout_s),
+                    timeout=_run_limit(request.time_limit_s),
                     now=clock(),
                     host_env=host_env,
                     cwd=workdir,
