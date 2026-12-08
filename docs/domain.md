@@ -119,7 +119,8 @@ better place, one spec at a time.
 - **BR-20 Production pace (spec 0011):** per active channel, one video in production at a time
   (idea → finished cut); the next starts as soon as one reaches review or is dropped. At most 2 videos
   per channel reach review per UTC day, and nothing new starts while 2 wait for the owner (in review,
-  or approved and not uploaded). A gate failure — originality, quality score, metadata still breaking
+  or approved and not uploaded; an approved video whose metadata is blocked never uploads, so it does
+  not count). A gate failure — originality, quality score, metadata still breaking
   a YouTube hard limit, or the owner's reject — drops the video and starts a replacement under those
   limits; a temporary failure (time-out, allowance, unreachable service) keeps the same video and
   retries it. Limits: `PRODUCTION_IN_FLIGHT_LIMIT`, `DAILY_REVIEW_LIMIT`, `WAITING_REVIEW_LIMIT`.
