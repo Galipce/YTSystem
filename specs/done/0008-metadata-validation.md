@@ -1,6 +1,6 @@
 # Spec 0008 — Metadata validation, channel audit, then the pilot
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0008-plan.md`
 - Self-critique: done
@@ -76,32 +76,32 @@ changing any channel setting automatically.
   only meaningful after both, and the audit is small.
 
 ## Acceptance criteria
-- [ ] AC-1 — Each hard limit in requirement 1 is detected at its boundary (100 / 101 characters,
+- [x] AC-1 — Each hard limit in requirement 1 is detected at its boundary (100 / 101 characters,
   5000 / 5001 bytes with multi-byte text, 500 / 501 tag characters with quoted tags, `<` and `>`)
   for every field it applies to, including localized titles and the Short.
-- [ ] AC-2 — Each channel rule in requirement 2 is detected at its boundary (60 / 61, 9 / 10 / 15 / 16
+- [x] AC-2 — Each channel rule in requirement 2 is detected at its boundary (60 / 61, 9 / 10 / 15 / 16
   tags, keyword at character 200 / 201, 2 / 3 / 5 / 6 hashtags, Short title equal to the long title).
-- [ ] AC-3 — A first result with a hard-limit break triggers exactly one regeneration; a valid second
+- [x] AC-3 — A first result with a hard-limit break triggers exactly one regeneration; a valid second
   result proceeds as passed; a second break leaves the video in review marked blocked with field and
   limit named; no field is truncated; a translation still breaking after its retry drops only that
   language, listed as a warning (amended, M-2).
-- [ ] AC-4 — Channel-rule breaks reach review as warnings and do not block.
-- [ ] AC-5 — A blocked video is never uploaded, even when approved; the uploader's own check stops an
+- [x] AC-4 — Channel-rule breaks reach review as warnings and do not block.
+- [x] AC-5 — A blocked video is never uploaded, even when approved; the uploader's own check stops an
   upload with a hard-limit break before any YouTube call, records the reason and alerts; a breaking
   translation is left out of what is sent and does not stop the upload (amended, M-2).
-- [ ] AC-6 — The review card shows passed / warnings / blocked / not validated with the listed
+- [x] AC-6 — The review card shows passed / warnings / blocked / not validated with the listed
   reasons, as text.
-- [ ] AC-7 — The audit command prints the checklist of requirement 7 from YouTube's answers, changes
+- [x] AC-7 — The audit command prints the checklist of requirement 7 from YouTube's answers, changes
   nothing (no write call), uses at most 10 quota units per channel, and prints no credential.
-- [ ] AC-8 — Live: the Mind Patterns audit output is recorded with the owner's decision per attention
+- [x] AC-8 — Live: the Mind Patterns audit output is recorded with the owner's decision per attention
   item; after activation one pilot video reaches review with its validation result.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
@@ -111,3 +111,12 @@ changing any channel setting automatically.
 | Review findings: real / noise / deferred | |
 | Regressions introduced | |
 | Bugs escaped to production | |
+
+## Scorecard (fill at ship — honest numbers make the process improvable)
+| Metric | Value |
+|---|---|
+| Spec revisions | 2 (A-1 translation exception for requirements 3 and 5; A-2 AC-6 proof location) |
+| Fix rounds | 3 (fix-1 review r1; fix-2 review r2, tests; fix-3 VERIFY r1, tests + one CSS line) |
+| Review findings: real / noise / deferred | 15 / 3 / 2 (B-15, B-16), 1 accepted (I-1, review r3) |
+| Regressions introduced | 0 |
+| Bugs escaped to production | 0 so far (pilot reached review; first upload is the owner's call) |
