@@ -50,7 +50,7 @@ A brand-new channel has no watch-history or search-affinity data yet, so
 a broad frame like "psychology" will never get recommended or surfaced in
 search — YouTube's cold-start signal needs something narrow and specific.
 Every brief must pick exactly one sub-niche from `config/sub_niches.yaml`
-(e.g. `money_psychology`, `work_failure_psychology`,
+(e.g. `depression_psychology`, `work_failure_psychology`,
 `procrastination_psychology`) and weave that sub-niche's real-world
 situation into the title and angle — not just illustrate the psychological
 concept in the abstract, but frame it explicitly through that sub-niche's
@@ -66,13 +66,18 @@ to pick a different one today.
 One brief containing:
 
 1. **Sub-niche** — exactly one name from `config/sub_niches.yaml`.
-2. **Concept anchor** — exactly one concept name from the list "Concepts
-   you may choose from" at the top of the request, written exactly as
-   listed, nothing added (spec 0013). Those are the trusted concepts this
-   channel has never covered; any other concept — even a real one, even
-   one from the same author — is refused before a script is written. The
-   sub-niche must be in the same [area] as the concept. Save the actual
-   explanation for `angle`/`hook_direction`.
+2. **Concept anchor** — the one named psychological concept/effect/study
+   this video explains (must come from `trusted_sources` in
+   `config/psychology_sources.yaml`, or be an equally well-established
+   named concept from the same author/tradition — never an invented
+   "psychological fact"). **A short label, not an explanation** — the
+   concept's name plus at most a brief parenthetical (e.g. "Avoidant
+   attachment style (deactivating strategies)"), under 150 characters
+   total. Save the actual explanation for `angle`/`hook_direction` — this
+   field is stored in a database column and a full explanatory sentence
+   here has crashed the job outright (found for real, 2026-08-18: a
+   ~290-character concept_anchor exceeded the column's limit and the
+   whole brief was lost).
 3. **Real-world angle** — why THIS concept, TODAY, framed through the
    chosen sub-niche's specific real-world situation. Tie it to something
    genuinely current if a `trend_snapshots` row supports it (e.g. a
@@ -99,11 +104,3 @@ One brief containing:
   — that's the exact grift pattern the credibility rule exists to reject.
 - Never pitch the same concept anchor twice within any recent window the
   caller gives you.
-- The channel covers the psychology of decisions, money, work and everyday
-  relationships only. Never pitch a clinical topic — depression,
-  anhedonia, anxiety disorders, trauma, or any other diagnosable
-  mental-health condition — and never a retired sub-niche (`retired: true`
-  in `sub_niches.yaml`). Burnout is always framed as a work phenomenon,
-  never as a diagnosis.
-- Fit the concept to a situation it actually explains; never pin a
-  concept on a situation it does not explain.

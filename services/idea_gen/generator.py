@@ -38,7 +38,10 @@ PUBLISHED_TITLES_LIMIT = 200
 
 
 def _prompt_path(slug: str) -> Path:
-    return ROOT / "prompts" / "idea_gen" / f"{slug}_v1.md"
+    # v2: only the offered unused concepts, narrowed areas (spec 0013) - for a channel that has
+    # one; a changed prompt is a new version file (docs/conventions.md, review round 1, L-4).
+    v2 = ROOT / "prompts" / "idea_gen" / f"{slug}_v2.md"
+    return v2 if v2.exists() else ROOT / "prompts" / "idea_gen" / f"{slug}_v1.md"
 
 
 def _sources_path(slug: str) -> Path:

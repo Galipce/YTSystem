@@ -186,3 +186,11 @@ def test_next_idea_slot():
     assert queue_module.next_idea_slot(at(0)) == at(6)
     assert queue_module.next_idea_slot(at(5, 59)) == at(6)
     assert queue_module.next_idea_slot(at(18, 1)) == datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc)
+
+
+def test_mind_patterns_uses_the_v2_idea_prompt():
+    """Review round 1, L-4: the spec 0013 prompt is a new version; v1 is untouched."""
+    assert idea_gen._prompt_path("mind_patterns").name == "mind_patterns_v2.md"
+    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v1.md"
+    text = idea_gen._prompt_path("mind_patterns").read_text(encoding="utf-8")
+    assert "Concepts\n   you may choose from" in text and "Never pitch a clinical topic" in text
