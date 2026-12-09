@@ -117,6 +117,7 @@ ACTIONS = [
     ("post", f"/review/{VIDEO_ID}/reject", {"data": {"reason": "nope"}}),
     ("post", f"/videos/{VIDEO_ID}/upload", {}),
     ("post", f"/videos/{VIDEO_ID}/upload-shorts", {}),
+    ("post", f"/videos/{VIDEO_ID}/upload-all", {}),
     ("post", "/vidpulse/analyze", {"data": {"source_url": "https://youtu.be/x"}}),
 ]
 PUBLIC = ["/about", "/privacy", "/about/delta_ledger", "/privacy/delta_ledger", "/static/style.css", "/health"]

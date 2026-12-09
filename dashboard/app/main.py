@@ -2,6 +2,7 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import Form, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -365,6 +366,39 @@ async def upload_shorts_now(video_id: str):
     except Exception as exc:
         return RedirectResponse(f"/videos/{video_id}?error=Shorts+upload+failed:+{exc}", status_code=303)
     return RedirectResponse(f"/videos/{video_id}?msg=Shorts+uploaded+as+{youtube_id}", status_code=303)
+
+
+@app.post("/videos/{video_id}/upload-all")
+async def upload_all_now(video_id: str):
+    """Spec 0012: one button uploads the long-form cut, then the Shorts cut.
+    A cut already on YouTube or not made is skipped, so a second click only
+    fills in what is missing; a long-form failure stops before the Short."""
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        if video is None:
+            return RedirectResponse("/videos?error=Video+not+found", status_code=303)
+        cuts = [
+            ("long-form", video.video_path, video.youtube_video_id, upload_video_by_id),
+            ("Shorts", video.shorts_video_path, video.shorts_youtube_video_id, upload_shorts_by_id),
+        ]
+
+    outcomes = []
+    for label, path, youtube_id, upload in cuts:
+        if not path:
+            outcomes.append(f"{label}: no cut")
+            continue
+        if youtube_id:
+            outcomes.append(f"{label}: already on YouTube")
+            continue
+        try:
+            new_id = await upload(uuid.UUID(video_id))
+        except Exception as exc:
+            outcomes.append(f"{label} failed: {exc}")
+            return RedirectResponse(
+                f"/videos/{video_id}?error={quote(' · '.join(outcomes))}", status_code=303
+            )
+        outcomes.append(f"{label}: uploaded as {new_id}")
+    return RedirectResponse(f"/videos/{video_id}?msg={quote(' · '.join(outcomes))}", status_code=303)
 
 
 @app.get("/review", response_class=HTMLResponse)

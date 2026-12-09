@@ -126,21 +126,17 @@
           {% if v.youtube_video_id %}
           <a class="btn done" href="https://www.youtube.com/watch?v={{ v.youtube_video_id }}" target="_blank" rel="noopener">&#10003; Long-form on YouTube</a>
           {% if v.scheduled_publish_at %}<span class="hint">goes public {{ v.scheduled_publish_at.strftime("%b %d, %H:%M UTC") }}</span>{% endif %}
-          {% else %}
-          <form method="post" action="/videos/{{ v.id }}/upload">
-            <button type="submit" class="btn upload">Upload long-form to YouTube</button>
-          </form>
           {% endif %}
         {% endif %}
-        {% if v.shorts_video_path %}
-          {% if v.shorts_youtube_video_id %}
+        {% if v.shorts_video_path and v.shorts_youtube_video_id %}
           <a class="btn done" href="https://www.youtube.com/watch?v={{ v.shorts_youtube_video_id }}" target="_blank" rel="noopener">&#10003; Shorts on YouTube</a>
           {% if v.shorts_scheduled_publish_at %}<span class="hint">goes public {{ v.shorts_scheduled_publish_at.strftime("%b %d, %H:%M UTC") }}</span>{% endif %}
-          {% else %}
-          <form method="post" action="/videos/{{ v.id }}/upload-shorts">
-            <button type="submit" class="btn upload">Upload Shorts to YouTube</button>
+        {% endif %}
+        {% if (v.video_path and not v.youtube_video_id) or (v.shorts_video_path and not v.shorts_youtube_video_id) %}
+          {# Spec 0012: one button uploads whatever is not on YouTube yet - long-form first, then Shorts. #}
+          <form method="post" action="/videos/{{ v.id }}/upload-all" onsubmit="this.querySelector('button').disabled = true;">
+            <button type="submit" class="btn upload">Upload to YouTube</button>
           </form>
-          {% endif %}
         {% endif %}
       </div>
       {% endif %}
