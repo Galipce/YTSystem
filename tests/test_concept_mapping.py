@@ -116,6 +116,24 @@ async def test_owner_override_wins_and_survives_import(factory):
     assert rows["a"] == ("Mental Accounting", "owner") and rows["c"] == ("Grit", "auto")
 
 
+async def test_a_mapped_row_is_never_asked_again(factory):
+    """VERIFY round 1, F-1: a later import sends only the new rows to Claude; an automatic or
+    pipeline mapping stays as it is."""
+    ch = await _channel(factory)
+    await _published(factory, ch, "a", "A", concept="Loss Aversion", by="auto")
+    await _published(factory, ch, "p", "P", concept="Grit", by="pipeline")
+    await _published(factory, ch, "n", "N", concept=None, by="auto")  # "no listed concept"
+    await _published(factory, ch, "c", "C")
+    claude = FakeClaude({"a": "Anchoring", "p": "Anchoring", "n": "Anchoring", "c": "Mental Accounting"})
+    report = await _map(factory, ch, claude)
+    assert claude.batches == [["c"]]
+    assert report.requests == 1
+    assert await _rows(factory) == {
+        "a": ("Loss Aversion", "auto"), "p": ("Grit", "pipeline"), "n": (None, "auto"),
+        "c": ("Mental Accounting", "auto"),
+    }
+
+
 def test_overrides_file_refuses_unknown_names(tmp_path):
     folder = tmp_path / "config" / "channels" / "mind_patterns"
     folder.mkdir(parents=True)
