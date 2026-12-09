@@ -15,11 +15,12 @@ from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import func, select, update
 
+from shared.concepts import concept_allows_revival
 from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
-from shared.queue import enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
+from shared.queue import IDEA_CRON_HOURS, enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -560,6 +561,12 @@ async def revive_coherence_rejects(ctx) -> None:
                 continue
             if await production_hold(session, video.channel_id) is not None:
                 continue
+            # Spec 0013 (review round 1, H-1): its concept may have been taken by a newer
+            # video since it was rejected, or never have been on the list.
+            if not await concept_allows_revival(session, video):
+                logger.info("scheduler: revival skipped for %s - concept %r used or not on the list",
+                            video.id, video.concept_anchor)
+                continue
             revived.append(video)
             video.state = VideoState.ORIGINALITY_PASSED
             video.vidpulse_score = None
@@ -750,7 +757,7 @@ class WorkerSettings:
         # eligible video," so a slower cycle (e.g. quality_gate's VidPulse
         # wait running long) never causes overlap - worst case a later
         # stage simply finds nothing ready yet and no-ops that tick.
-        cron(trigger_idea_gen, hour={0, 6, 12, 18}, minute=0),
+        cron(trigger_idea_gen, hour=set(IDEA_CRON_HOURS), minute=0),  # shared.queue.next_idea_slot reads the same hours (spec 0013)
         cron(trigger_script_gen, hour={0, 6, 12, 18}, minute=30),
         cron(trigger_originality_gate, hour={1, 7, 13, 19}, minute=0),
         cron(trigger_asset_gen, hour={1, 7, 13, 19}, minute=30),

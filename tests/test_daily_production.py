@@ -148,8 +148,10 @@ async def test_revival_waits_for_room(db, monkeypatch):
     busy = await db.channel("delta_ledger")
     await db.video(busy, VideoState.IDEA)
     rejected = []
-    for ch in (roomy, roomy, busy):
-        vid = await db.video(ch, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW)
+    # Plan 0013, A-5: each carries a listed, unused concept, as a revivable video must (spec 0013, H-1).
+    for ch, concept in ((roomy, "Grit"), (roomy, "Flow"), (busy, "Grit")):
+        vid = await db.video(ch, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW,
+                             concept_anchor=concept)
         async with db.factory() as s:
             s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
                                   to_state=VideoState.REJECTED,
@@ -702,3 +704,48 @@ async def test_low_alert_day_is_claimed_once_under_concurrency(db, monkeypatch, 
 
     assert sorted(await asyncio.gather(one(), one(), one())) == [False, False, True]
     assert len(telegrams) == 1
+
+
+async def test_revival_needs_a_listed_unused_concept(db, monkeypatch):
+    """Spec 0013, review round 1 H-1: a coherence-rejected video comes back only with a listed
+    concept, in an allowed area, that no other video uses; a channel without a list is unchanged."""
+    from scheduler import main as scheduler
+
+    mp = await db.channel("mind_patterns")
+    dl = await db.channel("delta_ledger")
+
+    async def rejected(ch, anchor):
+        vid = await db.video(ch, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW,
+                             concept_anchor=anchor)
+        async with db.factory() as s:
+            s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
+                                  to_state=VideoState.REJECTED,
+                                  reason="quality_gate: edit_coherence failed (x)", created_at=NOW))
+            await s.commit()
+        return vid
+
+    taken = await rejected(mp, "Loss aversion")
+    free_text = await rejected(mp, "Learned helplessness in depression")
+    await db.video(mp, VideoState.PENDING_REVIEW, concept_anchor="Loss Aversion", created_at=NOW)  # a newer video took it
+    other = await rejected(dl, "anything at all")
+    monkeypatch.setattr(scheduler, "get_session", db.session)
+    monkeypatch.setattr(settings, "coherence_revive_created_after", "2026-01-01")
+    monkeypatch.setattr(settings, "waiting_review_limit", 5)
+    monkeypatch.setattr(scheduler, "COHERENCE_REVIVE_PER_TICK", 5)
+
+    async def no_idea_job(_queue):
+        return 0
+
+    async def fake_enqueue(function_name, *args, queue_name=None, **kwargs):
+        db.enqueued.append((function_name, args, queue_name))
+
+    monkeypatch.setattr(scheduler, "queue_depth", no_idea_job)
+    monkeypatch.setattr(scheduler, "enqueue", fake_enqueue)
+    await scheduler.revive_coherence_rejects(None)
+    assert (await db.get(taken)).state == VideoState.REJECTED
+    assert (await db.get(free_text)).state == VideoState.REJECTED
+    assert (await db.get(other)).state == VideoState.ORIGINALITY_PASSED  # no list: as before
+
+    unused = await rejected(mp, "Grit")
+    await scheduler.revive_coherence_rejects(None)
+    assert (await db.get(unused)).state == VideoState.ORIGINALITY_PASSED
