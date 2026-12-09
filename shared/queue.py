@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.sql.expression import ColumnExpressionArgument
 
 from shared.config import settings
@@ -144,10 +144,20 @@ async def alert_if_concepts_low(session, channel_id, now: datetime | None = None
     if unused is None or len(unused) >= CONCEPTS_LOW:
         return False
     today = utc_midnight(now).date()
-    if channel.concept_low_alert_on == today:
-        return False
-    channel.concept_low_alert_on = today
+    # Review round 1, L-1: triggers run in several processes at once - claim the day with one
+    # conditional UPDATE and alert only when this call changed the row.
+    claimed = await session.execute(
+        update(Channel)
+        .where(
+            Channel.id == channel.id,
+            or_(Channel.concept_low_alert_on.is_(None), Channel.concept_low_alert_on != today),
+        )
+        .values(concept_low_alert_on=today)
+        .execution_options(synchronize_session=False)
+    )
     await session.commit()
+    if claimed.rowcount != 1:
+        return False
     await notify_telegram(
         f"⚠️ YTSystem {channel.slug}: {len(unused)} unused concepts left in the trusted list"
         + (" - idea generation holds until the list is extended" if not unused else "")

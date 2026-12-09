@@ -685,3 +685,20 @@ async def test_channel_without_concept_list_is_never_held_for_concepts(db, teleg
     ch = await db.channel("delta_ledger")
     assert await trigger(ch) == 1
     assert telegrams == []
+
+
+async def test_low_alert_day_is_claimed_once_under_concurrency(db, monkeypatch, telegrams):
+    """Review round 1, L-1: two triggers that both read the old day still send one alert."""
+    import asyncio
+
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(3))
+    ch = await db.channel()
+
+    async def one():
+        async with db.factory() as s:
+            return await queue_module.alert_if_concepts_low(s, ch, NOW)
+
+    assert sorted(await asyncio.gather(one(), one(), one())) == [False, False, True]
+    assert len(telegrams) == 1
