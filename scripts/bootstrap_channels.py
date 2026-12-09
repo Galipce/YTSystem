@@ -333,29 +333,37 @@ async def _setup(args, all_keys, refused, session_factory, client_factory, listi
     return rc
 
 
-async def _map_new_imports(slug: str, channel_id, session_factory) -> None:
+async def _map_new_imports(slug: str, channel_id, session_factory, classify=None) -> None:
     """Spec 0013: every video imported later is mapped to the channel's concept list - one
     Claude request at most per import run (more than one batch waits for the next run, or
     for `python -m scripts.map_concepts <slug>`). A failure never undoes the import."""
+    from scripts import map_concepts
     from shared.concepts import load_concepts
+    from shared.notify import notify_telegram
 
     concepts = load_concepts(slug)
     if concepts is None:
         return
+    rerun = f"python -m scripts.map_concepts {slug}"
     try:
-        from scripts import map_concepts
-
         overrides = map_concepts.load_overrides(slug, concepts)
         async with session_factory() as session:
             report = await map_concepts.map_channel(
-                session, SimpleNamespace(id=channel_id), concepts, overrides, max_requests=1
+                session, SimpleNamespace(id=channel_id), concepts, overrides,
+                classify or map_concepts.claude_classify, max_requests=1,
             )
             await session.commit()
-        print(f"{slug}: concepts mapped ({report.requests} Claude request), {report.unmapped_left} left unmapped, "
-              f"{report.unused} unused concepts")
     except Exception as exc:
-        print(f"{slug}: concept mapping failed - {type(exc).__name__}: {exc}; "
-              f"run: python -m scripts.map_concepts {slug}")
+        print(f"{slug}: concept mapping failed - {type(exc).__name__}: {exc}; run: {rerun}")
+        # Review round 1, L-5: an unmapped video's concept counts as unused - say so once.
+        await notify_telegram(f"⚠️ YTSystem {slug}: concept mapping after the import failed "
+                              f"({type(exc).__name__}) - new videos count as unused concepts until `{rerun}`")
+        return
+    print(f"{slug}: concepts mapped ({report.requests} Claude request), {report.unmapped_left} left unmapped, "
+          f"{report.unused} unused concepts")
+    if report.unmapped_left:
+        await notify_telegram(f"⚠️ YTSystem {slug}: {report.unmapped_left} published videos left unmapped after the "
+                              f"import - their concepts count as unused until `{rerun}`")
 
 
 def main(argv: list[str] | None = None) -> int:

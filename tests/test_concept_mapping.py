@@ -197,3 +197,69 @@ async def test_missing_id_stays_unmapped_and_is_not_rejected(factory):
     async with factory() as s:
         assert (await s.get(Video, pre)).state == VideoState.SCRIPTED  # not answered: not rejected
     assert report.rejected == []
+
+
+# --- review round 1, M-2 / L-5: the --import-published hook ----------------------------------
+
+
+@pytest.fixture
+def telegrams(monkeypatch):
+    import shared.notify as notify
+
+    sent = []
+
+    async def fake_notify(text):
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(notify, "notify_telegram", fake_notify)
+    return sent
+
+
+def _session_factory(factory):
+    import contextlib
+
+    @contextlib.asynccontextmanager
+    async def session():
+        async with factory() as s:
+            yield s
+
+    return session
+
+
+async def test_import_hook_maps_new_rows_with_one_request(factory, telegrams):
+    from scripts import bootstrap_channels as setup
+
+    ch = await _channel(factory)
+    for i in range(45):  # more than one batch: the rest waits for the next run
+        await _published(factory, ch, f"n{i:02d}", f"New {i}")
+    claude = FakeClaude({"n00": "Grit"})
+    await setup._map_new_imports("mind_patterns", ch.id, _session_factory(factory), classify=claude)
+    rows = await _rows(factory)
+    assert len(claude.batches) == 1  # one Claude request at most per import run
+    assert rows["n00"] == ("Grit", "auto")
+    assert sum(1 for _, by in rows.values() if by is None) == 45 - M.BATCH
+    assert len(telegrams) == 1 and f"{45 - M.BATCH} published videos left unmapped" in telegrams[0]
+
+
+async def test_import_hook_failure_keeps_the_import(factory, telegrams, capsys):
+    from scripts import bootstrap_channels as setup
+
+    ch = await _channel(factory)
+    await _published(factory, ch, "x", "X")
+
+    async def broken(items, concepts):
+        raise RuntimeError("claude_text unreachable")
+
+    await setup._map_new_imports("mind_patterns", ch.id, _session_factory(factory), classify=broken)
+    assert await _rows(factory) == {"x": (None, None)}  # imported row still there, unmapped
+    assert "concept mapping failed" in capsys.readouterr().out
+    assert len(telegrams) == 1 and "mapping after the import failed" in telegrams[0]
+
+
+async def test_import_hook_without_concept_list_makes_no_request(factory, telegrams):
+    from scripts import bootstrap_channels as setup
+
+    claude = FakeClaude({})
+    await setup._map_new_imports("delta_ledger", uuid.uuid4(), _session_factory(factory), classify=claude)
+    assert claude.batches == [] and telegrams == []
