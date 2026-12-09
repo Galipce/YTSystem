@@ -1,6 +1,6 @@
 # Spec 0013 — Topic discipline: narrowed niche, one concept once, concept-first titles, cited source
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0013-plan.md`
 - Self-critique: done
