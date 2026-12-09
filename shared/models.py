@@ -1,9 +1,9 @@
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -59,6 +59,10 @@ class Channel(Base):
     script_target_words_min: Mapped[int] = mapped_column(Integer, nullable=False, default=1300)
     script_target_words_max: Mapped[int] = mapped_column(Integer, nullable=False, default=1700)
     script_min_words_hard_floor: Mapped[int] = mapped_column(Integer, nullable=False, default=1034)
+    # Spec 0013: kept in Postgres, not redis - redis has no volume, and a restart must
+    # neither forget the wait nor send a second running-low alert the same day.
+    idea_refused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # two refused ideas in one trigger: no idea before this (the next idea cron slot)
+    concept_low_alert_on: Mapped[date | None] = mapped_column(Date, nullable=True)  # UTC day the "few concepts left" alert went out
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -330,3 +334,8 @@ class PublishedVideo(Base):
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Spec 0013: the trusted-list concept this video covers. concept_mapped_by NULL = not
+    # mapped yet; mapped with concept NULL = "no listed concept". "owner" is never
+    # overwritten by "pipeline" or "auto" (scripts/map_concepts.py).
+    concept: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    concept_mapped_by: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "pipeline" | "auto" | "owner"

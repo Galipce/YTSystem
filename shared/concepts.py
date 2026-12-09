@@ -1,0 +1,168 @@
+"""A channel's trusted concept list and the rule "a concept is used once" (spec 0013).
+
+The list lives in config/channels/<slug>/concepts.yaml, one entry per concept:
+{name, aliases, author, work, year, area}. A channel without that file has no concept
+discipline (Delta Ledger, until its own spec): every function here then answers "nothing to
+enforce" and callers keep today's behaviour.
+
+A concept counts as used for a channel when one of its published videos is mapped to it
+(published_videos.concept), or one of its videos that is not REJECTED carries it
+(videos.concept_anchor). Names and aliases match case-insensitively, with one leading "The "
+allowed, so "the sunk cost effect" is "Sunk Cost Fallacy" when the entry lists that alias.
+"""
+
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+from sqlalchemy import select
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Requirement 1: the only areas a Mind Patterns idea may come from. An entry with any other
+# area is never offered and never counts as unused.
+AREAS = ("decisions", "money", "work", "relationships")
+
+SOURCE_PREFIX = "source:"
+
+
+@dataclass(frozen=True)
+class Concept:
+    name: str
+    aliases: tuple[str, ...]
+    author: str
+    work: str
+    year: int
+    area: str
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        return (self.name, *self.aliases)
+
+    @property
+    def source_line(self) -> str:
+        return f"Source: {self.author} ({self.year}), {self.work}"
+
+
+def concepts_path(slug: str, root: Path = ROOT) -> Path:
+    return root / "config" / "channels" / slug / "concepts.yaml"
+
+
+def sub_niches_path(slug: str, root: Path = ROOT) -> Path:
+    return root / "config" / "channels" / slug / "sub_niches.yaml"
+
+
+def load_concepts(slug: str, root: Path = ROOT) -> list[Concept] | None:
+    """The channel's list, or None when the channel has no concept discipline."""
+    path = concepts_path(slug, root)
+    if not path.exists():
+        return None
+    doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return [
+        Concept(
+            name=str(e["name"]).strip(),
+            aliases=tuple(str(a).strip() for a in (e.get("aliases") or [])),
+            author=str(e["author"]).strip(),
+            work=str(e["work"]).strip(),
+            year=int(e["year"]),
+            area=str(e["area"]).strip(),
+        )
+        for e in doc.get("concepts") or []
+    ]
+
+
+def load_sub_niches(slug: str, root: Path = ROOT) -> list[dict]:
+    doc = yaml.safe_load(sub_niches_path(slug, root).read_text(encoding="utf-8"))
+    return list(doc["sub_niches"])
+
+
+def active_sub_niches(slug: str, root: Path = ROOT) -> list[dict]:
+    return [s for s in load_sub_niches(slug, root) if not s.get("retired")]
+
+
+def normalize(text: str) -> str:
+    """Case-folded, whitespace collapsed, one leading "the " dropped."""
+    out = re.sub(r"\s+", " ", (text or "").strip()).casefold()
+    return out[4:] if out.startswith("the ") else out
+
+
+def find(concepts: list[Concept], text: str | None) -> Concept | None:
+    """The entry whose name or alias is `text`, else None."""
+    if not text:
+        return None
+    key = normalize(text)
+    for concept in concepts:
+        if any(normalize(label) == key for label in concept.labels):
+            return concept
+    return None
+
+
+def title_starts_with_concept(title: str, concept: Concept) -> bool:
+    """Requirement 5: "<name or alias>: <consequence>", case ignored, one leading "The " allowed."""
+    text = normalize(title)
+    for label in concept.labels:
+        head = normalize(label) + ": "
+        if text.startswith(head) and text[len(head):].strip():
+            return True
+    return False
+
+
+def with_source_line(text: str | None, concept: Concept) -> str:
+    """The text with every "Source:" line the model wrote removed and the list's own line
+    appended (requirement 7: the line is copied from the list, never written by the model)."""
+    lines = [line for line in (text or "").splitlines() if not line.strip().casefold().startswith(SOURCE_PREFIX)]
+    body = "\n".join(lines).rstrip()
+    return f"{body}\n\n{concept.source_line}" if body else concept.source_line
+
+
+def source_line_problem(text: str | None, concept: Concept) -> str | None:
+    """None when `text` carries exactly the concept's source line and no other "Source:" line."""
+    found = [line.strip() for line in (text or "").splitlines() if line.strip().casefold().startswith(SOURCE_PREFIX)]
+    if not found:
+        return "no source line"
+    wrong = [line for line in found if line != concept.source_line]
+    if wrong:
+        return f'source line "{wrong[0]}" is not the concept\'s entry ("{concept.source_line}")'
+    return None
+
+
+async def used_concepts(session, channel_id, concepts: list[Concept]) -> set[str]:
+    """Canonical names of the concepts this channel has used (requirement 3)."""
+    from shared.models import PublishedVideo, Video, VideoState
+
+    published = (
+        await session.execute(
+            select(PublishedVideo.concept).where(
+                PublishedVideo.channel_id == channel_id, PublishedVideo.concept.is_not(None)
+            )
+        )
+    ).scalars().all()
+    carried = (
+        await session.execute(
+            select(Video.concept_anchor).where(
+                Video.channel_id == channel_id,
+                Video.state != VideoState.REJECTED,
+                Video.concept_anchor.is_not(None),
+            )
+        )
+    ).scalars().all()
+    used = set()
+    for text in [*published, *carried]:
+        concept = find(concepts, text)
+        if concept is not None:
+            used.add(concept.name)
+    return used
+
+
+def unused(concepts: list[Concept], used: set[str]) -> list[Concept]:
+    """Entries of the allowed areas not yet used (requirement 4's count)."""
+    return [c for c in concepts if c.area in AREAS and c.name not in used]
+
+
+async def unused_concepts(session, channel_id, slug: str, root: Path = ROOT) -> list[Concept] | None:
+    """None when the channel has no concept discipline."""
+    concepts = load_concepts(slug, root)
+    if concepts is None:
+        return None
+    return unused(concepts, await used_concepts(session, channel_id, concepts))
