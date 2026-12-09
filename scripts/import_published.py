@@ -1,6 +1,6 @@
 """Import a channel's already-published videos (spec 0007, requirement 7).
 
-Reads the channel's public /videos page with yt-dlp - no YouTube Data API
+Reads the channel's public /videos and /shorts tabs with yt-dlp - no YouTube Data API
 call, no quota - and keeps id, title and publish date in `published_videos`
 so idea_gen can avoid repeating them. Re-running adds only new ids. Called
 by `scripts/bootstrap_channels.py --import-published`.
@@ -26,11 +26,26 @@ def _date_of(entry: dict) -> datetime | None:
 
 
 def _yt_dlp_listing(channel_url: str) -> list[dict]:
+    """Both public tabs: YouTube lists Shorts on /shorts, not on /videos
+    (bug 2026-12-09: Mind Patterns kept 64 of 122). A channel with only one
+    kind has no tab for the other - that refusal is skipped; with neither tab
+    the first refusal is raised, as before."""
     import yt_dlp
 
+    entries, missing = [], []
     with yt_dlp.YoutubeDL({"quiet": True, "extract_flat": True, "skip_download": True}) as ydl:
-        info = ydl.extract_info(channel_url.rstrip("/") + "/videos", download=False)
-    return list(info.get("entries") or [])
+        for tab in ("videos", "shorts"):
+            try:
+                info = ydl.extract_info(f"{channel_url.rstrip('/')}/{tab}", download=False)
+            except Exception as exc:
+                if f"does not have a {tab} tab" in str(exc).lower():
+                    missing.append(exc)
+                    continue
+                raise
+            entries.extend(info.get("entries") or [])
+    if len(missing) == 2:
+        raise missing[0]
+    return entries
 
 
 def _yt_dlp_video(video_id: str) -> dict:

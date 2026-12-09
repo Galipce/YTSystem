@@ -178,3 +178,103 @@ async def test_idea_gen_prompt_carries_the_published_section(monkeypatch):
     except Stop:
         pass
     assert "## Already published on this channel - do not repeat these topics\n- Why Losing Hurts Twice" in prompts[0]
+
+
+def test_default_listing_also_reads_the_shorts_tab(monkeypatch):
+    """Bug report 2026-12-09: --import-published kept 64 of Mind Patterns' 122
+    videos - the Shorts tab was never read. Requirement 7 imports *all* of a
+    channel's published videos, Shorts included."""
+    import sys
+
+    tabs = {
+        "/videos": [{"id": "long1", "title": "A long video", "timestamp": 1754006400}],
+        "/shorts": [{"id": "short1", "title": "A Short", "timestamp": 1754092800}],
+    }
+    asked = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download=False):
+            asked.append(url)
+            tab = next((t for t in tabs if url.endswith(t)), None)
+            return {"entries": tabs.get(tab, [])}
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=FakeYDL))
+
+    rows = import_published.list_published("https://www.youtube.com/@x", page=lambda vid: {})
+
+    assert {r[0] for r in rows} == {"long1", "short1"}
+
+
+def test_a_channel_without_a_shorts_tab_still_imports_its_videos(monkeypatch):
+    """yt-dlp refuses a missing tab ("This channel does not have a shorts tab");
+    a channel with no Shorts yet must still import its long-form videos."""
+    import sys
+
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download=False):
+            if url.endswith("/shorts"):
+                raise RuntimeError("ERROR: [youtube:tab] @x: This channel does not have a shorts tab")
+            return {"entries": [{"id": "long1", "title": "A long video", "timestamp": 1754006400}]}
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=FakeYDL))
+
+    rows = import_published.list_published("https://www.youtube.com/@x", page=lambda vid: {})
+
+    assert [r[0] for r in rows] == ["long1"]
+
+
+def _ydl_with_missing_tabs(missing: set[str]):
+    class FakeYDL:
+        def __init__(self, opts):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download=False):
+            tab = url.rsplit("/", 1)[-1]
+            if tab in missing:
+                raise RuntimeError(f"ERROR: [youtube:tab] @x: This channel does not have a {tab} tab")
+            return {"entries": [{"id": f"{tab}1", "title": f"A {tab} entry", "timestamp": 1754006400}]}
+
+    return SimpleNamespace(YoutubeDL=FakeYDL)
+
+
+def test_a_shorts_only_channel_imports_its_shorts(monkeypatch):
+    """Review round 1, Low 1: a channel with only Shorts has no /videos tab."""
+    import sys
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", _ydl_with_missing_tabs({"videos"}))
+    rows = import_published.list_published("https://www.youtube.com/@x", page=lambda vid: {})
+    assert [r[0] for r in rows] == ["shorts1"]
+
+
+def test_a_channel_with_neither_tab_still_fails_the_import(monkeypatch):
+    import sys
+
+    import pytest
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", _ydl_with_missing_tabs({"videos", "shorts"}))
+    with pytest.raises(RuntimeError, match="does not have a videos tab"):
+        import_published.list_published("https://www.youtube.com/@x", page=lambda vid: {})
