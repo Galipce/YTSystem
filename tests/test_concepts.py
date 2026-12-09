@@ -124,3 +124,18 @@ def test_mind_patterns_list_shape():
     assert len(C.unused(concepts, set())) >= 60
     for area in ("decisions", "money", "work"):
         assert any(c.area == area for c in concepts), area
+
+
+def test_mind_patterns_sub_niches_have_areas_and_retired_ones():
+    """AC-1 / requirement 1: three retired, every other one in an allowed area, money and
+    decisions added."""
+    subs = C.load_sub_niches("mind_patterns")
+    retired = {s["name"] for s in subs if s.get("retired")}
+    assert retired == {"depression_psychology", "social_anxiety_psychology", "school_failure_psychology"}
+    active = C.active_sub_niches("mind_patterns")
+    assert all(s.get("area") in C.AREAS for s in active), active
+    assert {"money_psychology", "decision_psychology"} <= {s["name"] for s in active}
+    concepts = C.load_concepts("mind_patterns")
+    for area in C.AREAS:
+        assert any(s["area"] == area for s in active), f"no sub-niche for area {area}"
+        assert any(c.area == area for c in concepts), f"no concept for area {area}"
