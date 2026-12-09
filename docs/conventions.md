@@ -70,6 +70,11 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - YouTube's metadata limits and the channel's metadata rules live only in `shared/youtube_metadata.py`,
   checked on the text YouTube receives (chapter lines, the Short footer included); never cut a field
   to fit — send it back or block it — from plan 0008.
+- Each image copies only what its Dockerfile names, while tests see the whole repo: code in `shared/`
+  that reads `config/` works in every test and silently finds nothing in an image without it (the
+  scheduler and quality_gate images lacked `config/channels/`, so every topic rule read as "no
+  list"). Fail loudly on a missing folder and add the COPY to every image that runs the code —
+  `tests/test_concepts.py` scans the Dockerfiles — from plan 0013 (fix round 1, N-1).
 - Two channels must never reach the same YouTube channel (the wrong brand account picked at
   consent): channel setup refuses both — from plan 0007 (review round 1, M-2).
 - openai 3.x builds on `httpx2`, a separate package from the project's `httpx==0.27.*` — a test

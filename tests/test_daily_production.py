@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import shared.db as shared_db
 from shared import queue as queue_module
 from shared.config import settings
-from shared.models import Channel, StateTransition, Video, VideoState
+from shared.models import Channel, PublishedVideo, StateTransition, Video, VideoState
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc)
@@ -83,7 +83,8 @@ class DB:
 async def db(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'production.db'}")
     async with engine.begin() as conn:
-        for table in (Channel.__table__, Video.__table__, StateTransition.__table__):
+        # PublishedVideo: spec 0013 - production_hold counts the concepts its rows use.
+        for table in (Channel.__table__, Video.__table__, StateTransition.__table__, PublishedVideo.__table__):
             await conn.run_sync(table.create)
     enqueued = []
 
@@ -147,8 +148,10 @@ async def test_revival_waits_for_room(db, monkeypatch):
     busy = await db.channel("delta_ledger")
     await db.video(busy, VideoState.IDEA)
     rejected = []
-    for ch in (roomy, roomy, busy):
-        vid = await db.video(ch, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW)
+    # Plan 0013, A-5: each carries a listed, unused concept, as a revivable video must (spec 0013, H-1).
+    for ch, concept in ((roomy, "Grit"), (roomy, "Flow"), (busy, "Grit")):
+        vid = await db.video(ch, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW,
+                             concept_anchor=concept)
         async with db.factory() as s:
             s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
                                   to_state=VideoState.REJECTED,
@@ -606,3 +609,185 @@ async def test_a_review_at_exactly_midnight_counts_for_the_new_day(db):
     await db.video(ch, VideoState.UPLOADED, reviewed_at=midnight)
     await db.video(ch, VideoState.UPLOADED, reviewed_at=midnight + timedelta(hours=1))
     assert await trigger(ch) == 0  # both count today: the one at 00:00:00 is not yesterday's
+
+
+# --- Spec 0013, AC-5: running low on unused concepts -------------------------------------------
+
+
+def _small_list(n, extra_clinical=True):
+    from shared.concepts import Concept
+
+    out = [Concept(f"Concept {i}", (), "A. Author", "A Work", 2000, "decisions") for i in range(n)]
+    if extra_clinical:  # an entry outside the allowed areas never counts as unused
+        out.append(Concept("Old Clinical Topic", (), "B. Author", "B Work", 1990, "clinical"))
+    return out
+
+
+@pytest.fixture
+def telegrams(monkeypatch):
+    import shared.notify as notify
+
+    sent = []
+
+    async def fake_notify(text):
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(notify, "notify_telegram", fake_notify)
+    return sent
+
+
+async def test_low_concepts_alert_once_per_day(db, monkeypatch, telegrams):
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(9))
+    ch = await db.channel()
+    assert await trigger(ch) == 1
+    assert await trigger(ch, now=NOW + timedelta(minutes=10)) == 1
+    assert len(telegrams) == 1 and "9 unused concepts" in telegrams[0]
+    # a restart forgets nothing: the day is in Postgres, not in the process
+    assert await trigger(ch, now=NOW + timedelta(hours=3)) == 1
+    assert len(telegrams) == 1
+    # the next UTC day gets its own alert
+    assert await trigger(ch, now=NOW + timedelta(days=1)) == 1
+    assert len(telegrams) == 2
+
+
+async def test_no_alert_at_ten(db, monkeypatch, telegrams):
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(10))
+    ch = await db.channel()
+    assert await trigger(ch) == 1
+    assert telegrams == []
+
+
+async def test_zero_concepts_holds_without_request(db, monkeypatch, telegrams, caplog):
+    from services.idea_gen import generator as idea_gen
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(0))
+    ch = await db.channel()
+    caplog.set_level(logging.INFO)
+    assert await trigger(ch) == 0
+    assert db.ideas() == []
+    assert "no unused concept left" in caplog.text
+    assert len(telegrams) == 1 and "0 unused concepts" in telegrams[0]
+
+    class NoClaude:
+        def __init__(self, *a, **k):
+            raise AssertionError("no Claude request without an unused concept")
+
+    monkeypatch.setattr(idea_gen, "get_session", db.session)
+    monkeypatch.setattr(idea_gen, "LLMClient", NoClaude)
+    assert await idea_gen.run_idea_gen(ch) is None
+
+
+async def test_channel_without_concept_list_is_never_held_for_concepts(db, telegrams):
+    ch = await db.channel("delta_ledger")
+    assert await trigger(ch) == 1
+    assert telegrams == []
+
+
+async def test_low_alert_day_is_claimed_once_under_concurrency(db, monkeypatch, telegrams):
+    """Review round 1, L-1: two triggers that both read the old day still send one alert."""
+    import asyncio
+
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(3))
+    ch = await db.channel()
+
+    async def one():
+        async with db.factory() as s:
+            return await queue_module.alert_if_concepts_low(s, ch, NOW)
+
+    assert sorted(await asyncio.gather(one(), one(), one())) == [False, False, True]
+    assert len(telegrams) == 1
+
+
+async def test_revival_needs_a_listed_unused_concept(db, monkeypatch):
+    """Spec 0013, review round 1 H-1: a coherence-rejected video comes back only with a listed
+    concept, in an allowed area, that no other video uses; a channel without a list is unchanged."""
+    from scheduler import main as scheduler
+
+    mp = await db.channel("mind_patterns")
+    dl = await db.channel("delta_ledger")
+
+    async def rejected(ch, anchor):
+        vid = await db.video(ch, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW,
+                             concept_anchor=anchor)
+        async with db.factory() as s:
+            s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
+                                  to_state=VideoState.REJECTED,
+                                  reason="quality_gate: edit_coherence failed (x)", created_at=NOW))
+            await s.commit()
+        return vid
+
+    taken = await rejected(mp, "Loss aversion")
+    free_text = await rejected(mp, "Learned helplessness in depression")
+    await db.video(mp, VideoState.PENDING_REVIEW, concept_anchor="Loss Aversion", created_at=NOW)  # a newer video took it
+    other = await rejected(dl, "anything at all")
+    monkeypatch.setattr(scheduler, "get_session", db.session)
+    monkeypatch.setattr(settings, "coherence_revive_created_after", "2026-01-01")
+    monkeypatch.setattr(settings, "waiting_review_limit", 5)
+    monkeypatch.setattr(scheduler, "COHERENCE_REVIVE_PER_TICK", 5)
+
+    async def no_idea_job(_queue):
+        return 0
+
+    async def fake_enqueue(function_name, *args, queue_name=None, **kwargs):
+        db.enqueued.append((function_name, args, queue_name))
+
+    monkeypatch.setattr(scheduler, "queue_depth", no_idea_job)
+    monkeypatch.setattr(scheduler, "enqueue", fake_enqueue)
+    await scheduler.revive_coherence_rejects(None)
+    assert (await db.get(taken)).state == VideoState.REJECTED
+    assert (await db.get(free_text)).state == VideoState.REJECTED
+    assert (await db.get(other)).state == VideoState.ORIGINALITY_PASSED  # no list: as before
+
+    unused = await rejected(mp, "Grit")
+    await scheduler.revive_coherence_rejects(None)
+    assert (await db.get(unused)).state == VideoState.ORIGINALITY_PASSED
+
+
+async def test_refused_revivals_never_starve_the_rest(db, monkeypatch):
+    """Review round 2, M-1: with the real per-tick limit (2), two old ineligible rejects are
+    marked once and never picked again, so the next eligible one is revived."""
+    from scheduler import main as scheduler
+
+    mp = await db.channel("mind_patterns")
+    ids = []
+    for age, anchor in ((3, "Learned helplessness in depression"), (2, "free text"), (1, "Grit")):
+        vid = await db.video(mp, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW,
+                             concept_anchor=anchor)
+        async with db.factory() as s:
+            v = await s.get(Video, vid)
+            v.updated_at = NOW - timedelta(days=age)  # oldest first
+            s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
+                                  to_state=VideoState.REJECTED,
+                                  reason="quality_gate: edit_coherence failed (x)", created_at=NOW))
+            await s.commit()
+        ids.append(vid)
+    monkeypatch.setattr(scheduler, "get_session", db.session)
+    monkeypatch.setattr(settings, "coherence_revive_created_after", "2026-01-01")
+    assert scheduler.COHERENCE_REVIVE_PER_TICK == 2
+
+    async def no_idea_job(_queue):
+        return 0
+
+    async def fake_enqueue(function_name, *args, queue_name=None, **kwargs):
+        db.enqueued.append((function_name, args, queue_name))
+
+    monkeypatch.setattr(scheduler, "queue_depth", no_idea_job)
+    monkeypatch.setattr(scheduler, "enqueue", fake_enqueue)
+    await scheduler.revive_coherence_rejects(None)  # the two oldest are refused and marked
+    await scheduler.revive_coherence_rejects(None)  # ...so the next one is reached
+    states = [(await db.get(v)).state for v in ids]
+    assert states == [VideoState.REJECTED, VideoState.REJECTED, VideoState.ORIGINALITY_PASSED]
+    async with db.factory() as s:
+        from sqlalchemy import select as sa_select
+
+        reasons = (await s.execute(sa_select(StateTransition.reason).where(
+            StateTransition.reason.like(f"{scheduler.REVIVAL_REFUSED}%")))).scalars().all()
+    assert len(reasons) == 2  # marked once each, not every tick

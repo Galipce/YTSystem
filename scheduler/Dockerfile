@@ -7,6 +7,8 @@ COPY scheduler/requirements.txt ./scheduler-requirements.txt
 RUN pip install --no-cache-dir -r requirements-common.txt -r scheduler-requirements.txt
 
 COPY shared/ ./shared/
+# shared/concepts.py reads config/channels/<slug>/concepts.yaml (spec 0013)
+COPY config/channels/ ./config/channels/
 COPY scheduler/ ./scheduler/
 
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \

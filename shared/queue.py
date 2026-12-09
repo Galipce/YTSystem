@@ -1,9 +1,9 @@
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.sql.expression import ColumnExpressionArgument
 
 from shared.config import settings
@@ -94,6 +94,77 @@ def utc_midnight(now: datetime) -> datetime:
     return now.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+# scheduler/main.py runs the idea cron at these UTC hours; a channel whose ideas were refused
+# twice waits for the next one (spec 0013, requirement 3).
+IDEA_CRON_HOURS = (0, 6, 12, 18)
+# Requirement 4: below this many unused concepts the owner hears about it, once a UTC day.
+CONCEPTS_LOW = 10
+
+
+def next_idea_slot(now: datetime) -> datetime:
+    """The next idea cron slot strictly after `now`."""
+    midnight = utc_midnight(now)
+    for hour in IDEA_CRON_HOURS:
+        slot = midnight + timedelta(hours=hour)
+        if slot > now:
+            return slot
+    return midnight + timedelta(days=1, hours=IDEA_CRON_HOURS[0])
+
+
+async def _concept_hold(session, channel, now: datetime) -> str | None:
+    """Spec 0013: the wait after two refused ideas, then "no unused concept left". Neither
+    spends a Claude request. A channel without a concept list is never held here."""
+    from shared.concepts import unused_concepts
+
+    until = channel.idea_refused_until
+    if until is not None:
+        if until.tzinfo is None:  # sqlite hands timestamps back naive
+            until = until.replace(tzinfo=timezone.utc)
+        if now < until:
+            return f"ideas refused twice: waits until {until:%Y-%m-%d %H:%M} UTC"
+    unused = await unused_concepts(session, channel.id, channel.slug)
+    if unused is not None and not unused:
+        return "no unused concept left"
+    return None
+
+
+async def alert_if_concepts_low(session, channel_id, now: datetime | None = None) -> bool:
+    """Requirement 4: one Telegram alert per UTC day while fewer than CONCEPTS_LOW unused
+    concepts remain. The day is kept in Postgres, so a restart never sends a second one.
+    Returns whether an alert went out."""
+    from shared.concepts import unused_concepts
+    from shared.models import Channel
+    from shared.notify import notify_telegram
+
+    now = now or datetime.now(timezone.utc)
+    channel = await session.get(Channel, channel_id)
+    if channel is None or channel.status != "active":
+        return False
+    unused = await unused_concepts(session, channel.id, channel.slug)
+    if unused is None or len(unused) >= CONCEPTS_LOW:
+        return False
+    today = utc_midnight(now).date()
+    # Review round 1, L-1: triggers run in several processes at once - claim the day with one
+    # conditional UPDATE and alert only when this call changed the row.
+    claimed = await session.execute(
+        update(Channel)
+        .where(
+            Channel.id == channel.id,
+            or_(Channel.concept_low_alert_on.is_(None), Channel.concept_low_alert_on != today),
+        )
+        .values(concept_low_alert_on=today)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    if claimed.rowcount != 1:
+        return False
+    await notify_telegram(
+        f"⚠️ YTSystem {channel.slug}: {len(unused)} unused concepts left in the trusted list"
+        + (" - idea generation holds until the list is extended" if not unused else "")
+    )
+    return True
+
+
 async def production_hold(session, channel_id, now: datetime | None = None) -> str | None:
     """Why this channel may not start a video now, or None when it may (spec 0011).
 
@@ -104,7 +175,9 @@ async def production_hold(session, channel_id, now: datetime | None = None) -> s
     3. the waiting limit: videos in review, or approved and not uploaded
        (requirement 4) - an approved video whose metadata is blocked is left
        out: the uploader never claims it, so it can never stop waiting
-       (review round 1, M-2).
+       (review round 1, M-2);
+    4. spec 0013, channels with a concept list: the wait after two refused ideas, then
+       "no unused concept left" (_concept_hold).
 
     A channel that is not active (paused, placeholder) is always held
     (requirement 1, review round 1, M-3): an owner reject on a paused
@@ -113,7 +186,8 @@ async def production_hold(session, channel_id, now: datetime | None = None) -> s
     from shared.models import Channel, StateTransition, Video, VideoState
 
     now = now or datetime.now(timezone.utc)
-    status = await session.scalar(select(Channel.status).where(Channel.id == channel_id))
+    channel = await session.get(Channel, channel_id)
+    status = channel.status if channel is not None else None
     if status != "active":
         return f"channel not active ({status or 'unknown'})"
     in_production = await session.scalar(
@@ -155,7 +229,7 @@ async def production_hold(session, channel_id, now: datetime | None = None) -> s
     )
     if (waiting or 0) >= settings.waiting_review_limit:
         return f"waiting limit: {waiting} waiting for the owner, limit {settings.waiting_review_limit}"
-    return None
+    return await _concept_hold(session, channel, now)
 
 
 async def trigger_idea_gen_if_room(channel_id, now: datetime | None = None) -> int:
@@ -177,6 +251,7 @@ async def trigger_idea_gen_if_room(channel_id, now: datetime | None = None) -> i
 
     async with get_session() as session:
         hold = await production_hold(session, channel_id, now)
+        await alert_if_concepts_low(session, channel_id, now)
         if hold is not None:
             if hold != "in production":
                 slug = await session.scalar(select(Channel.slug).where(Channel.id == channel_id))

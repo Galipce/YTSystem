@@ -37,41 +37,16 @@ credibility_rule: >
   named source — these are the clearest tell of pop-psychology grift,
   per the research behind this file.
 
-# Trusted authors/books, by concept area — idea_gen draws topic seeds
-# from these named concepts; script_gen explains the CONCEPT in original
-# wording, never quotes or paraphrases the source text.
-trusted_sources:
-  cognitive_biases_and_decision_making:
-    - author: Daniel Kahneman
-      work: "Thinking, Fast and Slow"
-      concepts: [System 1 vs System 2 thinking, anchoring, availability heuristic, loss aversion]
-  persuasion_and_social_influence:
-    - author: Robert Cialdini
-      work: Influence
-      concepts: [reciprocity, commitment and consistency, social proof, authority, liking, scarcity]
-      caution: >
-        Verify the author name carefully — imposter titles like
-        "Manipulation Through Dark Psychology by Craig Cialdini" trade on
-        the real Robert Cialdini's name. Only the real Cialdini's
-        documented six principles are usable.
-  attachment_and_relationships:
-    - author: Amir Levine & Rachel Heller
-      work: Attached
-      concepts: [anxious/avoidant/secure attachment styles]
-    - author: Sue Johnson
-      work: Hold Me Tight
-      concepts: [emotionally focused therapy, adult attachment in couples]
-    - author: John Bowlby / Mary Ainsworth
-      work: foundational attachment theory research
-      concepts: [attachment theory origins, strange situation study]
-  emotional_intelligence:
-    - author: Daniel Goleman
-      work: Emotional Intelligence
-      concepts: [self-awareness, self-regulation, empathy, social skill]
-  social_psychology_of_relationships:
-    - author: Eric Berne
-      work: Games People Play
-      concepts: [transactional analysis, social "games" and roles]
+# Trusted sources (spec 0013): the list moved to concepts.yaml in this
+# folder — one entry per concept with author, work, year and area. idea_gen
+# is offered only the entries this channel has not used yet, in its prompt;
+# script_gen explains the CONCEPT in original wording, never quotes or
+# paraphrases the source text.
+trusted_sources: >
+  config/channels/mind_patterns/concepts.yaml — choose only from the
+  concepts offered in the prompt. Verify author names carefully: imposter
+  titles like "Manipulation Through Dark Psychology by Craig Cialdini" trade
+  on real authors' names; only the listed works are usable.
 
 # Reference channels — studied for FORMAT/pacing conventions only (hook
 # structure, video length, visual style benchmarks), never for content or

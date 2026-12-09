@@ -1,0 +1,7 @@
+# Owner's corrections to the concept mapping of published videos (spec 0013, requirement 3).
+#
+# scripts/map_concepts.py applies these last; an override always wins and is never replaced by
+# the automatic mapping or by a later import. One line per video:
+#   <youtube_video_id>: <concept name or alias from concepts.yaml>
+#   <youtube_video_id>: none        # the video covers no listed concept
+overrides: {}

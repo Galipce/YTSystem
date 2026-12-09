@@ -25,7 +25,9 @@ from sqlalchemy import select
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
-from shared.youtube_metadata import hard_breaks, localization_breaks, validate
+from shared.concepts import find as find_concept
+from shared.concepts import load_concepts, with_source_line, without_source_line
+from shared.youtube_metadata import OFF, hard_breaks, localization_breaks, validate
 from shared.queue import trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
@@ -38,7 +40,10 @@ QUERY_CANDIDATES_LOOKBACK = timedelta(days=14)
 
 
 def _prompt_path(slug: str) -> Path:
-    return ROOT / "prompts" / "metadata_gen" / f"{slug}_v2.md"  # v2: `keyword` per variant (spec 0008)
+    # v3: concept-first titles, no model-written source line (spec 0013) - only for a
+    # channel that has one; v2: `keyword` per variant (spec 0008).
+    v3 = ROOT / "prompts" / "metadata_gen" / f"{slug}_v3.md"
+    return v3 if v3.exists() else ROOT / "prompts" / "metadata_gen" / f"{slug}_v2.md"
 
 
 def _sources_path(slug: str) -> Path:
@@ -278,9 +283,27 @@ def _translation_fix(breaks) -> str:
 def _fix_note(breaks) -> str:
     lines = "\n".join(f"- {b}" for b in breaks)
     return (
-        "\n\n## Your previous answer broke these YouTube limits - return the whole answer again with "
-        f"them fixed (rewrite, do not cut words off)\n{lines}"
+        "\n\n## Your previous answer broke these YouTube limits or channel rules - return the whole answer "
+        f"again with them fixed (rewrite, do not cut words off)\n{lines}"
     )
+
+
+def _inject_sources(result_json: dict, concept) -> None:
+    """Spec 0013, requirement 7: the source line is the list's, never the model's."""
+    if concept is OFF or concept is None:
+        return
+    result_json["description"] = with_source_line(result_json["description"], concept)
+    result_json["shorts_description"] = with_source_line(result_json["shorts_description"], concept)
+
+
+def _localized_sources(localizations: dict | None, concept) -> dict | None:
+    """Every translated description carries the same line, in English and unchanged."""
+    if not localizations or concept is OFF or concept is None:
+        return localizations
+    return {
+        lang: {**entry, "description": with_source_line(entry.get("description"), concept)}
+        for lang, entry in localizations.items()
+    }
 
 
 async def run_metadata_gen() -> str | None:
@@ -296,6 +319,28 @@ async def run_metadata_gen() -> str | None:
             return None
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
+        # Spec 0013: a channel with a trusted concept list - its topic rules apply
+        # (None = this video's concept is not on the list; OFF = no list).
+        concepts = load_concepts(channel.slug)
+        concept = OFF if concepts is None else find_concept(concepts, video.concept_anchor)
+        if concept is None:
+            # Review round 1, L-2: no rewrite or translation can fix a concept that is not on
+            # the list - reject before any Claude request (spec 0011's replacement path).
+            reason = "concept_anchor: not on the channel's trusted concept list"
+            video.metadata_validation = {
+                "status": "blocked", "hard": [reason], "warnings": [],
+                "checked_at": datetime.now(timezone.utc).isoformat(), "concept": None,
+            }
+            video.state = VideoState.REJECTED
+            video.claimed_at = None
+            session.add(StateTransition(
+                id=uuid.uuid4(), video_id=video.id, from_state=VideoState.ASSEMBLED,
+                to_state=VideoState.REJECTED,
+                reason=f"metadata_gen: no Claude request - blocked: {reason} ({video.concept_anchor!r})",
+            ))
+            await session.commit()
+            await trigger_idea_gen_if_room(video.channel_id)
+            return str(video.id)
 
         manifest = video.assets_manifest
         scenes = manifest["scenes"]
@@ -345,13 +390,16 @@ async def run_metadata_gen() -> str | None:
         )
 
         chapters = _chapters(result_json, scene_starts)
+        _inject_sources(result_json, concept)
 
         # Spec 0008: a hard-limit break is sent back once; a second break
         # blocks the video at review. Nothing is cut silently. The main
         # answer is checked before it is translated, so a break never pays
         # for translations of a text about to be replaced (review r1, I-1).
+        # Spec 0013: the channel's topic rules count the same way (a concept
+        # that is not on the list was rejected above, before any request).
         regenerated = []
-        main_breaks = hard_breaks(_fields(video, result_json, chapters, None))
+        main_breaks = hard_breaks(_fields(video, result_json, chapters, None), concept=concept)
         if main_breaks:
             result_json = await llm.generate_json(
                 prompt=prompt + _fix_note(main_breaks),
@@ -360,17 +408,22 @@ async def run_metadata_gen() -> str | None:
                 max_tokens=16384,
             )
             chapters = _chapters(result_json, scene_starts)
+            _inject_sources(result_json, concept)
             regenerated.append("metadata")
 
         # Localize the actual title uploader will use (title_variants[0] -
         # see services/uploader/generator.py) + the description, into
         # LOCALIZATION_LANGUAGES. Best-effort, see _generate_localizations.
-        title, description = result_json["title_variants"][0]["text"], result_json["description"]
-        localizations = await _generate_localizations(llm, title, description)
+        # Spec 0013: the translator never sees the source line; it is added
+        # to every translation afterwards, in English and unchanged.
+        title, description = result_json["title_variants"][0]["text"], without_source_line(result_json["description"])
+        localizations = _localized_sources(await _generate_localizations(llm, title, description), concept)
         local_breaks = localization_breaks(localizations)
         dropped = []
         if local_breaks:
-            localizations = await _generate_localizations(llm, title, description, _translation_fix(local_breaks))
+            localizations = _localized_sources(
+                await _generate_localizations(llm, title, description, _translation_fix(local_breaks)), concept
+            )
             regenerated.append("localizations")
             # Still breaking after its retry: only that language goes, listed
             # as a warning - never the whole video over one translation
@@ -379,7 +432,7 @@ async def run_metadata_gen() -> str | None:
             if dropped:
                 gone = {b.field.split(".")[1] for b in dropped}
                 localizations = {k: v for k, v in localizations.items() if k not in gone} or None
-        validation = validate(_fields(video, result_json, chapters, localizations))
+        validation = validate(_fields(video, result_json, chapters, localizations), concept=concept)
         if dropped:
             validation["warnings"] += [f"{b} - language dropped" for b in dropped]
             if validation["status"] == "passed":

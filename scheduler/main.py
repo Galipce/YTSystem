@@ -15,11 +15,12 @@ from arq import cron
 from arq.connections import RedisSettings
 from sqlalchemy import func, select, update
 
+from shared.concepts import concept_allows_revival
 from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
-from shared.queue import enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
+from shared.queue import IDEA_CRON_HOURS, enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -496,6 +497,7 @@ async def _retry_blocked_script(session, now: datetime) -> None:
 COHERENCE_RESOURCE_ATTEMPTS = settings.coherence_resource_attempts
 
 COHERENCE_REVIVE_PER_TICK = 2
+REVIVAL_REFUSED = "coherence revival refused:"  # spec 0013 - never a candidate again
 
 
 async def revive_coherence_rejects(ctx) -> None:
@@ -546,6 +548,12 @@ async def revive_coherence_rejects(ctx) -> None:
                     .group_by(StateTransition.video_id)
                     .having(func.count() >= COHERENCE_RESOURCE_ATTEMPTS)
                 ),
+                # Spec 0013 (review round 2, M-1): a video whose concept failed the check is
+                # marked once and never picked again - left as a candidate it would stay among
+                # the oldest and use up the per-tick limit every hour, on every channel.
+                ~Video.id.in_(
+                    select(StateTransition.video_id).where(StateTransition.reason.like(f"{REVIVAL_REFUSED}%"))
+                ),
             )
             .order_by(Video.updated_at.asc())
             .limit(COHERENCE_REVIVE_PER_TICK)
@@ -559,6 +567,17 @@ async def revive_coherence_rejects(ctx) -> None:
             if any(v.channel_id == video.channel_id for v in revived):
                 continue
             if await production_hold(session, video.channel_id) is not None:
+                continue
+            # Spec 0013 (review round 1, H-1): its concept may have been taken by a newer
+            # video since it was rejected, or never have been on the list.
+            if not await concept_allows_revival(session, video):
+                logger.info("scheduler: revival refused for %s - concept %r used or not on the list",
+                            video.id, video.concept_anchor)
+                session.add(StateTransition(
+                    id=uuid.uuid4(), video_id=video.id, from_state=VideoState.REJECTED,
+                    to_state=VideoState.REJECTED,
+                    reason=f"{REVIVAL_REFUSED} concept {video.concept_anchor!r} is used or not on the trusted list (spec 0013)",
+                ))
                 continue
             revived.append(video)
             video.state = VideoState.ORIGINALITY_PASSED
@@ -750,7 +769,7 @@ class WorkerSettings:
         # eligible video," so a slower cycle (e.g. quality_gate's VidPulse
         # wait running long) never causes overlap - worst case a later
         # stage simply finds nothing ready yet and no-ops that tick.
-        cron(trigger_idea_gen, hour={0, 6, 12, 18}, minute=0),
+        cron(trigger_idea_gen, hour=set(IDEA_CRON_HOURS), minute=0),  # shared.queue.next_idea_slot reads the same hours (spec 0013)
         cron(trigger_script_gen, hour={0, 6, 12, 18}, minute=30),
         cron(trigger_originality_gate, hour={1, 7, 13, 19}, minute=0),
         cron(trigger_asset_gen, hour={1, 7, 13, 19}, minute=30),

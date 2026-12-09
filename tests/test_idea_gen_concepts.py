@@ -1,0 +1,196 @@
+"""Spec 0013 — idea generation offers only unused trusted concepts; a used, unknown or
+mismatched idea is refused before any script; two refusals wait for the next idea slot.
+
+Runs run_idea_gen against aiosqlite with the real Mind Patterns list and sub-niches; Claude,
+arq and Telegram are faked."""
+
+import contextlib
+import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+import shared.db as shared_db
+import shared.notify as notify
+from services.idea_gen import generator as idea_gen
+from shared import concepts as C
+from shared import queue as queue_module
+from shared.config import settings
+from shared.models import Channel, PublishedVideo, StateTransition, Video
+
+NOW = datetime(2026, 12, 15, 14, 10, tzinfo=timezone.utc)
+NEXT_SLOT = datetime(2026, 12, 15, 18, 0, tzinfo=timezone.utc)
+
+
+def brief(concept, sub_niche):
+    return {"sub_niche": sub_niche, "concept_anchor": concept, "concept_source": "made up by the model",
+            "angle": "a", "title": "t", "hook_direction": "h", "not_a_repeat_reason": "r"}
+
+
+class FakeClaude:
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def __call__(self, *a, **k):
+        return self
+
+    async def generate_json(self, prompt, schema, system, **kwargs):
+        self.calls.append({"prompt": prompt, "schema": schema})
+        return self.answers.pop(0)
+
+
+@pytest.fixture
+async def env(tmp_path, monkeypatch):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'ideas.db'}")
+    async with engine.begin() as conn:
+        for table in (Channel.__table__, Video.__table__, StateTransition.__table__, PublishedVideo.__table__):
+            await conn.run_sync(table.create)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    @contextlib.asynccontextmanager
+    async def session():
+        async with factory() as s:
+            yield s
+
+    async with factory() as s:
+        ch = Channel(id=uuid.uuid4(), slug="mind_patterns", name="Mind Patterns", niche="psychology", status="active")
+        s.add(ch)
+        await s.commit()
+
+    scripts, telegrams, enqueued = [], [], []
+
+    async def fake_enqueue_up_to(*a, **k):
+        scripts.append(a)
+
+    async def fake_enqueue(function_name, *args, queue_name=None, **kwargs):
+        enqueued.append(function_name)
+
+    async def fake_notify(text):
+        telegrams.append(text)
+        return True
+
+    async def empty(*a, **k):
+        return ""
+
+    for name in ("_recent_trend_context", "_recent_policy_context", "_recent_briefs_context",
+                 "_published_titles_context", "_recent_lessons_context", "_recent_competitor_patterns_context"):
+        monkeypatch.setattr(idea_gen, name, empty)
+    monkeypatch.setattr(idea_gen, "get_session", session)
+    monkeypatch.setattr(shared_db, "get_session", session)
+    monkeypatch.setattr(idea_gen, "enqueue_up_to", fake_enqueue_up_to)
+    monkeypatch.setattr(queue_module, "enqueue", fake_enqueue)
+    monkeypatch.setattr(notify, "notify_telegram", fake_notify)
+    monkeypatch.setattr(settings, "production_in_flight_limit", 1)
+    monkeypatch.setattr(settings, "daily_review_limit", 2)
+    monkeypatch.setattr(settings, "waiting_review_limit", 2)
+
+    class Env:
+        pass
+
+    e = Env()
+    e.factory, e.channel_id, e.scripts, e.telegrams, e.enqueued = factory, ch.id, scripts, telegrams, enqueued
+    yield e
+    await engine.dispose()
+
+
+async def _published(env, concept):
+    async with env.factory() as s:
+        s.add(PublishedVideo(channel_id=env.channel_id, youtube_video_id=uuid.uuid4().hex[:11], title="old",
+                             concept=concept, concept_mapped_by="auto"))
+        await s.commit()
+
+
+async def _videos(env):
+    async with env.factory() as s:
+        from sqlalchemy import select
+        return (await s.execute(select(Video))).scalars().all()
+
+
+async def _run(env, monkeypatch, answers):
+    claude = FakeClaude(answers)
+    monkeypatch.setattr(idea_gen, "LLMClient", claude)
+    result = await idea_gen.run_idea_gen(env.channel_id, now=NOW)
+    return result, claude
+
+
+async def test_offers_only_unused_allowed_concepts(env, monkeypatch):
+    await _published(env, "Loss Aversion")
+    result, claude = await _run(env, monkeypatch, [brief("the sunk cost effect", "decision_psychology")])
+    offered = claude.calls[0]["schema"]["properties"]["concept_anchor"]["enum"]
+    concepts = C.load_concepts("mind_patterns")
+    assert "Loss Aversion" not in offered and "Sunk Cost Fallacy" in offered
+    assert len(offered) == len(concepts) - 1
+    assert all(C.find(concepts, name).area in C.AREAS for name in offered)
+    assert "- Loss Aversion [" not in claude.calls[0]["prompt"]
+    assert "Never pitch a clinical topic" in claude.calls[0]["prompt"]
+    [video] = await _videos(env)
+    assert str(video.id) == result
+    assert video.concept_anchor == "Sunk Cost Fallacy"  # alias stored as the canonical name
+    assert "Hal R. Arkes & Catherine Blumer (1985)" in video.brief and "made up by the model" not in video.brief
+    assert env.scripts, "the script stage is started after an accepted idea"
+
+
+async def test_retired_sub_niche_never_offered(env, monkeypatch):
+    result, claude = await _run(env, monkeypatch, [brief("Sunk Cost Fallacy", "depression_psychology"),
+                                                   brief("Sunk Cost Fallacy", "decision_psychology")])
+    offered = claude.calls[0]["schema"]["properties"]["sub_niche"]["enum"]
+    assert not {"depression_psychology", "social_anxiety_psychology", "school_failure_psychology"} & set(offered)
+    assert "money_psychology" in offered
+    assert "retired" in claude.calls[1]["prompt"]  # the first answer was refused for its sub-niche
+    [video] = await _videos(env)
+    assert video.sub_niche == "decision_psychology"
+
+
+async def test_sub_niche_must_match_concept_area(env, monkeypatch):
+    result, claude = await _run(env, monkeypatch, [brief("Sunk Cost Fallacy", "money_psychology"),
+                                                   brief("Mental Accounting", "money_psychology")])
+    assert "area" in claude.calls[1]["prompt"]
+    [video] = await _videos(env)
+    assert (video.concept_anchor, video.sub_niche) == ("Mental Accounting", "money_psychology")
+
+
+async def test_used_or_unknown_concept_refused_before_script(env, monkeypatch, caplog):
+    await _published(env, "Loss Aversion")
+    caplog.set_level(logging.WARNING)
+    result, claude = await _run(env, monkeypatch, [brief("Loss Aversion", "money_psychology"),
+                                                   brief("Quantum Mind Hacking", "money_psychology")])
+    assert result is None
+    assert await _videos(env) == []
+    assert env.scripts == []
+    assert len(claude.calls) == 2  # one retry at most
+    log = caplog.text
+    assert "'Loss Aversion'" in log and "already used" in log
+    assert "'Quantum Mind Hacking'" in log and "not on the trusted list" in log
+
+
+async def test_second_refusal_waits_for_next_slot_without_telegram(env, monkeypatch):
+    await _run(env, monkeypatch, [brief("Nope", "money_psychology"), brief("Nope again", "money_psychology")])
+    async with env.factory() as s:
+        channel = await s.get(Channel, env.channel_id)
+        until = channel.idea_refused_until.replace(tzinfo=timezone.utc)
+    assert until == NEXT_SLOT
+    assert env.telegrams == []
+    # No replacement before the slot - not from the sweep, not from a finished video...
+    assert await queue_module.trigger_idea_gen_if_room(env.channel_id, now=NOW + timedelta(minutes=10)) == 0
+    assert await queue_module.trigger_idea_gen_if_room(env.channel_id, now=NEXT_SLOT - timedelta(seconds=1)) == 0
+    assert env.enqueued == []
+    # ...and the scheduled trigger at the slot starts it again.
+    assert await queue_module.trigger_idea_gen_if_room(env.channel_id, now=NEXT_SLOT) == 1
+
+
+def test_next_idea_slot():
+    at = lambda h, m=0: datetime(2026, 12, 15, h, m, tzinfo=timezone.utc)
+    assert queue_module.next_idea_slot(at(0)) == at(6)
+    assert queue_module.next_idea_slot(at(5, 59)) == at(6)
+    assert queue_module.next_idea_slot(at(18, 1)) == datetime(2026, 12, 16, 0, 0, tzinfo=timezone.utc)
+
+
+def test_mind_patterns_uses_the_v2_idea_prompt():
+    """Review round 1, L-4: the spec 0013 prompt is a new version; v1 is untouched."""
+    assert idea_gen._prompt_path("mind_patterns").name == "mind_patterns_v2.md"
+    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v1.md"
+    text = idea_gen._prompt_path("mind_patterns").read_text(encoding="utf-8")
+    assert "Concepts\n   you may choose from" in text and "Never pitch a clinical topic" in text

@@ -11,4 +11,4 @@ RUN pip install --no-cache-dir -r requirements-common.txt -r channel_setup-requi
 
 COPY shared/ ./shared/
 COPY config/ ./config/
-COPY scripts/bootstrap_channels.py scripts/import_published.py scripts/audit_channel.py ./scripts/
+COPY scripts/bootstrap_channels.py scripts/import_published.py scripts/audit_channel.py scripts/map_concepts.py ./scripts/
