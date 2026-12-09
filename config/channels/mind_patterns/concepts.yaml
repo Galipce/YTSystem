@@ -25,7 +25,7 @@ concepts:
   - {name: Availability Heuristic, aliases: [Availability Bias], author: "Amos Tversky & Daniel Kahneman", work: "Availability: A Heuristic for Judging Frequency and Probability", year: 1973, area: decisions}
   - {name: Representativeness Heuristic, aliases: [], author: "Daniel Kahneman & Amos Tversky", work: "Subjective Probability: A Judgment of Representativeness", year: 1972, area: decisions}
   - {name: Framing Effect, aliases: [Framing Bias], author: "Amos Tversky & Daniel Kahneman", work: "The Framing of Decisions and the Psychology of Choice", year: 1981, area: decisions}
-  - {name: Law of Small Numbers, aliases: [Gambler's Fallacy], author: "Amos Tversky & Daniel Kahneman", work: "Belief in the Law of Small Numbers", year: 1971, area: decisions}
+  - {name: Law of Small Numbers, aliases: [Belief in Small Numbers], author: "Amos Tversky & Daniel Kahneman", work: "Belief in the Law of Small Numbers", year: 1971, area: decisions}
   - {name: System 1 and System 2, aliases: [Fast and Slow Thinking, Dual Process Theory], author: "Daniel Kahneman", work: "Thinking, Fast and Slow", year: 2011, area: decisions}
   - {name: Confirmation Bias, aliases: [], author: "Raymond S. Nickerson", work: "Confirmation Bias: A Ubiquitous Phenomenon in Many Guises", year: 1998, area: decisions}
   - {name: Status Quo Bias, aliases: [], author: "William Samuelson & Richard Zeckhauser", work: "Status Quo Bias in Decision Making", year: 1988, area: decisions}
@@ -34,8 +34,8 @@ concepts:
   - {name: Satisficing, aliases: [Bounded Rationality], author: "Herbert A. Simon", work: "Rational Choice and the Structure of the Environment", year: 1956, area: decisions}
   - {name: Hindsight Bias, aliases: [Knew-It-All-Along Effect], author: "Baruch Fischhoff", work: "Hindsight ≠ Foresight: The Effect of Outcome Knowledge on Judgment Under Uncertainty", year: 1975, area: decisions}
   - {name: Planning Fallacy, aliases: [], author: "Roger Buehler, Dale Griffin & Michael Ross", work: "Exploring the \"Planning Fallacy\": Why People Underestimate Their Task Completion Times", year: 1994, area: decisions}
-  - {name: Dunning-Kruger Effect, aliases: [Dunning Kruger Effect], author: "Justin Kruger & David Dunning", work: "Unskilled and Unaware of It", year: 1999, area: decisions}
-  - {name: Decoy Effect, aliases: [Asymmetric Dominance Effect], author: "Joel Huber, John W. Payne & Christopher Puto", work: "Adding Asymmetrically Dominated Alternatives", year: 1982, area: decisions}
+  - {name: Dunning-Kruger Effect, aliases: [Dunning Kruger Effect], author: "Justin Kruger & David Dunning", work: "Unskilled and Unaware of It: How Difficulties in Recognizing One's Own Incompetence Lead to Inflated Self-Assessments", year: 1999, area: decisions}
+  - {name: Decoy Effect, aliases: [Asymmetric Dominance Effect], author: "Joel Huber, John W. Payne & Christopher Puto", work: "Adding Asymmetrically Dominated Alternatives: Violations of Regularity and the Similarity Hypothesis", year: 1982, area: decisions}
   - {name: Default Effect, aliases: [Power of Defaults], author: "Eric J. Johnson & Daniel Goldstein", work: "Do Defaults Save Lives?", year: 2003, area: decisions}
   - {name: Choice Architecture, aliases: [Nudge, Nudging], author: "Richard H. Thaler & Cass R. Sunstein", work: "Nudge: Improving Decisions About Health, Wealth, and Happiness", year: 2008, area: decisions}
   - {name: Peak-End Rule, aliases: [Peak End Rule], author: "Daniel Kahneman, Barbara L. Fredrickson, Charles A. Schreiber & Donald A. Redelmeier", work: "When More Pain Is Preferred to Less: Adding a Better End", year: 1993, area: decisions}
@@ -96,7 +96,7 @@ concepts:
   - {name: Implementation Intentions, aliases: [If-Then Planning], author: "Peter M. Gollwitzer", work: "Implementation Intentions: Strong Effects of Simple Plans", year: 1999, area: work}
   - {name: Temporal Motivation Theory, aliases: [Procrastination Equation], author: "Piers Steel", work: "The Nature of Procrastination: A Meta-Analytic and Theoretical Review of Quintessential Self-Regulatory Failure", year: 2007, area: work}
   - {name: Precommitment, aliases: [Commitment Device], author: "Dan Ariely & Klaus Wertenbroch", work: "Procrastination, Deadlines, and Performance: Self-Control by Precommitment", year: 2002, area: work}
-  - {name: Temptation Bundling, aliases: [], author: "Katherine L. Milkman, Julia A. Minson & Kevin G. M. Volpp", work: "Holding the Hunger Games Hostage at the Gym", year: 2014, area: work}
+  - {name: Temptation Bundling, aliases: [], author: "Katherine L. Milkman, Julia A. Minson & Kevin G. M. Volpp", work: "Holding the Hunger Games Hostage at the Gym: An Evaluation of Temptation Bundling", year: 2014, area: work}
   - {name: Parkinson's Law, aliases: [], author: "C. Northcote Parkinson", work: "Parkinson's Law, and Other Studies in Administration", year: 1957, area: work}
   - {name: Peter Principle, aliases: [], author: "Laurence J. Peter & Raymond Hull", work: "The Peter Principle", year: 1969, area: work}
   - {name: Psychological Safety, aliases: [], author: "Amy C. Edmondson", work: "Psychological Safety and Learning Behavior in Work Teams", year: 1999, area: work}
