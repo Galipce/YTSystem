@@ -12,9 +12,11 @@ from pathlib import Path
 import yaml
 from sqlalchemy import select
 
+from shared.concepts import AREAS, Concept, active_sub_niches, load_concepts, unused_concepts
+from shared.concepts import find as find_concept
 from shared.db import get_channel, get_session
 from shared.llm_client import LLMClient
-from shared.queue import enqueue_up_to, production_hold
+from shared.queue import enqueue_up_to, next_idea_slot, production_hold
 from shared.models import (
     CompetitorInsight,
     PerformanceLesson,
@@ -52,16 +54,26 @@ def _sub_niche_names(slug: str) -> list[str]:
     return [entry["name"] for entry in doc["sub_niches"]]
 
 
-def _brief_schema(slug: str) -> dict:
+def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_names: list[str] | None = None) -> dict:
+    """`concept_names` / `sub_niche_names` narrow the choice for a channel with a concept
+    list (spec 0013): only its unused concepts and its non-retired sub-niches. The enum only
+    helps - _refusal checks the answer, since the CLI path does not enforce enums (plan R-5)."""
+    concept_anchor = {
+        "type": "string",
+        "maxLength": 150,
+        "description": "The named psychological concept/effect/study - a short label (name + brief parenthetical), NOT an explanation. Stored in a 255-char DB column.",
+    }
+    if concept_names is not None:
+        concept_anchor = {
+            "type": "string",
+            "enum": concept_names,
+            "description": "Exactly one concept name from the offered list, written exactly as listed.",
+        }
     return {
         "type": "object",
         "properties": {
-            "sub_niche": {"type": "string", "enum": _sub_niche_names(slug), "description": "One name from config/channels/<slug>/sub_niches.yaml"},
-            "concept_anchor": {
-                "type": "string",
-                "maxLength": 150,
-                "description": "The named psychological concept/effect/study - a short label (name + brief parenthetical), NOT an explanation. Stored in a 255-char DB column.",
-            },
+            "sub_niche": {"type": "string", "enum": sub_niche_names or _sub_niche_names(slug), "description": "One name from config/channels/<slug>/sub_niches.yaml"},
+            "concept_anchor": concept_anchor,
             "concept_source": {"type": "string", "description": "The researcher/book this concept traces to"},
             "angle": {"type": "string", "description": "Why this concept, today, framed through the sub-niche"},
             "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
@@ -199,17 +211,50 @@ def _system_prompt(slug: str) -> str:
     )
 
 
-async def run_idea_gen(channel_id: uuid.UUID) -> str | None:
+def _offer_context(unused: list[Concept], sub_niches: list[dict]) -> str:
+    """Spec 0013: the only concepts and sub-niches this idea may use."""
+    concept_lines = "\n".join(f"- {c.name} [{c.area}] - {c.author} ({c.year}), {c.work}" for c in unused)
+    niche_lines = "\n".join(f"- {s['name']} [{s['area']}]" for s in sub_niches)
+    return (
+        "## Concepts you may choose from - unused on this channel (choose exactly one, write its name exactly as listed)\n"
+        f"{concept_lines}\n\n"
+        "## Sub-niches you may choose from - the sub-niche must be in the same [area] as the concept\n"
+        f"{niche_lines}\n\n"
+        "Never pitch a clinical topic (depression, anhedonia, anxiety disorders, trauma, or any other "
+        "diagnosable mental-health condition).\n\n"
+    )
+
+
+def _refusal(brief: dict, concepts: list[Concept], unused: list[Concept], sub_niches: list[dict]) -> str | None:
+    """Why this idea is refused before any script is written (spec 0013, requirement 3)."""
+    concept = find_concept(concepts, brief.get("concept_anchor"))
+    if concept is None:
+        return "concept not on the trusted list"
+    if concept.name not in {c.name for c in unused}:
+        return f"concept already used on this channel ({concept.name})" if concept.area in AREAS else f"concept outside the channel's areas ({concept.area})"
+    by_name = {s["name"]: s for s in sub_niches}
+    sub = by_name.get(brief.get("sub_niche"))
+    if sub is None:
+        return f"sub-niche retired or unknown ({brief.get('sub_niche')})"
+    if sub.get("area") != concept.area:
+        return f"sub-niche {sub['name']} is in area {sub.get('area')}, the concept in {concept.area}"
+    return None
+
+
+async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> str | None:
     async with get_session() as session:
         # Spec 0011: two triggers can queue this channel's idea before either
         # job has created the video. With one idea job at a time (main.py),
         # checking the hold here - before any Claude request - means the
         # second job sees the first one's video and stops.
-        hold = await production_hold(session, channel_id)
+        hold = await production_hold(session, channel_id, now)
         if hold is not None:
             logger.info("idea_gen: channel %s held (%s) - no idea created", channel_id, hold)
             return None
         channel = await get_channel(session, channel_id)
+        # Spec 0013: a channel with a concept list is offered only its unused concepts.
+        concepts = load_concepts(channel.slug)
+        unused = await unused_concepts(session, channel_id, channel.slug) if concepts is not None else None
 
     trend_context = await _recent_trend_context(channel.niche)
     policy_context = await _recent_policy_context()
@@ -229,13 +274,43 @@ async def run_idea_gen(channel_id: uuid.UUID) -> str | None:
     )
 
     client = LLMClient()
-    brief = await client.generate_json(
-        prompt=user_prompt, schema=_brief_schema(channel.slug), system=_system_prompt(channel.slug)
-    )
+    concept = None
+    if concepts is None:
+        brief = await client.generate_json(
+            prompt=user_prompt, schema=_brief_schema(channel.slug), system=_system_prompt(channel.slug)
+        )
+        concept_source = brief["concept_source"]
+    else:
+        sub_niches = active_sub_niches(channel.slug)
+        schema = _brief_schema(channel.slug, [c.name for c in unused], [s["name"] for s in sub_niches])
+        prompt = _offer_context(unused, sub_niches) + user_prompt
+        for attempt in (1, 2):
+            brief = await client.generate_json(prompt=prompt, schema=schema, system=_system_prompt(channel.slug))
+            reason = _refusal(brief, concepts, unused, sub_niches)
+            if reason is None:
+                break
+            logger.warning(
+                "idea_gen: channel %s idea refused (attempt %d of 2): concept=%r sub_niche=%r - %s",
+                channel.slug, attempt, brief.get("concept_anchor"), brief.get("sub_niche"), reason,
+            )
+            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose again from the offered lists only."
+        else:
+            # Requirement 3: at most one retry per trigger; the channel then waits for the
+            # next scheduled idea slot instead of starting a replacement at once. Logged only.
+            until = next_idea_slot(now or datetime.now(timezone.utc))
+            async with get_session() as session:
+                row = await get_channel(session, channel_id)
+                row.idea_refused_until = until
+                await session.commit()
+            logger.warning("idea_gen: channel %s - two ideas refused, no idea until %s", channel.slug, until.isoformat())
+            return None
+        concept = find_concept(concepts, brief["concept_anchor"])
+        brief["concept_anchor"] = concept.name
+        concept_source = concept.source_line.removeprefix("Source: ")
 
     brief_text = (
         f"Sub-niche: {brief['sub_niche']}\n"
-        f"Concept source: {brief['concept_source']}\n"
+        f"Concept source: {concept_source}\n"
         f"Angle: {brief['angle']}\n"
         f"Hook direction: {brief['hook_direction']}\n"
         f"Not a repeat because: {brief['not_a_repeat_reason']}"

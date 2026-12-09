@@ -167,10 +167,15 @@ async def test_idea_gen_prompt_carries_the_published_section(monkeypatch):
     monkeypatch.setattr(idea_gen, "get_session", get_session)
     monkeypatch.setattr(idea_gen, "get_channel", get_channel)
 
-    async def no_hold(session, channel_id):  # spec 0011 (A-1): the channel has room
+    async def no_hold(session, channel_id, now=None):  # spec 0011 (A-1): the channel has room
         return None
 
+    async def all_unused(session, channel_id, slug):  # spec 0013: nothing used yet
+        from shared.concepts import load_concepts
+        return load_concepts(slug)
+
     monkeypatch.setattr(idea_gen, "production_hold", no_hold)
+    monkeypatch.setattr(idea_gen, "unused_concepts", all_unused)
     monkeypatch.setattr(idea_gen, "LLMClient", FakeLLM)
 
     try:

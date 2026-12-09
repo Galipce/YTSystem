@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import shared.db as shared_db
 from shared import queue as queue_module
 from shared.config import settings
-from shared.models import Channel, StateTransition, Video, VideoState
+from shared.models import Channel, PublishedVideo, StateTransition, Video, VideoState
 
 ROOT = Path(__file__).resolve().parents[1]
 NOW = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc)
@@ -83,7 +83,8 @@ class DB:
 async def db(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'production.db'}")
     async with engine.begin() as conn:
-        for table in (Channel.__table__, Video.__table__, StateTransition.__table__):
+        # PublishedVideo: spec 0013 - production_hold counts the concepts its rows use.
+        for table in (Channel.__table__, Video.__table__, StateTransition.__table__, PublishedVideo.__table__):
             await conn.run_sync(table.create)
     enqueued = []
 
@@ -606,3 +607,81 @@ async def test_a_review_at_exactly_midnight_counts_for_the_new_day(db):
     await db.video(ch, VideoState.UPLOADED, reviewed_at=midnight)
     await db.video(ch, VideoState.UPLOADED, reviewed_at=midnight + timedelta(hours=1))
     assert await trigger(ch) == 0  # both count today: the one at 00:00:00 is not yesterday's
+
+
+# --- Spec 0013, AC-5: running low on unused concepts -------------------------------------------
+
+
+def _small_list(n, extra_clinical=True):
+    from shared.concepts import Concept
+
+    out = [Concept(f"Concept {i}", (), "A. Author", "A Work", 2000, "decisions") for i in range(n)]
+    if extra_clinical:  # an entry outside the allowed areas never counts as unused
+        out.append(Concept("Old Clinical Topic", (), "B. Author", "B Work", 1990, "clinical"))
+    return out
+
+
+@pytest.fixture
+def telegrams(monkeypatch):
+    import shared.notify as notify
+
+    sent = []
+
+    async def fake_notify(text):
+        sent.append(text)
+        return True
+
+    monkeypatch.setattr(notify, "notify_telegram", fake_notify)
+    return sent
+
+
+async def test_low_concepts_alert_once_per_day(db, monkeypatch, telegrams):
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(9))
+    ch = await db.channel()
+    assert await trigger(ch) == 1
+    assert await trigger(ch, now=NOW + timedelta(minutes=10)) == 1
+    assert len(telegrams) == 1 and "9 unused concepts" in telegrams[0]
+    # a restart forgets nothing: the day is in Postgres, not in the process
+    assert await trigger(ch, now=NOW + timedelta(hours=3)) == 1
+    assert len(telegrams) == 1
+    # the next UTC day gets its own alert
+    assert await trigger(ch, now=NOW + timedelta(days=1)) == 1
+    assert len(telegrams) == 2
+
+
+async def test_no_alert_at_ten(db, monkeypatch, telegrams):
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(10))
+    ch = await db.channel()
+    assert await trigger(ch) == 1
+    assert telegrams == []
+
+
+async def test_zero_concepts_holds_without_request(db, monkeypatch, telegrams, caplog):
+    from services.idea_gen import generator as idea_gen
+    from shared import concepts as C
+
+    monkeypatch.setattr(C, "load_concepts", lambda slug, root=None: _small_list(0))
+    ch = await db.channel()
+    caplog.set_level(logging.INFO)
+    assert await trigger(ch) == 0
+    assert db.ideas() == []
+    assert "no unused concept left" in caplog.text
+    assert len(telegrams) == 1 and "0 unused concepts" in telegrams[0]
+
+    class NoClaude:
+        def __init__(self, *a, **k):
+            raise AssertionError("no Claude request without an unused concept")
+
+    monkeypatch.setattr(idea_gen, "get_session", db.session)
+    monkeypatch.setattr(idea_gen, "LLMClient", NoClaude)
+    assert await idea_gen.run_idea_gen(ch) is None
+
+
+async def test_channel_without_concept_list_is_never_held_for_concepts(db, telegrams):
+    ch = await db.channel("delta_ledger")
+    assert await trigger(ch) == 1
+    assert telegrams == []
