@@ -152,7 +152,9 @@ async def test_channel_rule_breaks_only_warn(monkeypatch):
 def test_the_schema_asks_for_a_keyword_per_variant():
     item = metadata_gen.METADATA_SCHEMA["properties"]["title_variants"]["items"]
     assert item["required"] == ["text", "keyword", "rationale"]
-    assert metadata_gen._prompt_path("mind_patterns").name == "mind_patterns_v2.md"
+    # Plan 0013, A-2: Mind Patterns moved to v3 (concept-first titles, spec 0013), which keeps
+    # `keyword` and the limits - see tests/test_concept_policy_metadata.py.
+    assert metadata_gen._prompt_path("delta_ledger").name == "delta_ledger_v2.md"
 
 
 @pytest.mark.parametrize("slug", ["mind_patterns", "delta_ledger"])

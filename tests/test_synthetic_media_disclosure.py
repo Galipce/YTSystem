@@ -104,6 +104,10 @@ def _wire(monkeypatch, session):
     monkeypatch.setattr(metadata_gen, "_generate_localizations", no_localizations)
     monkeypatch.setattr(metadata_gen, "trigger_idea_gen_if_room", no_trigger)
     monkeypatch.setattr(metadata_gen, "LLMClient", FakeLLM)
+    # Spec 0013 (plan 0013, A-2): tests built on this harness pin the spec 0008/0011
+    # mechanics, not the topic rules - the channel answers "no concept list". The topic
+    # rules have their own harness in tests/test_concept_policy_metadata.py.
+    monkeypatch.setattr(metadata_gen, "load_concepts", lambda slug: None)
 
 
 @pytest.mark.parametrize("tts_provider", TTS_PROVIDERS)

@@ -108,11 +108,17 @@ def title_starts_with_concept(title: str, concept: Concept) -> bool:
     return False
 
 
+def without_source_line(text: str | None) -> str:
+    """The text with every "Source:" line removed - what goes to the translator, so a
+    translated "Source:" line can never survive next to the list's own."""
+    lines = [line for line in (text or "").splitlines() if not line.strip().casefold().startswith(SOURCE_PREFIX)]
+    return "\n".join(lines).rstrip()
+
+
 def with_source_line(text: str | None, concept: Concept) -> str:
     """The text with every "Source:" line the model wrote removed and the list's own line
     appended (requirement 7: the line is copied from the list, never written by the model)."""
-    lines = [line for line in (text or "").splitlines() if not line.strip().casefold().startswith(SOURCE_PREFIX)]
-    body = "\n".join(lines).rstrip()
+    body = without_source_line(text)
     return f"{body}\n\n{concept.source_line}" if body else concept.source_line
 
 

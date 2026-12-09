@@ -127,11 +127,47 @@ def _tags_breaks(field: str, tags: list[str]) -> list[Break]:
     return [Break(field, f"{size} > {TAGS_MAX} characters")] if size > TAGS_MAX else []
 
 
-def hard_breaks(video, youtube_video_id: str | None = None, include_localizations: bool = True) -> list[Break]:
+# --- Topic discipline (spec 0013) ----------------------------------------------
+# A channel with a trusted concept list (shared/concepts.py) adds these to the
+# blocking breaks: one rewrite, then the video is rejected (spec 0011) - and the
+# uploader re-checks them before sending. OFF = the channel has no list.
+
+OFF = object()
+
+
+def policy_breaks(video, concept, youtube_video_id: str | None = None) -> list[Break]:
+    """Requirement 5: every long-form title variant starts with the concept;
+    requirement 7: the long-form, Short and every translated description carry
+    exactly the concept's source line. `concept` None = not on the list."""
+    from shared.concepts import source_line_problem, title_starts_with_concept
+
+    if concept is None:
+        return [Break("concept_anchor", "not on the channel's trusted concept list")]
+    out: list[Break] = []
+    for i, variant in enumerate(video.metadata_titles or []):
+        if not title_starts_with_concept(variant.get("text") or "", concept):
+            out.append(Break(f"title_variants[{i}].text",
+                             f'does not start with the concept - expected "{concept.name}: <what it means for the viewer>"'))
+    descriptions = [
+        ("description", long_description(video)),
+        ("shorts_description", short_description(video, youtube_video_id or video.youtube_video_id or PLACEHOLDER_VIDEO_ID)),
+    ] + [(f"localizations.{lang}.description", entry.get("description") or "")
+         for lang, entry in sorted((video.localizations or {}).items())]
+    for field, text in descriptions:
+        problem = source_line_problem(text, concept)
+        if problem:
+            out.append(Break(field, problem))
+    return out
+
+
+def hard_breaks(video, youtube_video_id: str | None = None, include_localizations: bool = True, concept=OFF) -> list[Break]:
     """Everything YouTube would reject, on the text it would receive. The
     uploader leaves the translations out: a breaking language is not sent,
-    it never blocks the upload (spec 0008, amended M-2)."""
+    it never blocks the upload (spec 0008, amended M-2). With a `concept`
+    (spec 0013) the channel's topic rules are added - translations included."""
     out: list[Break] = []
+    if concept is not OFF:
+        out += policy_breaks(video, concept, youtube_video_id)
     for i, variant in enumerate(video.metadata_titles or []):
         out += _title_breaks(f"title_variants[{i}].text", variant.get("text") or "")
     out += _description_breaks("description", long_description(video))
@@ -185,14 +221,19 @@ def channel_warnings(video) -> list[Break]:
     return out
 
 
-def validate(video, now: datetime | None = None) -> dict:
-    """The stored result: passed / warnings / blocked, with every break named."""
-    hard = [str(b) for b in hard_breaks(video)]
+def validate(video, now: datetime | None = None, concept=OFF) -> dict:
+    """The stored result: passed / warnings / blocked, with every break named.
+    Under topic discipline (spec 0013) it also names the concept, so the uploader
+    knows to check the topic rules again before sending."""
+    hard = [str(b) for b in hard_breaks(video, concept=concept)]
     warnings = [str(b) for b in channel_warnings(video)]
     status = "blocked" if hard else ("warnings" if warnings else "passed")
-    return {
+    result = {
         "status": status,
         "hard": hard,
         "warnings": warnings,
         "checked_at": (now or datetime.now(timezone.utc)).isoformat(),
     }
+    if concept is not OFF:
+        result["concept"] = concept.name if concept is not None else None
+    return result
