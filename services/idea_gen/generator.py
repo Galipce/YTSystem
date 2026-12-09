@@ -66,12 +66,21 @@ def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_n
         "maxLength": 150,
         "description": "The named psychological concept/effect/study - a short label (name + brief parenthetical), NOT an explanation. Stored in a 255-char DB column.",
     }
+    extra = {}
     if concept_names is not None:
         concept_anchor = {
             "type": "string",
             "enum": concept_names,
             "description": "Exactly one concept name from the offered list, written exactly as listed.",
         }
+    else:
+        # Spec 0014: a channel without a concept list names its anchor's main actor - the opening
+        # of the script must name it (shared/format_rules.py, requirement 4).
+        extra = {"main_actor": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "The one company, organization or person the anchor's claim is about - a short name as the narration would say it (e.g. \"Nvidia\", \"the Federal Reserve\", \"Sam Altman\").",
+        }}
     return {
         "type": "object",
         "properties": {
@@ -82,6 +91,7 @@ def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_n
             "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
             "hook_direction": {"type": "string", "description": "How the first 15 seconds opens the loop"},
             "not_a_repeat_reason": {"type": "string", "description": "How this differs in substance from recent briefs"},
+            **extra,
         },
         "required": [
             "sub_niche",
@@ -91,6 +101,7 @@ def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_n
             "title",
             "hook_direction",
             "not_a_repeat_reason",
+            *extra,
         ],
         "additionalProperties": False,
     }
@@ -331,6 +342,7 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
                 title=brief["title"],
                 sub_niche=brief["sub_niche"],
                 concept_anchor=brief["concept_anchor"][:255],  # DB column cap - schema's maxLength=150 should keep this well clear, this is just a backstop
+                main_actor=((brief.get("main_actor") or "").strip()[:120] or None) if concept is None else None,
                 brief=brief_text,
             )
         )
