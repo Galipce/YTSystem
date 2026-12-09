@@ -151,7 +151,6 @@ def test_mind_patterns_sub_niches_have_areas_and_retired_ones():
 def test_every_image_that_applies_topic_rules_carries_config_channels():
     """Fix round 1, N-1: the scheduler and quality_gate images had shared/ but not
     config/channels/, so every topic rule there silently read as "no list"."""
-    import re
 
     users = ("trigger_idea_gen_if_room", "production_hold", "shared.concepts", "youtube_metadata",
              "concept_allows_revival")
@@ -159,13 +158,19 @@ def test_every_image_that_applies_topic_rules_carries_config_channels():
     for dockerfile in ROOT.glob("**/Dockerfile"):
         if "node_modules" in dockerfile.parts or ".git" in dockerfile.parts:
             continue
-        text = dockerfile.read_text(encoding="utf-8")
-        if "COPY shared/" not in text:
+        # Every source of every COPY line, flags (--chown=…, --from=…) skipped; the last token is
+        # the destination (review round 2, I-1).
+        sources = []
+        for line in dockerfile.read_text(encoding="utf-8").splitlines():
+            tokens = line.split()
+            if tokens[:1] == ["COPY"]:
+                sources += [t for t in tokens[1:] if not t.startswith("--")][:-1]
+        if not any(s.startswith("shared") for s in sources):
             continue
-        sources = re.findall(r"^COPY\s+(\S+)", text, flags=re.M)
-        code = [ROOT / s for s in sources if not s.startswith(("shared", "config", "requirements", "--"))]
-        files = [p for src in code for p in ([src] if src.is_file() else src.rglob("*.py")) if p.suffix == ".py"]
+        code = [ROOT / s for s in sources if not s.startswith(("shared", "config", "requirements"))]
+        files = [p for src in code if src.exists() for p in ([src] if src.is_file() else src.rglob("*.py"))
+                 if p.suffix == ".py"]
         if any(u in p.read_text(encoding="utf-8") for p in files for u in users):
-            if not re.search(r"^COPY\s+config/(channels/)?\s", text, flags=re.M):
+            if not any(s.rstrip("/") in ("config", "config/channels") for s in sources):
                 missing.append(dockerfile.relative_to(ROOT).as_posix())
     assert missing == []
