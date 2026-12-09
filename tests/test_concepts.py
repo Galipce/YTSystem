@@ -152,7 +152,7 @@ def test_every_image_that_applies_topic_rules_carries_config_channels():
     """Fix round 1, N-1: the scheduler and quality_gate images had shared/ but not
     config/channels/, so every topic rule there silently read as "no list"."""
 
-    users = ("trigger_idea_gen_if_room", "production_hold", "shared.concepts", "youtube_metadata",
+    users = ("trigger_idea_gen_if_room", "production_hold", "shared.concepts", "youtube_metadata", "format_rules",
              "concept_allows_revival")
     missing = []
     for dockerfile in ROOT.glob("**/Dockerfile"):
