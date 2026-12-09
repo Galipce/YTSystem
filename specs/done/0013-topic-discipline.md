@@ -1,6 +1,6 @@
 # Spec 0013 — Topic discipline: narrowed niche, one concept once, concept-first titles, cited source
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0013-plan.md`
 - Self-critique: done
@@ -107,47 +107,47 @@ source line), in Telegram (the running-low alert) and in the logs (refusals, hol
 - Split: proposed and approved — 0013 → 0014 → 0015 (owner, 2026-12-09).
 
 ## Acceptance criteria
-- [ ] AC-1 — Idea generation for Mind Patterns is offered only concepts from the trusted list that
+- [x] AC-1 — Idea generation for Mind Patterns is offered only concepts from the trusted list that
   are unused (requirement 3); a concept from a retired or clinical area is never offered; a
   retired sub-niche (`depression_psychology`, `social_anxiety_psychology`,
   `school_failure_psychology`) is never chosen; the chosen sub-niche is in the concept's area; a
   sub-niche without a playlist produces a video that is not added to any playlist, without error.
-- [ ] AC-2 — An idea naming a used concept, or a concept not on the list, is refused before any
+- [x] AC-2 — An idea naming a used concept, or a concept not on the list, is refused before any
   script request; the refusal is logged with the concept and the reason; one retry at most per
   trigger; after the second refusal no replacement starts until the next scheduled trigger and no
   Telegram message is sent.
-- [ ] AC-3 — A concept is used when a published video of the channel (long-form or Short) is mapped
+- [x] AC-3 — A concept is used when a published video of the channel (long-form or Short) is mapped
   to it, or when a non-rejected video of the channel carries it; a rejected video frees its
   concept. Aliases count as the concept.
-- [ ] AC-4 — Every published video of the channel, including those imported later and the ones the
+- [x] AC-4 — Every published video of the channel, including those imported later and the ones the
   pipeline made with a free-text concept, has a concept mapping or "no listed concept"; at deploy
   all 122 are mapped and the owner has seen the mapping; an owner's correction overrides the
   automatic mapping and survives a later import.
-- [ ] AC-5 — With 9 unused concepts left the owner gets one Telegram alert that UTC day (not a
+- [x] AC-5 — With 9 unused concepts left the owner gets one Telegram alert that UTC day (not a
   second, not after a restart); with 10 none; with 0 idea generation holds without a Claude
   request and logs the hold. Entries of retired areas never count as unused.
-- [ ] AC-6 — The trusted list holds at least 60 unused concepts at ship, each with exactly one
+- [x] AC-6 — The trusted list holds at least 60 unused concepts at ship, each with exactly one
   concept, aliases, author, one concrete work, year and area; no name or alias appears in two
   entries; Emotionally Focused Therapy is absent; the owner's approval is recorded in the plan.
-- [ ] AC-7 — A long-form title variant "Sunk Cost Fallacy: Why You Stay in a Job You Hate" passes,
+- [x] AC-7 — A long-form title variant "Sunk Cost Fallacy: Why You Stay in a Job You Hate" passes,
   and so do "sunk cost fallacy: …" and "The Sunk Cost Fallacy: …"; "Why You Stay in a Job You
   Hate — Sunk Cost Fallacy", "Why You Stay in a Job You Hate" and "Sunk Cost Fallacy - Why …"
   (no ": ") break the metadata rules.
-- [ ] AC-8 — A Shorts title that opens with a hook and does not start with the concept passes.
-- [ ] AC-9 — A description with the exact source line of the video's concept passes; a missing
+- [x] AC-8 — A Shorts title that opens with a hook and does not start with the concept passes.
+- [x] AC-9 — A description with the exact source line of the video's concept passes; a missing
   line, or a source that is not the concept's list entry — in the long-form description, the
   Short's description or any translated description — breaks the metadata rules and the video
   neither reaches review nor uploads. The line comes from the list even when the model wrote a
   different one.
-- [ ] AC-10 — At deploy, a Mind Patterns video before review whose concept is on the list keeps
+- [x] AC-10 — At deploy, a Mind Patterns video before review whose concept is on the list keeps
   going; one whose concept is not on the list is rejected and replaced.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
