@@ -152,8 +152,8 @@ source line), in Telegram (the running-low alert) and in the logs (refusals, hol
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 0 (no change after approval) |
+| Fix rounds | 3 (fix-1, fix-2 from review; fix-3 from VERIFY, test only) |
+| Review findings: real / noise / deferred | 17 / 1 / 1 (review rounds 1-2: 16 real, L-6 → B-22; VERIFY: F-1 real, F-2 noise; N-1 found by the Developer) |
+| Regressions introduced | 0 known (N-1, images without config/channels, caught in fix round 1 before merge) |
+| Bugs escaped to production | 0 so far (not deployed at ship) |
