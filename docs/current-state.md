@@ -80,6 +80,23 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0013 (topic discipline)** — home server, Mind Patterns stays paused:
+1. Before the merge (plan 0013, R-4), from a worktree of the pushed branch
+   (`git -C ~/ytsystem fetch origin feature/0013-topic-discipline && git -C ~/ytsystem worktree add
+   ~/ytsystem-0013 FETCH_HEAD`), in `~/ytsystem-0013` with the running project and its `.env`
+   (`-p ytsystem --env-file ~/ytsystem/.env`): `docker compose … run --rm --no-deps --build dashboard
+   alembic upgrade head` (migration 0032 only adds nullable columns: `published_videos.concept`,
+   `.concept_mapped_by`, `channels.idea_refused_until`, `.concept_low_alert_on` — master ignores them),
+   then `docker compose … --profile tools run --rm --build channel_setup python -m scripts.map_concepts
+   mind_patterns --dry-run` — prints all 122 published videos with their concept and the unused
+   count, writes nothing; ~3–4 Claude requests. Remove the worktree afterwards.
+2. After the merge: `git pull`, `docker compose up -d --build` for every service (`shared/` changed),
+   then `docker compose stop uploader competitor_scout`.
+3. `docker compose --profile tools run --rm channel_setup python -m scripts.map_concepts mind_patterns`
+   — the real run; the owner reads the table. A wrong mapping is corrected in
+   `config/channels/mind_patterns/concept_overrides.yaml` (needs a deploy), then the script is run again.
+4. From now on `--import-published` maps new videos itself (one Claude request at most per run).
+
 **Deploy note, spec 0011 (daily production per channel)** — home server: `docker compose up -d --build` for every
 service (`shared/queue.py` and `shared/config.py` changed, and each image carries its own copy of
 `shared/`); no migration, no `.env` change (the limits default to 1 / 2 / 2). At deploy Mind Patterns already has videos in production and 2 waiting

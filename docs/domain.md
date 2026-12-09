@@ -124,6 +124,17 @@ better place, one spec at a time.
   a YouTube hard limit, or the owner's reject — drops the video and starts a replacement under those
   limits; a temporary failure (time-out, allowance, unreachable service) keeps the same video and
   retries it. Limits: `PRODUCTION_IN_FLIGHT_LIMIT`, `DAILY_REVIEW_LIMIT`, `WAITING_REVIEW_LIMIT`.
+- **BR-21 Topic discipline (spec 0013), for a channel with a trusted concept list
+  (`config/channels/<slug>/concepts.yaml`; today Mind Patterns):** every video explains one listed
+  concept, and a concept is used once — by a published video (long-form or Short, mapped once by
+  `scripts/map_concepts.py`; the owner's corrections win) or by a video not rejected. Idea generation
+  is offered only unused concepts of the allowed areas (decisions, money, work, everyday relationships
+  — never a clinical topic); a used or unlisted idea is refused before any script, retried once, then
+  the channel waits for the next idea cron slot. Fewer than 10 unused → one Telegram alert per UTC
+  day; none → no idea, no Claude request. Every long-form title starts "<concept>: …"; every
+  description (long-form, Short, each translation) carries `Source: <author> (<year>), <work>` from
+  the list, added by the system; a break gets one rewrite, then the video is rejected and never
+  uploads.
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo
