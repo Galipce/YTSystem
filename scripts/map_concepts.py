@@ -10,7 +10,7 @@ Published videos (published_videos), in this order:
   3. Claude, in batches of BATCH titles; an answer off the list is "no listed concept".
 Pipeline videos that are not REJECTED and carry a free-text concept are mapped the same way:
 a match becomes the canonical name; a video still before review with no match is REJECTED
-(spec 0013, constraints - the channel's next video then starts under spec 0011).
+(spec 0013, constraints - the scheduler's sweep then starts the next one under spec 0011).
 
 Prints every mapping and the number of unused concepts. --dry-run writes nothing (the Claude
 requests are still made). Run in the channel_setup container:
@@ -223,10 +223,8 @@ async def run(argv: list[str] | None = None, classify: Classify = claude_classif
             print("dry run - nothing written")
             return 0
         await session.commit()
-    if report.rejected:
-        from shared.queue import trigger_idea_gen_if_room
-
-        await trigger_idea_gen_if_room(channel.id)
+    # A rejected video's replacement is started by the scheduler's 10-minute sweep (spec 0011:
+    # only gate and review points start one directly).
     return 0
 
 
