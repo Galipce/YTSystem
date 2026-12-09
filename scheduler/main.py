@@ -497,6 +497,7 @@ async def _retry_blocked_script(session, now: datetime) -> None:
 COHERENCE_RESOURCE_ATTEMPTS = settings.coherence_resource_attempts
 
 COHERENCE_REVIVE_PER_TICK = 2
+REVIVAL_REFUSED = "coherence revival refused:"  # spec 0013 - never a candidate again
 
 
 async def revive_coherence_rejects(ctx) -> None:
@@ -547,6 +548,12 @@ async def revive_coherence_rejects(ctx) -> None:
                     .group_by(StateTransition.video_id)
                     .having(func.count() >= COHERENCE_RESOURCE_ATTEMPTS)
                 ),
+                # Spec 0013 (review round 2, M-1): a video whose concept failed the check is
+                # marked once and never picked again - left as a candidate it would stay among
+                # the oldest and use up the per-tick limit every hour, on every channel.
+                ~Video.id.in_(
+                    select(StateTransition.video_id).where(StateTransition.reason.like(f"{REVIVAL_REFUSED}%"))
+                ),
             )
             .order_by(Video.updated_at.asc())
             .limit(COHERENCE_REVIVE_PER_TICK)
@@ -564,8 +571,13 @@ async def revive_coherence_rejects(ctx) -> None:
             # Spec 0013 (review round 1, H-1): its concept may have been taken by a newer
             # video since it was rejected, or never have been on the list.
             if not await concept_allows_revival(session, video):
-                logger.info("scheduler: revival skipped for %s - concept %r used or not on the list",
+                logger.info("scheduler: revival refused for %s - concept %r used or not on the list",
                             video.id, video.concept_anchor)
+                session.add(StateTransition(
+                    id=uuid.uuid4(), video_id=video.id, from_state=VideoState.REJECTED,
+                    to_state=VideoState.REJECTED,
+                    reason=f"{REVIVAL_REFUSED} concept {video.concept_anchor!r} is used or not on the trusted list (spec 0013)",
+                ))
                 continue
             revived.append(video)
             video.state = VideoState.ORIGINALITY_PASSED

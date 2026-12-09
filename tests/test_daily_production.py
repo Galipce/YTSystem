@@ -749,3 +749,45 @@ async def test_revival_needs_a_listed_unused_concept(db, monkeypatch):
     unused = await rejected(mp, "Grit")
     await scheduler.revive_coherence_rejects(None)
     assert (await db.get(unused)).state == VideoState.ORIGINALITY_PASSED
+
+
+async def test_refused_revivals_never_starve_the_rest(db, monkeypatch):
+    """Review round 2, M-1: with the real per-tick limit (2), two old ineligible rejects are
+    marked once and never picked again, so the next eligible one is revived."""
+    from scheduler import main as scheduler
+
+    mp = await db.channel("mind_patterns")
+    ids = []
+    for age, anchor in ((3, "Learned helplessness in depression"), (2, "free text"), (1, "Grit")):
+        vid = await db.video(mp, VideoState.REJECTED, assets_manifest={"scenes": []}, created_at=NOW,
+                             concept_anchor=anchor)
+        async with db.factory() as s:
+            v = await s.get(Video, vid)
+            v.updated_at = NOW - timedelta(days=age)  # oldest first
+            s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=VideoState.ASSEMBLED,
+                                  to_state=VideoState.REJECTED,
+                                  reason="quality_gate: edit_coherence failed (x)", created_at=NOW))
+            await s.commit()
+        ids.append(vid)
+    monkeypatch.setattr(scheduler, "get_session", db.session)
+    monkeypatch.setattr(settings, "coherence_revive_created_after", "2026-01-01")
+    assert scheduler.COHERENCE_REVIVE_PER_TICK == 2
+
+    async def no_idea_job(_queue):
+        return 0
+
+    async def fake_enqueue(function_name, *args, queue_name=None, **kwargs):
+        db.enqueued.append((function_name, args, queue_name))
+
+    monkeypatch.setattr(scheduler, "queue_depth", no_idea_job)
+    monkeypatch.setattr(scheduler, "enqueue", fake_enqueue)
+    await scheduler.revive_coherence_rejects(None)  # the two oldest are refused and marked
+    await scheduler.revive_coherence_rejects(None)  # ...so the next one is reached
+    states = [(await db.get(v)).state for v in ids]
+    assert states == [VideoState.REJECTED, VideoState.REJECTED, VideoState.ORIGINALITY_PASSED]
+    async with db.factory() as s:
+        from sqlalchemy import select as sa_select
+
+        reasons = (await s.execute(sa_select(StateTransition.reason).where(
+            StateTransition.reason.like(f"{scheduler.REVIVAL_REFUSED}%")))).scalars().all()
+    assert len(reasons) == 2  # marked once each, not every tick
