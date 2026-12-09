@@ -1,6 +1,6 @@
 # Spec 0014 — Format: video length and hooks (first 30 seconds, Shorts' first 2 seconds)
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0014-plan.md`
 - Self-critique: done
