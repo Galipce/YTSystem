@@ -7,6 +7,8 @@ COPY services/quality_gate/requirements.txt ./quality_gate-requirements.txt
 RUN pip install --no-cache-dir -r requirements-common.txt -r quality_gate-requirements.txt
 
 COPY shared/ ./shared/
+# shared/concepts.py reads config/channels/<slug>/concepts.yaml (spec 0013)
+COPY config/channels/ ./config/channels/
 COPY prompts/quality_gate/ ./prompts/quality_gate/
 # Spec 0005: the kept vision-benchmark results gate the coherence check.
 COPY config/benchmarks/ ./config/benchmarks/

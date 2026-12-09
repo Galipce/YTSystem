@@ -54,8 +54,14 @@ def sub_niches_path(slug: str, root: Path = ROOT) -> Path:
 
 
 def load_concepts(slug: str, root: Path = ROOT) -> list[Concept] | None:
-    """The channel's list, or None when the channel has no concept discipline."""
+    """The channel's list, or None when the channel has no concept discipline.
+
+    An image without config/channels/ at all is a build mistake, not "no list": it would
+    silently skip every topic rule (fix round 1, N-1 - the scheduler and quality_gate images
+    lacked it), so it raises."""
     path = concepts_path(slug, root)
+    if not path.parent.parent.is_dir():
+        raise RuntimeError(f"{path.parent.parent} is missing from this image - copy config/channels/ into it (spec 0013)")
     if not path.exists():
         return None
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}

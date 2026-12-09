@@ -103,7 +103,14 @@ def test_source_line_injected_and_model_line_replaced():
 
 
 def test_no_file_means_no_discipline(tmp_path):
+    (tmp_path / "config" / "channels" / "delta_ledger").mkdir(parents=True)
     assert C.load_concepts("delta_ledger", tmp_path) is None
+
+
+def test_an_image_without_config_channels_raises(tmp_path):
+    """Fix round 1, N-1: never read a missing config folder as \"no list\"."""
+    with pytest.raises(RuntimeError, match="config/channels"):
+        C.load_concepts("mind_patterns", tmp_path)
 
 
 def test_mind_patterns_list_shape():
@@ -139,3 +146,26 @@ def test_mind_patterns_sub_niches_have_areas_and_retired_ones():
     for area in C.AREAS:
         assert any(s["area"] == area for s in active), f"no sub-niche for area {area}"
         assert any(c.area == area for c in concepts), f"no concept for area {area}"
+
+
+def test_every_image_that_applies_topic_rules_carries_config_channels():
+    """Fix round 1, N-1: the scheduler and quality_gate images had shared/ but not
+    config/channels/, so every topic rule there silently read as "no list"."""
+    import re
+
+    users = ("trigger_idea_gen_if_room", "production_hold", "shared.concepts", "youtube_metadata",
+             "concept_allows_revival")
+    missing = []
+    for dockerfile in ROOT.glob("**/Dockerfile"):
+        if "node_modules" in dockerfile.parts or ".git" in dockerfile.parts:
+            continue
+        text = dockerfile.read_text(encoding="utf-8")
+        if "COPY shared/" not in text:
+            continue
+        sources = re.findall(r"^COPY\s+(\S+)", text, flags=re.M)
+        code = [ROOT / s for s in sources if not s.startswith(("shared", "config", "requirements", "--"))]
+        files = [p for src in code for p in ([src] if src.is_file() else src.rglob("*.py")) if p.suffix == ".py"]
+        if any(u in p.read_text(encoding="utf-8") for p in files for u in users):
+            if not re.search(r"^COPY\s+config/(channels/)?\s", text, flags=re.M):
+                missing.append(dockerfile.relative_to(ROOT).as_posix())
+    assert missing == []
