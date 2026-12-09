@@ -1,5 +1,5 @@
 """Generates one daily video brief for one channel, per
-prompts/idea_gen/<slug>_v1.md. Reads real trend/policy signals + the last
+prompts/idea_gen/<slug>_v2.md (or _v1.md when the channel has no v2). Reads real trend/policy signals + the last
 N briefs (to avoid repeats) + the trusted-concept grounding list, and asks
 Claude for a structured brief (CLAUDE.md section 6.1 originality intent).
 """
