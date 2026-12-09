@@ -183,3 +183,20 @@ async def test_sub_niche_without_playlist_is_not_an_error():
     channel = SimpleNamespace(slug="mind_patterns", youtube_playlist_id_all_episodes="PLall")
     await uploader._add_to_playlist(Client(), channel, "vid", sub_niche="money_psychology")
     assert added == ["PLall"]
+
+
+async def test_concept_not_on_the_list_rejected_without_a_request(monkeypatch):
+    """Review round 1, L-2: no metadata or translation request for a video that cannot pass."""
+    v = _assembled_video()
+    v.concept_anchor = "Learned helplessness in depression"
+    session = _FakeSession(v)
+    _wire(monkeypatch, session)
+    monkeypatch.setattr(metadata_gen, "load_concepts", C.load_concepts)
+    llm = ScriptedLLM([], [])
+    monkeypatch.setattr(metadata_gen, "LLMClient", llm)
+    await metadata_gen.run_metadata_gen()
+    assert llm.calls == []
+    assert v.state == VideoState.REJECTED
+    assert v.metadata_validation["status"] == "blocked"
+    assert v.metadata_validation["hard"] == ["concept_anchor: not on the channel's trusted concept list"]
+    assert "no Claude request" in session.added[-1].reason

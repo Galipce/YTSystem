@@ -323,6 +323,24 @@ async def run_metadata_gen() -> str | None:
         # (None = this video's concept is not on the list; OFF = no list).
         concepts = load_concepts(channel.slug)
         concept = OFF if concepts is None else find_concept(concepts, video.concept_anchor)
+        if concept is None:
+            # Review round 1, L-2: no rewrite or translation can fix a concept that is not on
+            # the list - reject before any Claude request (spec 0011's replacement path).
+            reason = "concept_anchor: not on the channel's trusted concept list"
+            video.metadata_validation = {
+                "status": "blocked", "hard": [reason], "warnings": [],
+                "checked_at": datetime.now(timezone.utc).isoformat(), "concept": None,
+            }
+            video.state = VideoState.REJECTED
+            video.claimed_at = None
+            session.add(StateTransition(
+                id=uuid.uuid4(), video_id=video.id, from_state=VideoState.ASSEMBLED,
+                to_state=VideoState.REJECTED,
+                reason=f"metadata_gen: no Claude request - blocked: {reason} ({video.concept_anchor!r})",
+            ))
+            await session.commit()
+            await trigger_idea_gen_if_room(video.channel_id)
+            return str(video.id)
 
         manifest = video.assets_manifest
         scenes = manifest["scenes"]
@@ -378,12 +396,11 @@ async def run_metadata_gen() -> str | None:
         # blocks the video at review. Nothing is cut silently. The main
         # answer is checked before it is translated, so a break never pays
         # for translations of a text about to be replaced (review r1, I-1).
-        # Spec 0013: the channel's topic rules count the same way; a concept
-        # that is not on the list cannot be fixed by a rewrite, so alone it
-        # spends no second request.
+        # Spec 0013: the channel's topic rules count the same way (a concept
+        # that is not on the list was rejected above, before any request).
         regenerated = []
         main_breaks = hard_breaks(_fields(video, result_json, chapters, None), concept=concept)
-        if [b for b in main_breaks if b.field != "concept_anchor"]:
+        if main_breaks:
             result_json = await llm.generate_json(
                 prompt=prompt + _fix_note(main_breaks),
                 schema=METADATA_SCHEMA,
