@@ -329,7 +329,33 @@ async def _setup(args, all_keys, refused, session_factory, client_factory, listi
                 await session.commit()
             undated = sum(1 for r in rows if r[2] is None)
             print(f"{slug}: {len(rows)} published videos found, {added} new imported, {undated} without a date")
+            await _map_new_imports(slug, channel_id, session_factory)
     return rc
+
+
+async def _map_new_imports(slug: str, channel_id, session_factory) -> None:
+    """Spec 0013: every video imported later is mapped to the channel's concept list - one
+    Claude request at most per import run (more than one batch waits for the next run, or
+    for `python -m scripts.map_concepts <slug>`). A failure never undoes the import."""
+    from shared.concepts import load_concepts
+
+    concepts = load_concepts(slug)
+    if concepts is None:
+        return
+    try:
+        from scripts import map_concepts
+
+        overrides = map_concepts.load_overrides(slug, concepts)
+        async with session_factory() as session:
+            report = await map_concepts.map_channel(
+                session, SimpleNamespace(id=channel_id), concepts, overrides, max_requests=1
+            )
+            await session.commit()
+        print(f"{slug}: concepts mapped ({report.requests} Claude request), {report.unmapped_left} left unmapped, "
+              f"{report.unused} unused concepts")
+    except Exception as exc:
+        print(f"{slug}: concept mapping failed - {type(exc).__name__}: {exc}; "
+              f"run: python -m scripts.map_concepts {slug}")
 
 
 def main(argv: list[str] | None = None) -> int:
