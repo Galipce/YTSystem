@@ -200,3 +200,14 @@ async def test_concept_not_on_the_list_rejected_without_a_request(monkeypatch):
     assert v.metadata_validation["status"] == "blocked"
     assert v.metadata_validation["hard"] == ["concept_anchor: not on the channel's trusted concept list"]
     assert "no Claude request" in session.added[-1].reason
+
+
+@pytest.mark.parametrize("name, title", [
+    ("Parkinson's Law", "Parkinson’s Law: Why Your Day Fills Up"),
+    ("Yerkes-Dodson Law", "Yerkes–Dodson Law: Why a Little Pressure Helps"),
+    ("Peak-End Rule", "The Peak—End Rule: Why You Remember the Ending"),
+])
+def test_typographic_apostrophes_and_dashes_match(name, title):
+    """Review round 1, L-3."""
+    concept = C.find(C.load_concepts("mind_patterns"), name)
+    assert C.title_starts_with_concept(title, concept)
