@@ -81,15 +81,21 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
    — read the checklist; every `attention` line is the owner's decision before activation.
 
 **Deploy note, spec 0013 (topic discipline)** — home server, Mind Patterns stays paused:
-1. Before the merge (plan 0013, R-4), from a worktree of the pushed branch
-   (`git -C ~/ytsystem fetch origin feature/0013-topic-discipline && git -C ~/ytsystem worktree add
-   ~/ytsystem-0013 FETCH_HEAD`), in `~/ytsystem-0013` with the running project and its `.env`
-   (`-p ytsystem --env-file ~/ytsystem/.env`): `docker compose … run --rm --no-deps --build dashboard
-   alembic upgrade head` (migration 0032 only adds nullable columns: `published_videos.concept`,
-   `.concept_mapped_by`, `channels.idea_refused_until`, `.concept_low_alert_on` — master ignores them),
-   then `docker compose … --profile tools run --rm --build channel_setup python -m scripts.map_concepts
-   mind_patterns --dry-run` — prints all 122 published videos with their concept and the unused
-   count, writes nothing; ~3–4 Claude requests. Remove the worktree afterwards.
+1. Before the merge (plan 0013, R-4) — **done 2026-12-10**: migration 0032 is applied on the live
+   database (backup `~/ytsystem-pre0032-20261210.dump`), the dry-run mapped all 122 published
+   videos (0 left unmapped, 86 unused concepts, 5 Claude requests). How it was run, for a rerun:
+   a worktree of the pushed branch (`git -C ~/ytsystem fetch origin feature/0013-topic-discipline &&
+   git -C ~/ytsystem worktree add ~/ytsystem-0013 FETCH_HEAD`); in it, `ln -s ~/ytsystem/.env .env`
+   (the services' `env_file: .env` is relative to the project folder) and `cp
+   ~/ytsystem/docker-compose.override.yml .`; an extra compose file that renames the two images
+   (`dashboard`/`channel_setup` → `image: ytsystem-0013-<service>`) — with `-p ytsystem` a `--build`
+   would otherwise retag the live `ytsystem-<service>` images with branch code; then `docker compose
+   -p ytsystem -f docker-compose.yml -f docker-compose.override.yml -f <extra> run --rm --no-deps
+   --build dashboard alembic upgrade head` (0032 only adds nullable columns:
+   `published_videos.concept`, `.concept_mapped_by`, `channels.idea_refused_until`,
+   `.concept_low_alert_on` — master ignores them) and `… --profile tools run --rm --no-deps --build
+   channel_setup python -m scripts.map_concepts mind_patterns --dry-run` (writes nothing). Remove the
+   worktree and `docker rmi` the two `ytsystem-0013-*` images afterwards.
 2. After the merge: `git pull`, `docker compose up -d --build` for every service (`shared/` changed),
    then `docker compose stop uploader competitor_scout`.
 3. `docker compose --profile tools run --rm channel_setup python -m scripts.map_concepts mind_patterns`
