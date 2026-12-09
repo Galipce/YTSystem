@@ -112,11 +112,18 @@ async def _classified(classify: Classify, items, concepts, report: Report, budge
         if budget[0] == 0:
             break
         batch = items[start:start + BATCH]
-        answers = await classify(batch, concepts)
+        raw = await classify(batch, concepts)
         budget[0] -= 1
         report.requests += 1
+        # Model output is untrusted (docs/conventions.md): an id the answer does not name -
+        # missing, truncated, or echoed as "id=abc" past the prefix strip - stays unmapped
+        # (review round 1, M-1); only an explicit "none" or an off-list name means "no listed concept".
+        answers = {str(k).strip().removeprefix("id=").strip(): v for k, v in (raw or {}).items()}
         for vid, _ in batch:
-            concept = C.find(concepts, answers.get(vid)) if answers.get(vid) not in (None, NONE) else None
+            if vid not in answers:
+                continue
+            name = answers[vid]
+            concept = C.find(concepts, name) if name not in (None, NONE) else None
             out[vid] = concept.name if concept else None
     return out
 

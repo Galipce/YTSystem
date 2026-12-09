@@ -170,3 +170,30 @@ async def test_dry_run_writes_nothing(factory, monkeypatch, capsys):
     assert (await _rows(factory))["a"] == (None, None)
     out = capsys.readouterr().out
     assert "a  Grit" in out and "dry run - nothing written" in out
+
+
+class PartialClaude(FakeClaude):
+    """Answers only the ids it was given an answer for - a truncated or sloppy reply - and
+    echoes one id with the prompt's "id=" prefix."""
+
+    async def __call__(self, items, concepts):
+        self.batches.append([vid for vid, _ in items])
+        return {(f"id={vid}" if vid == "b" else vid): self.answers[vid] for vid, _ in items if vid in self.answers}
+
+
+async def test_missing_id_stays_unmapped_and_is_not_rejected(factory):
+    """Review round 1, M-1: only an explicit answer maps a video."""
+    ch = await _channel(factory)
+    await _published(factory, ch, "a", "A")
+    await _published(factory, ch, "b", "B")
+    await _published(factory, ch, "c", "C")
+    pre = await _video(factory, ch, VideoState.SCRIPTED, "free text concept", title="p")
+    report = await _map(factory, ch, PartialClaude({"a": "Grit", "b": "none"}))
+    rows = await _rows(factory)
+    assert rows["a"] == ("Grit", "auto")
+    assert rows["b"] == (None, "auto")  # explicit "none", read past the "id=" prefix
+    assert rows["c"] == (None, None)  # not answered: still unmapped, asked again next run
+    assert report.unmapped_left == 1
+    async with factory() as s:
+        assert (await s.get(Video, pre)).state == VideoState.SCRIPTED  # not answered: not rejected
+    assert report.rejected == []
