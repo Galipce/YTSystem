@@ -10,6 +10,7 @@ COPY services/assembler/requirements.txt ./assembler-requirements.txt
 RUN pip install --no-cache-dir -r requirements-common.txt -r assembler-requirements.txt
 
 COPY shared/ ./shared/
+COPY config/channels/ ./config/channels/
 COPY assets/ ./assets/
 COPY services/__init__.py ./services/__init__.py
 COPY services/assembler/ ./services/assembler/
