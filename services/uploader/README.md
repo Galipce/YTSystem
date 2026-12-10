@@ -24,6 +24,13 @@ Picks the oldest `APPROVED` video (human-approved via the dashboard's
 
 Writes `youtube_video_id` and moves state to `UPLOADED`.
 
+Publish times (spec 0015, BR-23): a channel with `config/channels/<slug>/calendar.yaml` (Mind
+Patterns: Mon/Wed/Fri 19:00 New York time) gives its long-form the next calendar slot and its Short
+the day after that long-form; a Short whose long-form is not on YouTube yet is stopped before any
+YouTube call (`ShortWithoutLongForm`, a history line and a Telegram alert, the video otherwise
+untouched). Any other channel keeps one long-form and one Short a day at its hour. Every Short
+uploaded sets `videos.related_video = 'pending'` for the scheduler's "Related video" reminder.
+
 `videos.insert` costs 1,600 quota units (of the 10,000/day budget) — by
 far the single biggest line item, tracked through `shared/quota.py` like
 every other YouTube API call.

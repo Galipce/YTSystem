@@ -1,0 +1,8 @@
+# Spec 0015 - Mind Patterns' publishing calendar (channel diagnosis 2026-12-09: 3 long-form a week).
+# Times are New York local time. The owner changes these here (a deploy, no code change).
+# long_form: the weekdays and hour a long-form video comes out; shorts_offset_days: a Short comes
+# out this many days after its own long-form, at the same hour.
+long_form:
+  weekdays: [mon, wed, fri]
+  hour: 19
+shorts_offset_days: 1

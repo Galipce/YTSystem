@@ -37,6 +37,7 @@ from zoneinfo import ZoneInfo
 import yaml
 from sqlalchemy import func, or_, select
 
+from shared.calendar import load_calendar, next_long_form_slot, short_slot
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.notify import notify_telegram
 from shared.models import Channel, StateTransition, Video, VideoState
@@ -101,6 +102,12 @@ PUBLISH_HOUR_LOCAL_BY_SLUG = {
 }
 
 
+def _aware(dt: datetime | None) -> datetime | None:
+    """A stored time without a zone is UTC (the columns are timestamptz; a
+    driver that drops the zone, like SQLite's, still means UTC)."""
+    return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
+
+
 async def _next_publish_at(session, channel: Channel, column) -> datetime:
     """Each channel keeps its own daily publish queue at its own niche-
     appropriate hour (PUBLISH_HOUR_LOCAL_BY_SLUG), long-form and Shorts
@@ -120,7 +127,15 @@ async def _next_publish_at(session, channel: Channel, column) -> datetime:
     the past is to just publish immediately - silently skipping the
     scheduling entirely instead of erroring. Advancing day-by-day until
     the target is genuinely ahead of now closes that gap regardless of
-    how long approval took."""
+    how long approval took.
+
+    Spec 0015: a channel with a publishing calendar takes the next calendar
+    day instead (shared.calendar.next_long_form_slot) for its long-form
+    videos; its Shorts follow their own long-form (_shorts_publish_at)."""
+    calendar = load_calendar(channel.slug)
+    if calendar is not None and column is Video.scheduled_publish_at:
+        latest = _aware(await session.scalar(select(func.max(column)).where(Video.channel_id == channel.id)))
+        return next_long_form_slot(calendar, latest, datetime.now(timezone.utc)).astimezone(timezone.utc)
     publish_hour = PUBLISH_HOUR_LOCAL_BY_SLUG.get(channel.slug, DEFAULT_PUBLISH_HOUR_LOCAL)
     now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
     latest = await session.scalar(select(func.max(column)).where(Video.channel_id == channel.id))
@@ -237,6 +252,37 @@ async def _add_to_playlist(
 class MetadataBlocked(Exception):
     """The upload was stopped before any YouTube call: the video's metadata
     breaks a YouTube hard limit or was blocked at review (spec 0008)."""
+
+
+class ShortWithoutLongForm(Exception):
+    """Spec 0015: on a calendar channel a Short follows its own long-form, so
+    it is not sent to YouTube before the long-form is uploaded."""
+
+
+async def _shorts_publish_at(session, channel: Channel, video: Video) -> datetime:
+    """Requirement 3: on a calendar channel, the day after the Short's own
+    long-form (or the next Short day when that moment has passed); a channel
+    without a calendar keeps its daily Shorts queue. Raises
+    ShortWithoutLongForm after recording why - the video's state and
+    metadata are left as they are, so its long-form can still go out."""
+    calendar = load_calendar(channel.slug)
+    if calendar is None:
+        return await _next_publish_at(session, channel, Video.shorts_scheduled_publish_at)
+    if video.youtube_video_id and video.scheduled_publish_at:
+        return short_slot(calendar, _aware(video.scheduled_publish_at), datetime.now(timezone.utc)).astimezone(timezone.utc)
+    reason = "the long-form video is not on YouTube yet - upload it first; its Short follows it (spec 0015)"
+    session.add(
+        StateTransition(
+            id=uuid.uuid4(),
+            video_id=video.id,
+            from_state=video.state,
+            to_state=video.state,
+            reason=f"uploader: Shorts upload stopped - {reason}",
+        )
+    )
+    await session.commit()
+    await notify_telegram(f"⛔ YTSystem: Shorts upload of {video.title!r} stopped before YouTube - {reason}.")
+    raise ShortWithoutLongForm(reason)
 
 
 async def _topic_concept(session, video: Video):
@@ -387,7 +433,7 @@ async def upload_shorts_by_id(video_id) -> str:
             await _stop_upload(session, video, "Shorts", breaks)
             raise MetadataBlocked("; ".join(breaks))
         channel = await get_channel(session, video.channel_id)
-        publish_at_dt = await _next_publish_at(session, channel, Video.shorts_scheduled_publish_at)
+        publish_at_dt = await _shorts_publish_at(session, channel, video)
         shorts_bytes = (MEDIA_ROOT / video.shorts_video_path).read_bytes()
         metadata = _build_shorts_metadata(video, channel, _format_publish_at(publish_at_dt))
 
@@ -398,6 +444,8 @@ async def upload_shorts_by_id(video_id) -> str:
         video = await session.get(Video, video_id)
         video.shorts_youtube_video_id = shorts_youtube_video_id
         video.shorts_scheduled_publish_at = publish_at_dt
+        if video.youtube_video_id:  # spec 0015: listed and reminded once both are public (review r1, L-1)
+            video.related_video = "pending"
         session.add(
             StateTransition(
                 id=uuid.uuid4(),

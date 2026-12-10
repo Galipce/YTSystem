@@ -80,6 +80,18 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0015 (publishing calendar and the Short link)** — home server, both channels
+stay paused:
+1. `git pull`, then `docker compose build` **before** the migration (the running dashboard image
+   does not carry 0034 yet), then `docker compose run --rm --no-deps dashboard alembic upgrade head`
+   (migration 0034: `videos.related_video`, nullable), then `docker compose up -d` and
+   `docker compose stop uploader competitor_scout`.
+2. Count what YouTube already holds: videos with `scheduled_publish_at` (or
+   `shorts_scheduled_publish_at`) in the future keep their daily slots; the calendar starts after the
+   furthest one. Shorts uploaded before deploy are never listed or reminded.
+3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
+   deploy.
+
 **Deploy note, spec 0014 (format: length and hooks)** — home server, both channels stay paused:
 1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0033:
    `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).

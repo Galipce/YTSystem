@@ -113,6 +113,7 @@ class Video(Base):
     shorts_youtube_video_id: Mapped[str | None] = mapped_column(String(32), nullable=True)  # uploader output: the Shorts cut's own separate YouTube video ID
     scheduled_publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # uploader: the long-form video's real YouTube publishAt, also this channel's queue cursor - see services/uploader/generator.py's _next_publish_at
     shorts_scheduled_publish_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # same, for the Shorts cut's own separate queue
+    related_video: Mapped[str | None] = mapped_column(String(16), nullable=True)  # spec 0015: NULL = Short uploaded before deploy (never listed/reminded), 'pending' at upload, 'reminded', 'set' by the owner
     uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # set by uploader - anchors the +48h/+7d analytics windows
     vidpulse_score: Mapped[float | None] = mapped_column(Float, nullable=True)  # quality_gate: VidPulse Pulse Score (0-100)
     vidpulse_report_url: Mapped[str | None] = mapped_column(String(512), nullable=True)  # quality_gate: link to the full VidPulse report

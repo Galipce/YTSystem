@@ -153,7 +153,7 @@ def test_every_image_that_applies_topic_rules_carries_config_channels():
     config/channels/, so every topic rule there silently read as "no list"."""
 
     users = ("trigger_idea_gen_if_room", "production_hold", "shared.concepts", "youtube_metadata", "format_rules",
-             "concept_allows_revival")
+             "concept_allows_revival", "shared.calendar")
     missing = []
     for dockerfile in ROOT.glob("**/Dockerfile"):
         if "node_modules" in dockerfile.parts or ".git" in dockerfile.parts:

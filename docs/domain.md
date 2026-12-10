@@ -73,7 +73,9 @@ better place, one spec at a time.
 - **BR-4 Human review:** for the first 90 days every video needs one-click human approval
   (reject requires a reason). Automation is increased gradually once metrics and policy confidence settle.
 - **BR-5 Private, scheduled upload:** `uploader` uploads `privacyStatus: private` with a scheduled
-  `publishAt` (YouTube makes it public at that time). Every video passes human review first (BR-4).
+  `publishAt` (YouTube makes it public at that time) - a channel with a publishing calendar takes
+  its calendar slots (BR-23), any other channel one long-form and one Short a day. Every video passes
+  human review first (BR-4).
   Each channel has its own Google Cloud OAuth client with the consent screen **In production**
   (unverified, personal use — spec 0007, 2026-12-07), so its access does not expire weekly; the daily
   token check alerts if it is ever revoked.
@@ -123,7 +125,8 @@ better place, one spec at a time.
   not count). A gate failure — originality, quality score, metadata still breaking
   a YouTube hard limit, or the owner's reject — drops the video and starts a replacement under those
   limits; a temporary failure (time-out, allowance, unreachable service) keeps the same video and
-  retries it. Limits: `PRODUCTION_IN_FLIGHT_LIMIT`, `DAILY_REVIEW_LIMIT`, `WAITING_REVIEW_LIMIT`.
+  retries it. Limits: `PRODUCTION_IN_FLIGHT_LIMIT`, `DAILY_REVIEW_LIMIT`, `WAITING_REVIEW_LIMIT`; on a
+  calendar channel also `SCHEDULED_AHEAD_LIMIT` (BR-23).
 - **BR-21 Topic discipline (spec 0013), for a channel with a trusted concept list
   (`config/channels/<slug>/concepts.yaml`; today Mind Patterns):** every video explains one listed
   concept, and a concept is used once — by a published video (long-form or Short, mapped once by
@@ -145,6 +148,15 @@ better place, one spec at a time.
   assembled video's length may stray at most 10% outside the range, checked before VidPulse. The
   first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
   the mark (`videos.format_rules`) are checked.
+- **BR-23 Publishing calendar (spec 0015), for a channel with `config/channels/<slug>/calendar.yaml`
+  (Mind Patterns: long-form Monday, Wednesday, Friday 19:00 New York time; each Short the day after
+  its long-form):** a long-form upload takes the first calendar slot after the furthest one already
+  taken and after now - a missed day stays empty; a Short follows its own long-form and is never
+  sent before it. Nothing new starts while 3 long-form videos are on YouTube with a publish time
+  still ahead (`SCHEDULED_AHEAD_LIMIT`). YouTube's "Related video" on a Short cannot be set through
+  the API: every Short uploaded since deploy gets one Telegram reminder once it is public and stays
+  on the dashboard's `/related-videos` list until the owner marks it set. The Short's description
+  still ends with "Full video: <long-form address>".
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo

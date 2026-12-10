@@ -792,3 +792,30 @@ async def test_refused_revivals_never_starve_the_rest(db, monkeypatch):
         reasons = (await s.execute(sa_select(StateTransition.reason).where(
             StateTransition.reason.like(f"{scheduler.REVIVAL_REFUSED}%")))).scalars().all()
     assert len(reasons) == 2  # marked once each, not every tick
+
+
+# --- spec 0015, AC-9: production follows the publishing calendar -------------------------------
+
+
+async def _scheduled(db, ch, n, publish_at):
+    for i in range(n):
+        await db.video(ch, VideoState.UPLOADED, youtube_video_id=f"yt{i}", scheduled_publish_at=publish_at)
+
+
+async def test_scheduled_ahead_holds_a_calendar_channel(db, caplog):
+    ch = await db.channel("mind_patterns")  # has config/channels/mind_patterns/calendar.yaml
+    await _scheduled(db, ch, 2, NOW + timedelta(days=2))
+    await db.video(ch, VideoState.UPLOADED, youtube_video_id="past", scheduled_publish_at=NOW - timedelta(hours=1))
+    assert await trigger(ch) == 1  # 2 ahead (an already-public one does not count)
+    db.enqueued.clear()
+    await _scheduled(db, ch, 1, NOW + timedelta(days=4))
+    with caplog.at_level(logging.INFO, logger="shared.queue"):
+        assert await trigger(ch) == 0  # 3 ahead
+    assert "scheduled ahead: 3 long-form videos not yet public, limit 3" in caplog.text
+    assert await trigger(ch, now=NOW + timedelta(days=3)) == 1  # two went public: room again
+
+
+async def test_channel_without_calendar_not_held_by_schedule(db):
+    ch = await db.channel("delta_ledger")  # no calendar.yaml
+    await _scheduled(db, ch, 5, NOW + timedelta(days=2))
+    assert await trigger(ch) == 1
