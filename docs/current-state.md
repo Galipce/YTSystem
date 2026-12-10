@@ -80,6 +80,11 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0016 (lead time before a publish slot)** - home server: no migration.
+`git pull`, `docker compose up -d --build`, then `docker compose stop uploader competitor_scout`.
+`PUBLISH_LEAD_MINUTES` in `.env` is optional (default 60, whole minutes 0-1440; any other value
+stops the services at startup).
+
 **Deploy note, spec 0015 (publishing calendar and the Short link)** — home server, both channels
 stay paused:
 1. `git pull`, then `docker compose build` **before** the migration (the running dashboard image

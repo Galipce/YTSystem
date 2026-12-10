@@ -54,29 +54,38 @@ def _at(day: date, hour: int) -> datetime:
     return datetime(day.year, day.month, day.day, hour, 0, tzinfo=TIMEZONE)
 
 
-def next_long_form_slot(cal: Calendar, latest: datetime | None, now: datetime) -> datetime:
+def _far_enough(slot: datetime, now: datetime, lead: timedelta) -> bool:
+    """Spec 0016: strictly after now and at least the lead time after it (lead 0 = 0015's rule)."""
+    return slot > now and slot >= now + lead
+
+
+def next_long_form_slot(cal: Calendar, latest: datetime | None, now: datetime,
+                        lead: timedelta = timedelta(0)) -> datetime:
     """Requirement 2: the first calendar day and hour after the furthest slot already taken and
-    strictly after now. A calendar day that passed without a video stays empty."""
+    strictly after now - since spec 0016 at least `lead` after now. A calendar day that passed
+    without a video stays empty."""
     floor = max(latest, now) if latest is not None else now
     day = floor.astimezone(TIMEZONE).date()
     for _ in range(_SEARCH_DAYS):
         slot = _at(day, cal.hour)
-        if day.weekday() in cal.weekdays and slot > now and (latest is None or slot > latest):
+        if day.weekday() in cal.weekdays and _far_enough(slot, now, lead) and (latest is None or slot > latest):
             return slot
         day += timedelta(days=1)
     raise AssertionError("unreachable: a calendar holds at least one weekday")
 
 
-def short_slot(cal: Calendar, long_form_at: datetime, now: datetime) -> datetime:
+def short_slot(cal: Calendar, long_form_at: datetime, now: datetime,
+               lead: timedelta = timedelta(0)) -> datetime:
     """Requirement 3: the long-form's day plus the offset, at the calendar hour; if that moment
-    has passed, the next Short day (a calendar day plus the offset) strictly after now."""
+    is not far enough ahead (spec 0016: at least `lead` after now), the next Short day (a
+    calendar day plus the offset) that is."""
     slot = _at(long_form_at.astimezone(TIMEZONE).date() + timedelta(days=cal.shorts_offset_days), cal.hour)
-    if slot > now:
+    if _far_enough(slot, now, lead):
         return slot
     day = now.astimezone(TIMEZONE).date()
     for _ in range(_SEARCH_DAYS):
         slot = _at(day, cal.hour)
-        if (day - timedelta(days=cal.shorts_offset_days)).weekday() in cal.weekdays and slot > now:
+        if (day - timedelta(days=cal.shorts_offset_days)).weekday() in cal.weekdays and _far_enough(slot, now, lead):
             return slot
         day += timedelta(days=1)
     raise AssertionError("unreachable: a calendar holds at least one weekday")
