@@ -134,8 +134,8 @@ the next calendar day.
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 2 (revision 1: AC-8 names the 401 HTTP Basic sign-in, review round 1 L-3; revision 2: requirement 5 names a Short uploaded before its long-form, review round 2 Info-1) |
+| Fix rounds | 2 (fix-1 from review round 1; fix-2 from review round 2, documentation only) |
+| Review findings: real / noise / deferred | 5 / 2 / 1 (review 1: L-1, L-2, I-3, L-3 real, I-2 noise, I-1 → B-26; review 2: Info-1 real, Info-2 noise; review 3 and VERIFY 1: clean) |
+| Regressions introduced | 0 known |
+| Bugs escaped to production | 0 so far (not deployed at ship) |
