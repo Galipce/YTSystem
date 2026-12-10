@@ -1,6 +1,6 @@
 # Spec 0015 — Publishing calendar and the Short → long-form link
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0015-plan.md`
 - Self-critique: done
@@ -93,43 +93,43 @@ the next calendar day.
   ship in one deploy; 10 criteria, at the limit.
 
 ## Acceptance criteria
-- [ ] AC-1 — Mind Patterns long-form slots: last slot Monday 19:00 ET → next Wednesday 19:00 ET;
+- [x] AC-1 — Mind Patterns long-form slots: last slot Monday 19:00 ET → next Wednesday 19:00 ET;
   last slot Friday → next Monday; no slot yet and now Tuesday 10:00 ET → Wednesday 19:00 ET; no
   slot yet and now Monday 19:30 ET → Wednesday 19:00 ET; every result is a Monday, Wednesday or
   Friday at 19:00 New York time, also across a daylight-saving change.
-- [ ] AC-2 — A missed calendar day stays empty: last slot a Monday two weeks ago, now Thursday
+- [x] AC-2 — A missed calendar day stays empty: last slot a Monday two weeks ago, now Thursday
   12:00 ET → Friday 19:00 ET this week (not a past day, not Thursday).
-- [ ] AC-3 — Short slot: its long-form at Wednesday 19:00 ET → the Short at Thursday 19:00 ET; a
+- [x] AC-3 — Short slot: its long-form at Wednesday 19:00 ET → the Short at Thursday 19:00 ET; a
   long-form on the Friday before the November daylight-saving change → the Short Saturday 19:00
   local; a Short uploaded when that moment has passed → the next Tuesday, Thursday or Saturday
   19:00 ET after now.
-- [ ] AC-4 — A Short whose long-form is not uploaded is not sent to YouTube: no YouTube call, the
+- [x] AC-4 — A Short whose long-form is not uploaded is not sent to YouTube: no YouTube call, the
   video's history and the dashboard response name the reason, the video's state is unchanged.
-- [ ] AC-5 — A channel without a calendar keeps today's daily long-form and Short slots at its
+- [x] AC-5 — A channel without a calendar keeps today's daily long-form and Short slots at its
   hour (the existing uploader schedule tests unchanged and green).
-- [ ] AC-6 — Every uploaded Short's description ends with "Full video:
+- [x] AC-6 — Every uploaded Short's description ends with "Full video:
   https://youtube.com/watch?v=<its long-form id>" followed by `#Shorts`.
-- [ ] AC-7 — Reminder: one Telegram message with
+- [x] AC-7 — Reminder: one Telegram message with
   `https://studio.youtube.com/video/<Short id>/edit` and the long-form's address once the Short's
   publish time has passed; none before that time, none for a marked video, none on a second check;
   after a failed send, the next check sends it.
-- [ ] AC-8 — Dashboard list: the empty state text with no waiting video; a waiting video listed
+- [x] AC-8 — Dashboard list: the empty state text with no waiting video; a waiting video listed
   with both links and the button; after "Related video set" the row is gone and no reminder
   follows; without sign-in the page and the mark answer with the dashboard's sign-in challenge
   (401, HTTP Basic, spec 0001) like every page, and nothing changes.
-- [ ] AC-9 — Production limit: with 3 Mind Patterns long-form videos on YouTube and publish times
+- [x] AC-9 — Production limit: with 3 Mind Patterns long-form videos on YouTube and publish times
   in the future, no new video starts; with 2, one starts when BR-20's limits allow it; a channel
   without a calendar starts videos as before.
-- [ ] AC-10 — Deploy changes nothing on YouTube: no YouTube call is made for a video uploaded
+- [x] AC-10 — Deploy changes nothing on YouTube: no YouTube call is made for a video uploaded
   before deploy, its stored publish time is unchanged, and its Short is neither listed (AC-8) nor
   reminded (AC-7).
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
