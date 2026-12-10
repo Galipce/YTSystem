@@ -444,7 +444,8 @@ async def upload_shorts_by_id(video_id) -> str:
         video = await session.get(Video, video_id)
         video.shorts_youtube_video_id = shorts_youtube_video_id
         video.shorts_scheduled_publish_at = publish_at_dt
-        video.related_video = "pending"  # spec 0015: listed and reminded once the Short is public
+        if video.youtube_video_id:  # spec 0015: listed and reminded once both are public (review r1, L-1)
+            video.related_video = "pending"
         session.add(
             StateTransition(
                 id=uuid.uuid4(),

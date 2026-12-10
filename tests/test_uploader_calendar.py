@@ -198,6 +198,16 @@ async def test_channel_without_calendar_keeps_daily_slots(env):
     short_slots = [publish_at(m) for m in env.uploads[0::2]]
     assert long_slots == [et(2026, 12, 11, 7), et(2026, 12, 12, 7)]   # every day at Delta Ledger's 07:00
     assert short_slots == [et(2026, 12, 11, 7), et(2026, 12, 12, 7)]
+    # Review r1, L-1: a Short uploaded before its long-form is never reminded (no long-form to point at).
+    assert (await env.get(first)).related_video is None
+
+
+async def test_short_after_its_long_form_is_marked_without_a_calendar(env):
+    ch = await env.channel("delta_ledger")
+    video_id = await env.video(ch)
+    await uploader.upload_video_by_id(video_id)
+    await uploader.upload_shorts_by_id(video_id)
+    assert (await env.get(video_id)).related_video == "pending"
 
 
 # --- AC-10: nothing already uploaded is touched -------------------------------------------------

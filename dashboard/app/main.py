@@ -412,6 +412,8 @@ async def related_videos_page(request: Request):
             .where(
                 Video.related_video.in_(["pending", "reminded"]),
                 Video.shorts_scheduled_publish_at <= now,
+                Video.youtube_video_id.is_not(None),
+                Video.scheduled_publish_at <= now,  # its long-form is public too (review r1, L-1)
             )
             .order_by(Video.shorts_scheduled_publish_at.asc())
         )).scalars().all()

@@ -728,7 +728,12 @@ async def remind_related_videos(ctx, now: datetime | None = None) -> int:
     async with get_session() as session:
         due = (await session.execute(
             select(Video)
-            .where(Video.related_video == "pending", Video.shorts_scheduled_publish_at <= now)
+            .where(
+                Video.related_video == "pending",
+                Video.shorts_scheduled_publish_at <= now,
+                Video.youtube_video_id.is_not(None),
+                Video.scheduled_publish_at <= now,  # its long-form is public too (review r1, L-1)
+            )
             .order_by(Video.shorts_scheduled_publish_at.asc())
         )).scalars().all()
         sent = 0

@@ -162,6 +162,19 @@ async def test_page_needs_sign_in(env):
     assert (await env.get(video_id)).related_video == "pending"
 
 
+async def test_long_form_not_public_or_missing_is_never_reminded_or_listed(env):
+    """Review r1, L-1: a channel without a calendar may put a Short out before its long-form."""
+    early = await env.short(title="Long-form Later")
+    missing = await env.short(title="No Long-form")
+    async with env.factory() as s:
+        (await s.get(Video, early)).scheduled_publish_at = NOW + timedelta(days=2)
+        (await s.get(Video, missing)).youtube_video_id = None
+        await s.commit()
+    assert await remind() == 0 and env.sent == []
+    html = page(env).text
+    assert "Long-form Later" not in html and "No Long-form" not in html and "watch?v=None" not in html
+
+
 # --- AC-10: Shorts from before deploy -------------------------------------------------------------
 
 
