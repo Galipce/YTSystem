@@ -103,6 +103,22 @@ async def test_failed_send_is_retried(env, caplog):
     assert await remind(NOW + timedelta(hours=1)) == 1 and len(env.sent) == 1
 
 
+async def test_a_mark_during_the_send_is_kept(env, monkeypatch):
+    """Review r1, I-3: the owner presses "Related video set" while the reminder is being sent."""
+    video_id = await env.short()
+
+    async def telegram_while_owner_marks(text):
+        async with env.factory() as s:
+            (await s.get(Video, video_id)).related_video = "set"
+            await s.commit()
+        env.sent.append(text)
+        return True
+
+    monkeypatch.setattr(scheduler, "notify_telegram", telegram_while_owner_marks)
+    assert await remind() == 1
+    assert (await env.get(video_id)).related_video == "set"
+
+
 async def test_marked_video_gets_no_reminder(env):
     await env.short(related="set")
     assert await remind() == 0 and env.sent == []

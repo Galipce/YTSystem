@@ -746,7 +746,13 @@ async def remind_related_videos(ctx, now: datetime | None = None) -> int:
             if not ok:
                 logger.warning("scheduler: Related-video reminder for %s not sent - retried next hour", video.id)
                 continue
-            video.related_video = "reminded"
+            # Only a row still 'pending': the owner may have marked it set during the send (review r1, I-3).
+            await session.execute(
+                update(Video)
+                .where(Video.id == video.id, Video.related_video == "pending")
+                .values(related_video="reminded")
+                .execution_options(synchronize_session=False)
+            )
             sent += 1
             await session.commit()
     return sent
