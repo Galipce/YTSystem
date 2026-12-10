@@ -1,6 +1,6 @@
 # Spec 0017 — Delta Ledger: topic discipline, titles, sources and calendar
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0017-plan.md`
 - Self-critique: done
@@ -102,7 +102,7 @@ published videos; the calendar shows in the scheduled publish times and on `/rel
 - [x] AC-3 — Actor matching: "NVIDIA Corp.", "Nvidia" and "The Nvidia Corporation" are one actor;
   "Google" and "Alphabet" are one actor only when the owner's list says so; "Meta" and "Metaculus"
   are different actors.
-- [ ] AC-4 — Mapping: after the deploy run every published Delta Ledger long-form video has a main
+- [x] AC-4 — Mapping: after the deploy run every published Delta Ledger long-form video has a main
   actor or "no single actor", readable by the owner; an owner's correction survives a re-run; an
   import with no new video spends no Claude request; an import with new videos spends at most one.
 - [x] AC-5 — Titles: a long-form variant naming the main actor within its first 4 words passes
@@ -126,17 +126,17 @@ published videos; the calendar shows in the scheduled publish times and on `/rel
   a Mind Patterns idea, title and description are checked exactly as before.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed (`docs/domain.md` BR-21/BR-23, `docs/current-state.md` deploy note)
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed (`docs/domain.md` BR-21/BR-23, `docs/current-state.md` deploy note)
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 0 after approval |
+| Fix rounds | 2 (fix-1 from review round 1; fix-2 from VERIFY V-1, test only) |
+| Review findings: real / noise / deferred | 4 / 1 / 0 (review 1: M-1, L-1, L-2 real; review 2: clean; VERIFY: V-1 real, V-2 noise, V-3 the post-deploy AC-4 observation, taken) |
+| Regressions introduced | 0 known |
+| Bugs escaped to production | 0 so far (deployed 2026-12-11; deploy ran the import before the migration once - stopped, migrated, re-started; no data written) |
