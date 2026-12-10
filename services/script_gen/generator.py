@@ -9,12 +9,14 @@ under these rules.
 """
 
 import logging
+import re
 import uuid
 from pathlib import Path
 
 from sqlalchemy import select
 
 from shared import format_rules as F
+from shared.actors import SOURCES_MIN, load_actor_rules, source_lines
 from shared.concepts import find as find_concept
 from shared.concepts import load_concepts
 from shared.db import claim_oldest_video, get_channel, get_session
@@ -28,9 +30,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _prompt_path(slug: str) -> Path:
-    # v2: spec 0014's format rules; a changed prompt is a new version file (docs/conventions.md).
-    v2 = ROOT / "prompts" / "script_gen" / f"{slug}_v2.md"
-    return v2 if v2.exists() else ROOT / "prompts" / "script_gen" / f"{slug}_v1.md"
+    # The channel's highest version: a changed prompt is a new version file (docs/conventions.md) -
+    # v2 spec 0014's format rules, Delta Ledger v3 its sources (spec 0017).
+    folder = ROOT / "prompts" / "script_gen"
+    versions = [int(m.group(1)) for p in folder.glob(f"{slug}_v*.md")
+                if (m := re.fullmatch(rf"{re.escape(slug)}_v(\d+)\.md", p.name))]
+    return folder / f"{slug}_v{max(versions, default=1)}.md"
 
 
 def _sources_path(slug: str) -> Path:
@@ -70,6 +75,40 @@ SCRIPT_SCHEMA = {
     "required": ["unique_angle", "script", "shorts_segment", "cta_line"],
     "additionalProperties": False,
 }
+
+# Spec 0017: a channel with actor rules (Delta Ledger) also lists the script's named sources.
+SOURCES_PROPERTY = {
+    "type": "array",
+    "description": "The named sources the script cites - at least 3 distinct, each who published it and what it is",
+    "items": {
+        "type": "object",
+        "properties": {
+            "publisher": {"type": "string", "description": "Who published it, e.g. \"Microsoft\""},
+            "document": {"type": "string", "description": "What it is, e.g. \"FY2026 Q1 earnings call\""},
+        },
+        "required": ["publisher", "document"],
+        "additionalProperties": False,
+    },
+}
+
+
+def _schema(with_sources: bool) -> dict:
+    if not with_sources:
+        return SCRIPT_SCHEMA
+    return {
+        **SCRIPT_SCHEMA,
+        "properties": {**SCRIPT_SCHEMA["properties"], "sources": SOURCES_PROPERTY},
+        "required": [*SCRIPT_SCHEMA["required"], "sources"],
+    }
+
+
+def sources_breaks(result: dict) -> list[str]:
+    """Spec 0017, requirement 5: at least 3 distinct named sources (code only)."""
+    lines = source_lines(result.get("sources") if isinstance(result.get("sources"), list) else [])
+    if len(lines) < SOURCES_MIN:
+        return [f"sources: {len(lines)} distinct named sources, at least {SOURCES_MIN} "
+                "(each one publisher and one document; the same publisher and document count once)"]
+    return []
 
 
 def _system_prompt(slug: str) -> str:
@@ -131,6 +170,7 @@ async def run_script_gen() -> str | None:
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
         fmt = F.load_format(channel.slug)
+        with_sources = load_actor_rules(channel.slug) is not None  # spec 0017
 
         recent_angles = await _recent_angles(session, video.id, video.channel_id)
 
@@ -159,17 +199,23 @@ async def run_script_gen() -> str | None:
 
         async def ask(prompt: str) -> dict:
             return await client.generate_json(
-                prompt=prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144,
+                prompt=prompt, schema=_schema(with_sources), system=_system_prompt(channel.slug), max_tokens=6144,
                 effort="medium",
             )
 
         result_json = await ask(user_prompt)
 
-        if fmt is not None:
+        if fmt is not None or with_sources:
             names = _subject_names(channel.slug, video)
-            breaks = format_breaks(result_json, fmt, names)
+
+            def all_breaks(result: dict) -> list[str]:
+                out = format_breaks(result, fmt, names) if fmt is not None else []
+                return out + (sources_breaks(result) if with_sources else [])
+
+            breaks = all_breaks(result_json)
             if breaks:
-                # Requirement 2/4/6: one rewrite for every break together (AC-7).
+                # Requirement 2/4/6: one rewrite for every break together (AC-7) - spec 0017's
+                # sources count the same way.
                 logger.warning("script_gen: video %s breaks the format rules - one rewrite: %s", video.id, "; ".join(breaks))
                 result_json = await ask(
                     f"{user_prompt}\n\n## Your previous script broke these rules - fix every one\n\n"
@@ -177,7 +223,7 @@ async def run_script_gen() -> str | None:
                     + "\n\nDo not pad with filler or repetition and do not cut the payoff: change the "
                     "substance or the opening so every rule holds."
                 )
-                breaks = format_breaks(result_json, fmt, names)
+                breaks = all_breaks(result_json)
             if breaks:
                 video.state = VideoState.REJECTED
                 video.claimed_at = None
@@ -190,7 +236,8 @@ async def run_script_gen() -> str | None:
                 logger.warning("script_gen: video %s rejected - %s", video.id, "; ".join(breaks))
                 rejected = True
             else:
-                video.format_rules = F.MARK
+                if fmt is not None:
+                    video.format_rules = F.MARK
                 rejected = False
             word_count = F.word_count(result_json["script"])
         else:
@@ -202,6 +249,8 @@ async def run_script_gen() -> str | None:
             video.script = result_json["script"]
             video.shorts_segment = result_json["shorts_segment"]
             video.cta_line = result_json["cta_line"]
+            if with_sources:
+                video.sources = source_lines(result_json["sources"])  # spec 0017: the Sources block's lines
             video.state = VideoState.SCRIPTED
             video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
             session.add(
