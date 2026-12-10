@@ -261,7 +261,7 @@ def _refusal(brief: dict, concepts: list[Concept], unused: list[Concept], sub_ni
 
 
 def _recent_actors_context(recent: list[tuple[str | None, str]]) -> str:
-    """Spec 0017: the actors this idea may not use, and the titles whose openings it may not reuse."""
+    """Spec 0017: the actors this idea may not use (the channel's last long-form videos)."""
     actors = list(dict.fromkeys(a for a, _ in recent if a))
     actor_lines = "\n".join(f"- {a}" for a in actors) or "(none)"
     return (
