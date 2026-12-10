@@ -92,37 +92,37 @@ published videos; the calendar shows in the scheduled publish times and on `/rel
   channel's measured "Why <actor> …" shape stays allowed (self-critique S1, owner 2026-12-10).
 
 ## Acceptance criteria
-- [ ] AC-1 — An idea whose main actor matches one of the last 8 long-form videos (requirement 2's
+- [x] AC-1 — An idea whose main actor matches one of the last 8 long-form videos (requirement 2's
   order) is refused before any script request; it is retried once in the same trigger; after a
   second refusal no further idea is requested until the next scheduled trigger, the refusal is
   logged, and no Telegram message is sent.
-- [ ] AC-2 — Boundaries of the window: the same actor as the 9th newest long-form video is
+- [x] AC-2 — Boundaries of the window: the same actor as the 9th newest long-form video is
   accepted; a rejected video's actor is never counted; a Short never counts as a repeat of its own
   long-form.
-- [ ] AC-3 — Actor matching: "NVIDIA Corp.", "Nvidia" and "The Nvidia Corporation" are one actor;
+- [x] AC-3 — Actor matching: "NVIDIA Corp.", "Nvidia" and "The Nvidia Corporation" are one actor;
   "Google" and "Alphabet" are one actor only when the owner's list says so; "Meta" and "Metaculus"
   are different actors.
 - [ ] AC-4 — Mapping: after the deploy run every published Delta Ledger long-form video has a main
   actor or "no single actor", readable by the owner; an owner's correction survives a re-run; an
   import with no new video spends no Claude request; an import with new videos spends at most one.
-- [ ] AC-5 — Titles: a long-form variant naming the main actor within its first 4 words passes
+- [x] AC-5 — Titles: a long-form variant naming the main actor within its first 4 words passes
   ("Why Nvidia …"); one naming it as word 5 or later, or not at all, is a break.
-- [ ] AC-6 — "quietly", "Quietly" or "QUIETLY" in any long-form variant or the Shorts title is a
+- [x] AC-6 — "quietly", "Quietly" or "QUIETLY" in any long-form variant or the Shorts title is a
   break.
-- [ ] AC-7 — A long-form variant whose first 3 words equal those of any of the last 15 long-form
+- [x] AC-7 — A long-form variant whose first 3 words equal those of any of the last 15 long-form
   titles (case and punctuation ignored) is a break; equal to the 16th newest only is not a break.
-- [ ] AC-8 — A break of AC-5/6/7 gets exactly one rewrite with all reasons together; a second break
+- [x] AC-8 — A break of AC-5/6/7 gets exactly one rewrite with all reasons together; a second break
   rejects the video and starts a replacement under BR-20's limits.
-- [ ] AC-9 — Sources: a video whose script cites 3 or more distinct sources gets the identical
+- [x] AC-9 — Sources: a video whose script cites 3 or more distinct sources gets the identical
   "Sources:" block, added by the system, at the end of its long-form description, its Short's
   description and every translated description; the review screen shows it.
-- [ ] AC-10 — A missing block, a block that differs from the script's list, or fewer than 3
+- [x] AC-10 — A missing block, a block that differs from the script's list, or fewer than 3
   distinct sources (two lines with the same publisher and document count once) keeps the video
   from review and from upload.
-- [ ] AC-11 — Calendar: on a fixed clock, Delta Ledger long-form uploads take Tuesday/Thursday
+- [x] AC-11 — Calendar: on a fixed clock, Delta Ledger long-form uploads take Tuesday/Thursday
   19:00 New York slots (correct across a daylight-saving change), each Short the next day at
   19:00; a fourth long-form video does not start while 3 are scheduled ahead.
-- [ ] AC-12 — Mind Patterns' behaviour is unchanged: its existing tests stay green untouched, and
+- [x] AC-12 — Mind Patterns' behaviour is unchanged: its existing tests stay green untouched, and
   a Mind Patterns idea, title and description are checked exactly as before.
 
 ## Definition of Done
