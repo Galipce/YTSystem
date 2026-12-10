@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YTSystem — Related videos</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
+    nav.top a:hover, .related a:hover { text-decoration: underline; }
+    .related .title { color: var(--text-primary); font-weight: 600; display: block; margin-bottom: 0.3rem; }
+    .related .when { font-size: 0.82rem; color: var(--text-secondary); }
+    .related .links { display: flex; gap: 1rem; flex-wrap: wrap; margin: 0.6rem 0; font-size: 0.9rem; }
+    .related .links a { color: var(--series-1); }
+    .btn { padding: 0.55rem 1.1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.85rem; background: var(--status-good); color: white; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/videos">All videos</a><a href="/review">Review queue</a></nav>
+    <h1>Related videos</h1>
+    <p class="subtitle">Shorts now public whose YouTube "Related video" still needs setting in Studio (spec 0015). Open the Short in Studio, set "Related video" to its long-form, then mark it here.</p>
+  </header>
+
+  {% if not videos %}
+  <section class="card"><p>No Shorts waiting for a related video.</p></section>
+  {% endif %}
+  {% for v in videos %}
+  <section class="card related">
+    <span class="title">{{ v.title }}</span>
+    <span class="when">Short public since {{ v.shorts_scheduled_publish_at.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+    <div class="links">
+      <a href="https://studio.youtube.com/video/{{ v.shorts_youtube_video_id }}/edit" target="_blank" rel="noopener">Open the Short in Studio</a>
+      <a href="https://youtube.com/watch?v={{ v.youtube_video_id }}" target="_blank" rel="noopener">Its long-form video</a>
+    </div>
+    <form method="post" action="/related-videos/{{ v.id }}/set">
+      <button class="btn" type="submit">Related video set</button>
+    </form>
+  </section>
+  {% endfor %}
+</body>
+</html>

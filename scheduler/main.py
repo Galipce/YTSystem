@@ -718,6 +718,35 @@ async def self_heal_pipeline(ctx) -> None:
             logger.info("self_heal: started %s's next video (spec 0011 limits allow it)", channel.slug)
 
 
+async def remind_related_videos(ctx, now: datetime | None = None) -> int:
+    """Spec 0015, requirement 5: once a Short is public (its own publish time
+    passed, so its long-form is public too), one Telegram reminder to set
+    YouTube's "Related video" on it in Studio - the Data API has no field for
+    it. Only Shorts uploaded since deploy carry related_video; a send that
+    fails stays 'pending' and is tried again on the next hourly tick."""
+    now = now or datetime.now(timezone.utc)
+    async with get_session() as session:
+        due = (await session.execute(
+            select(Video)
+            .where(Video.related_video == "pending", Video.shorts_scheduled_publish_at <= now)
+            .order_by(Video.shorts_scheduled_publish_at.asc())
+        )).scalars().all()
+        sent = 0
+        for video in due:
+            ok = await notify_telegram(
+                f"🔗 YTSystem: the Short of {video.title!r} is public - set its Related video in Studio: "
+                f"https://studio.youtube.com/video/{video.shorts_youtube_video_id}/edit -> "
+                f"https://youtube.com/watch?v={video.youtube_video_id} (then mark it on /related-videos)"
+            )
+            if not ok:
+                logger.warning("scheduler: Related-video reminder for %s not sent - retried next hour", video.id)
+                continue
+            video.related_video = "reminded"
+            sent += 1
+            await session.commit()
+    return sent
+
+
 async def trigger_analytics_collector(ctx) -> None:
     await enqueue("collect_analytics", queue_name="analytics_collector")
 
@@ -746,6 +775,7 @@ class WorkerSettings:
 
     cron_jobs = [
         cron(heartbeat, minute=set(range(0, 60, 5))),
+        cron(remind_related_videos, minute={20}),  # spec 0015: hourly
         # Runs early (well before idea_gen's 6:00 slot) since its analysis
         # phase can take up to ~90 minutes on VidPulse's CPU-only pipeline.
         cron(trigger_competitor_scout, hour={2}, minute={0}),

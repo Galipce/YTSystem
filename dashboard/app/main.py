@@ -401,6 +401,43 @@ async def upload_all_now(video_id: str):
     return RedirectResponse(f"/videos/{video_id}?msg={quote(' · '.join(outcomes))}", status_code=303)
 
 
+@app.get("/related-videos", response_class=HTMLResponse)
+async def related_videos_page(request: Request):
+    """Spec 0015, requirement 6: Shorts uploaded since deploy, now public, whose
+    "Related video" the owner has not marked as set - the API cannot set it."""
+    now = datetime.now(timezone.utc)
+    async with get_session() as session:
+        rows = (await session.execute(
+            select(Video)
+            .where(
+                Video.related_video.in_(["pending", "reminded"]),
+                Video.shorts_scheduled_publish_at <= now,
+            )
+            .order_by(Video.shorts_scheduled_publish_at.asc())
+        )).scalars().all()
+    return templates.TemplateResponse(request, "related_videos.html", {"videos": rows})
+
+
+@app.post("/related-videos/{video_id}/set")
+async def mark_related_video_set(video_id: str):
+    """The owner's statement that "Related video" is set in Studio; nothing checks YouTube."""
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        if video is not None and video.related_video in ("pending", "reminded"):
+            video.related_video = "set"
+            session.add(
+                StateTransition(
+                    id=uuid.uuid4(),
+                    video_id=video.id,
+                    from_state=video.state,
+                    to_state=video.state,
+                    reason="owner: Related video set on the Short (spec 0015)",
+                )
+            )
+            await session.commit()
+    return RedirectResponse("/related-videos", status_code=303)
+
+
 @app.get("/review", response_class=HTMLResponse)
 async def review_page(request: Request, channel: str | None = None):
     """Human review gate (CLAUDE.md: first 90 days, every video needs a
