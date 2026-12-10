@@ -1,5 +1,6 @@
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -70,6 +71,10 @@ class Settings(BaseSettings):
     # Spec 0015: on a channel with a publishing calendar, nothing new starts while this many
     # long-form videos are on YouTube with a publish time still ahead (about a week of slots).
     scheduled_ahead_limit: int = 3
+    # Spec 0016 (B-26): every publish slot the uploader picks is at least this many minutes after
+    # the moment it is picked, so an upload that finishes after a too-close slot is never
+    # published at once. 0 = strictly after now; outside 0-1440 the services refuse to start.
+    publish_lead_minutes: int = Field(60, ge=0, le=1440)
     # A client's wait for its turn + the run: two attempts (2 x 140 s) fit in arq's
     # default 300 s job_timeout, so the retry still happens inside the job (review r1, M-1).
     claude_wait_timeout_s: float = 140.0

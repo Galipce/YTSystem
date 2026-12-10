@@ -1,6 +1,6 @@
 # Spec 0016 — Lead time before a publish slot (mini)
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0016-plan.md`
 - Self-critique: done
