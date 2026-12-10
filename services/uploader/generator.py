@@ -38,6 +38,7 @@ import yaml
 from sqlalchemy import func, or_, select
 
 from shared.calendar import load_calendar, next_long_form_slot, short_slot
+from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.notify import notify_telegram
 from shared.models import Channel, StateTransition, Video, VideoState
@@ -108,6 +109,11 @@ def _aware(dt: datetime | None) -> datetime | None:
     return dt.replace(tzinfo=timezone.utc) if dt is not None and dt.tzinfo is None else dt
 
 
+def _publish_lead() -> timedelta:
+    """Spec 0016 (B-26): a picked slot is at least this far after now."""
+    return timedelta(minutes=settings.publish_lead_minutes)
+
+
 async def _next_publish_at(session, channel: Channel, column) -> datetime:
     """Each channel keeps its own daily publish queue at its own niche-
     appropriate hour (PUBLISH_HOUR_LOCAL_BY_SLUG), long-form and Shorts
@@ -131,11 +137,16 @@ async def _next_publish_at(session, channel: Channel, column) -> datetime:
 
     Spec 0015: a channel with a publishing calendar takes the next calendar
     day instead (shared.calendar.next_long_form_slot) for its long-form
-    videos; its Shorts follow their own long-form (_shorts_publish_at)."""
+    videos; its Shorts follow their own long-form (_shorts_publish_at).
+
+    Spec 0016 (B-26): on every path the slot is also at least
+    settings.publish_lead_minutes after now, so an upload that finishes
+    after a too-close slot is never published at once."""
+    lead = _publish_lead()
     calendar = load_calendar(channel.slug)
     if calendar is not None and column is Video.scheduled_publish_at:
         latest = _aware(await session.scalar(select(func.max(column)).where(Video.channel_id == channel.id)))
-        return next_long_form_slot(calendar, latest, datetime.now(timezone.utc)).astimezone(timezone.utc)
+        return next_long_form_slot(calendar, latest, datetime.now(timezone.utc), lead).astimezone(timezone.utc)
     publish_hour = PUBLISH_HOUR_LOCAL_BY_SLUG.get(channel.slug, DEFAULT_PUBLISH_HOUR_LOCAL)
     now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
     latest = await session.scalar(select(func.max(column)).where(Video.channel_id == channel.id))
@@ -144,7 +155,7 @@ async def _next_publish_at(session, channel: Channel, column) -> datetime:
     else:
         next_date = now_local.date() if now_local.hour < publish_hour else now_local.date() + timedelta(days=1)
     target_local = datetime(next_date.year, next_date.month, next_date.day, publish_hour, 0, tzinfo=PUBLISH_TIMEZONE)
-    while target_local <= now_local:
+    while target_local <= now_local or target_local < now_local + lead:
         target_local += timedelta(days=1)
     return target_local.astimezone(timezone.utc)
 
@@ -269,7 +280,8 @@ async def _shorts_publish_at(session, channel: Channel, video: Video) -> datetim
     if calendar is None:
         return await _next_publish_at(session, channel, Video.shorts_scheduled_publish_at)
     if video.youtube_video_id and video.scheduled_publish_at:
-        return short_slot(calendar, _aware(video.scheduled_publish_at), datetime.now(timezone.utc)).astimezone(timezone.utc)
+        return short_slot(calendar, _aware(video.scheduled_publish_at), datetime.now(timezone.utc),
+                          _publish_lead()).astimezone(timezone.utc)
     reason = "the long-form video is not on YouTube yet - upload it first; its Short follows it (spec 0015)"
     session.add(
         StateTransition(
