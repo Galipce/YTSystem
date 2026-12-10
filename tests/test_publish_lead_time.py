@@ -112,6 +112,21 @@ async def test_daily_taken_slot_inside_lead_moves_a_day(env, clock, monkeypatch,
     assert publish_at(env.uploads[0]) == expected
 
 
+@pytest.mark.parametrize("now, expected", [
+    # spring forward (2027-03-14): today+1 07:00 EDT is only 23.5 h after 06:30 EST - too close
+    (et(2027, 3, 13, 6, 30), et(2027, 3, 15, 7)),
+    # fall back (2026-11-01): 07:00 EST is 24.5 h after 07:30 EDT the day before - far enough
+    (et(2026, 10, 31, 7, 30), et(2026, 11, 1, 7)),
+])
+async def test_daily_lead_is_elapsed_time_across_dst(env, clock, monkeypatch, now, expected):  # noqa: F811
+    """Review r1, Low-1: the lead is real elapsed time, not New York wall-clock time."""
+    monkeypatch.setattr(settings, "publish_lead_minutes", 1440)
+    clock["now"] = now
+    ch = await env.channel("delta_ledger")
+    await uploader.upload_video_by_id(await env.video(ch))
+    assert publish_at(env.uploads[0]) == expected
+
+
 # --- CB-4: the setting -------------------------------------------------------------------------
 
 

@@ -148,14 +148,17 @@ async def _next_publish_at(session, channel: Channel, column) -> datetime:
         latest = _aware(await session.scalar(select(func.max(column)).where(Video.channel_id == channel.id)))
         return next_long_form_slot(calendar, latest, datetime.now(timezone.utc), lead).astimezone(timezone.utc)
     publish_hour = PUBLISH_HOUR_LOCAL_BY_SLUG.get(channel.slug, DEFAULT_PUBLISH_HOUR_LOCAL)
-    now_local = datetime.now(timezone.utc).astimezone(PUBLISH_TIMEZONE)
+    now_utc = datetime.now(timezone.utc)
+    now_local = now_utc.astimezone(PUBLISH_TIMEZONE)
     latest = await session.scalar(select(func.max(column)).where(Video.channel_id == channel.id))
     if latest is not None:
         next_date = latest.astimezone(PUBLISH_TIMEZONE).date() + timedelta(days=1)
     else:
         next_date = now_local.date() if now_local.hour < publish_hour else now_local.date() + timedelta(days=1)
     target_local = datetime(next_date.year, next_date.month, next_date.day, publish_hour, 0, tzinfo=PUBLISH_TIMEZONE)
-    while target_local <= now_local or target_local < now_local + lead:
+    # Compared in UTC: two times in the same ZoneInfo compare and add in wall-clock time, which
+    # is off by an hour across a daylight-saving change (spec 0016, review r1, Low-1).
+    while target_local.astimezone(timezone.utc) <= now_utc or target_local.astimezone(timezone.utc) < now_utc + lead:
         target_local += timedelta(days=1)
     return target_local.astimezone(timezone.utc)
 
