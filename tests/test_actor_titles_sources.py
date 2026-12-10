@@ -57,7 +57,8 @@ def test_actor_within_first_four_words(title):
 
 
 @pytest.mark.parametrize("title", [
-    "What Is the Real Reason Nvidia Missed",  # word 5 or later
+    "What Is the Real Nvidia Plan",           # word 5 - the boundary (verify V-1)
+    "What Is the Real Reason Nvidia Missed",  # word 6
     "Why Chip Makers Are Rehiring",           # not named at all
 ])
 def test_actor_late_or_missing_is_a_break(title):
