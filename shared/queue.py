@@ -176,7 +176,10 @@ async def production_hold(session, channel_id, now: datetime | None = None) -> s
        (requirement 4) - an approved video whose metadata is blocked is left
        out: the uploader never claims it, so it can never stop waiting
        (review round 1, M-2);
-    4. spec 0013, channels with a concept list: the wait after two refused ideas, then
+    4. spec 0015, channels with a publishing calendar: long-form videos already on
+       YouTube whose publish time is still ahead - at settings.scheduled_ahead_limit
+       (about a week of slots) nothing new starts;
+    5. spec 0013, channels with a concept list: the wait after two refused ideas, then
        "no unused concept left" (_concept_hold).
 
     A channel that is not active (paused, placeholder) is always held
@@ -229,6 +232,20 @@ async def production_hold(session, channel_id, now: datetime | None = None) -> s
     )
     if (waiting or 0) >= settings.waiting_review_limit:
         return f"waiting limit: {waiting} waiting for the owner, limit {settings.waiting_review_limit}"
+
+    from shared.calendar import load_calendar
+
+    if load_calendar(channel.slug) is not None:
+        ahead = await session.scalar(
+            select(func.count()).select_from(Video).where(
+                Video.channel_id == channel_id,
+                Video.youtube_video_id.is_not(None),
+                Video.scheduled_publish_at > now,
+            )
+        )
+        if (ahead or 0) >= settings.scheduled_ahead_limit:
+            return (f"scheduled ahead: {ahead} long-form videos not yet public, "
+                    f"limit {settings.scheduled_ahead_limit}")
     return await _concept_hold(session, channel, now)
 
 
