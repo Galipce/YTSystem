@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     production_in_flight_limit: int = 1
     daily_review_limit: int = 2
     waiting_review_limit: int = 2
+    # Spec 0015: on a channel with a publishing calendar, nothing new starts while this many
+    # long-form videos are on YouTube with a publish time still ahead (about a week of slots).
+    scheduled_ahead_limit: int = 3
     # A client's wait for its turn + the run: two attempts (2 x 140 s) fit in arq's
     # default 300 s job_timeout, so the retry still happens inside the job (review r1, M-1).
     claude_wait_timeout_s: float = 140.0
