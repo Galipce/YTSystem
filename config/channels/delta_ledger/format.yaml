@@ -1,0 +1,5 @@
+# Spec 0014 - Delta Ledger's long-form format (9-13 minutes, unchanged for now; a new range
+# after Delta Ledger's diagnosis is an edit here, not a new spec). See mind_patterns/format.yaml.
+words: [1600, 2300]
+minutes: [9.0, 13.0]
+tolerance: 0.10

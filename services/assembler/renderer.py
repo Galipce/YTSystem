@@ -25,6 +25,7 @@ import uuid
 from pathlib import Path
 
 from shared.db import claim_oldest_video, get_session
+from shared.format_rules import first_sentence
 from shared.models import StateTransition, Video, VideoState
 from shared.queue import enqueue_up_to
 
@@ -110,8 +111,12 @@ HOOK_WRAP_WIDTH = 26
 # chroma-keyed and overlaid on top of the video, not appended as its own
 # segment. Window matches the clip's own ~8s runtime.
 CTA_CHROMA_COLOR = "0x25FF0E"
-CTA_OVERLAY_START = 10.0
-CTA_OVERLAY_END = 18.0
+# Spec 0014, requirement 5: no call to action in the first 30 seconds - the first popup starts
+# at 40% of the video (cta_intro_window), never before CTA_OVERLAY_START. It used to run at
+# 10-18 s, asking for a like before the video had given a reason to stay.
+CTA_OVERLAY_START = 30.0
+CTA_OVERLAY_END = 38.0
+CTA_INTRO_FRACTION = 0.40
 # The source asset is a full 1920x1080 canvas where the actual visible
 # like/dislike/subscribe bar only occupies its middle ~59% width/~25%
 # height (the rest is chroma-key green) - scaling straight to the full
@@ -187,6 +192,20 @@ def _escape_drawtext(text: str) -> str:
 
 def _wrap_hook_text(text: str, width: int = HOOK_WRAP_WIDTH) -> str:
     return "\n".join(textwrap.wrap(text, width=width))
+
+
+def cta_intro_window(total_duration: float) -> tuple[float, float]:
+    """Spec 0014, requirement 5: the first like/subscribe popup starts at 40% of the video and
+    never before 30 s; it runs for the clip's own ~8 s."""
+    start = max(CTA_OVERLAY_START, CTA_INTRO_FRACTION * total_duration)
+    return start, start + CTA_CLIP_DURATION
+
+
+def shorts_hook_text(shorts_segment: str | None, title: str | None) -> str:
+    """Spec 0014, requirement 6: the Short's on-screen text from the first frame is its first
+    spoken sentence (the title only when the Short has no script)."""
+    sentence = first_sentence(shorts_segment)
+    return sentence or (title or "")
 
 
 async def _render_clip(
@@ -430,6 +449,7 @@ async def run_assembler() -> str | None:
             return None
         video = await session.get(Video, video_id)
         title = video.title
+        shorts_segment = video.shorts_segment
         manifest = video.assets_manifest
 
     # No DB session open below - rendering 15-25 scene clips plus concat/
@@ -492,7 +512,7 @@ async def run_assembler() -> str | None:
         # Intro overlay always runs first, writing straight to final_path_raw
         # unless a second (end-of-video) pass still needs to follow it.
         intro_out = video_dir / "video_cta_intro.mp4" if has_cta_scene else final_path_raw
-        await _overlay_cta(concat_path, intro_out, CTA_OVERLAY_START, CTA_OVERLAY_END)
+        await _overlay_cta(concat_path, intro_out, *cta_intro_window(total_duration))
         if has_cta_scene:
             # cta_line's own scene is the LAST entry in scene_durations (see
             # asset_gen) - anchor the popup to end exactly when the video
@@ -506,6 +526,7 @@ async def run_assembler() -> str | None:
 
     final_path = video_dir / "video.mp4"
     await _normalize_loudness(final_path_raw, final_path)
+    narrated_seconds = await _ffprobe_duration(final_path)  # spec 0014: checked by quality_gate
 
     # Per-scene, mirroring the long-form loop above - NOT one static image
     # held over the whole Shorts duration (found for real, 2026-08-25: a
@@ -532,7 +553,7 @@ async def run_assembler() -> str | None:
             shorts_clip_path,
             SHORTS_WIDTH,
             SHORTS_HEIGHT,
-            hook_text=title if i == 0 else None,
+            hook_text=shorts_hook_text(shorts_segment, title) if i == 0 else None,
         )
         shorts_clip_paths.append(shorts_clip_path)
 
@@ -572,6 +593,7 @@ async def run_assembler() -> str | None:
         fresh_video.video_path = f"{video_id}/video.mp4"
         fresh_video.shorts_video_path = f"{video_id}/shorts.mp4" if shorts_path else None
         fresh_video.ai_visual_ratio = ai_visual_ratio
+        fresh_video.narrated_seconds = narrated_seconds
         fresh_video.state = VideoState.ASSEMBLED
         fresh_video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
         session.add(
@@ -631,6 +653,7 @@ async def render_shorts_only(video_id) -> bool:
         shorts_scenes = (manifest.get("shorts") or {}).get("scenes") or []
         already = video.shorts_video_path
         title = video.title or ""
+        shorts_segment = video.shorts_segment
 
     if not shorts_scenes or already:
         logger.info(
@@ -645,7 +668,7 @@ async def render_shorts_only(video_id) -> bool:
         clip_path = video_dir / f"shorts_clip_{i}.mp4"
         visual = video_dir / scene["image"]
         audio = video_dir / scene["audio"]
-        hook = title if i == 0 else None
+        hook = shorts_hook_text(shorts_segment, title) if i == 0 else None
         # A borrowed visual is a still most of the time but not always:
         # _borrowable_still falls back to a clip when a video was sourced
         # entirely from footage, which is common on channels whose

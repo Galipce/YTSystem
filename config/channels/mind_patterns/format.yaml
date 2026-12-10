@@ -1,0 +1,7 @@
+# Spec 0014 - Mind Patterns' long-form format. The owner changes these numbers here (a deploy,
+# no code change). words: the script the narration reads, measured at ~188 words a minute;
+# minutes: the narrated video; tolerance: how far the narrated length may stray outside minutes
+# before the video is rejected after assembly.
+words: [660, 940]
+minutes: [3.5, 5.0]
+tolerance: 0.10

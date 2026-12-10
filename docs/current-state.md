@@ -80,6 +80,16 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0014 (format: length and hooks)** — home server, both channels stay paused:
+1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0033:
+   `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).
+2. `docker compose up -d --build` for every service (`shared/` changed; the assembler image now
+   carries `config/channels/`), then `docker compose stop uploader competitor_scout`.
+3. Nothing else: the ranges live in `config/channels/<slug>/format.yaml` (Mind Patterns 660–940
+   words / 3:30–5:00, Delta Ledger 1,600–2,300 / 9–13 min); a new range is an edit there plus a
+   deploy. Only scripts written after deploy are checked; the old `channels.script_*` length columns
+   are not read any more (B-23).
+
 **Deploy note, spec 0013 (topic discipline)** — home server, Mind Patterns stays paused:
 1. Before the merge (plan 0013, R-4) — **done 2026-12-10**: migration 0032 is applied on the live
    database (backup `~/ytsystem-pre0032-20261210.dump`), the dry-run mapped all 122 published

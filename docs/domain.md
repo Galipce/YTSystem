@@ -135,6 +135,16 @@ better place, one spec at a time.
   description (long-form, Short, each translation) carries `Source: <author> (<year>), <work>` from
   the list, added by the system; a break gets one rewrite, then the video is rejected and never
   uploads.
+- **BR-22 Format rules (spec 0014), for a channel with `config/channels/<slug>/format.yaml`
+  (Mind Patterns 660–940 words / 3:30–5:00, Delta Ledger 1,600–2,300 / 9–13 min):** checked by
+  code, no Claude request. The long-form script stays inside its word range; its first 75 words (the
+  first 30 seconds) hold no greeting or preamble, a first sentence of at most 20 words, and the
+  subject (Mind Patterns: the concept or an alias; Delta Ledger: the idea's main actor); the Short's
+  first sentence has at most 8 words and no filler opener, and it is the on-screen text from frame 0.
+  Any break gets one rewrite (all reasons together), then the video is rejected and replaced. The
+  assembled video's length may stray at most 10% outside the range, checked before VidPulse. The
+  first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
+  the mark (`videos.format_rules`) are checked.
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo

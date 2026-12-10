@@ -24,6 +24,7 @@ from shared.config import settings
 from sqlalchemy import func, select
 
 from shared.db import claim_oldest_video, get_channel, get_session
+from shared.format_rules import MARK, load_format, narrated_break
 from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
 from shared.llm_client import ClaudeCodeRefused, LLMClient
 from shared.models import StateTransition, Video, VideoState
@@ -322,7 +323,26 @@ async def _check_edit_coherence(video_id, video_dir: Path, assets_manifest: dict
     return True, "edit-coherence check unavailable (vision provider failing) - skipped, other gates still applied"
 
 
+def _narrated_length_break(video, slug: str) -> str | None:
+    """Spec 0014: why a marked video's narrated length is out of its channel's range, else None."""
+    if video.format_rules != MARK:
+        return None
+    fmt = load_format(slug) if slug else None
+    if fmt is None:
+        return None
+    if video.narrated_seconds is None:
+        logger.warning("quality_gate: %s carries the format mark but no narrated length - not checked", video.id)
+        return None
+    return narrated_break(fmt, video.narrated_seconds)
+
+
 async def run_quality_gate() -> dict | None:
+    async def start_replacement():
+        # A REJECTED video left the channel's production count without reaching review: refill
+        # the freed slot at once, under spec 0011's limits. One call site for both rejections
+        # (narrated length, spec 0014; VidPulse).
+        await trigger_idea_gen_if_room(video.channel_id)
+
     async with get_session() as session:
         # grace_seconds=6000 (100min) - see asset_gen's identical comment
         # / claim_oldest_video's docstring. This is the stage that
@@ -336,12 +356,32 @@ async def run_quality_gate() -> dict | None:
         if video_id is None:
             return None
         video = await session.get(Video, video_id)
+        channel = await get_channel(session, video.channel_id)
+        slug = channel.slug if channel else ""
 
+        # Spec 0014, requirement 3: a script written under the format rules is checked for its
+        # narrated length first - before any VidPulse request. An unmarked video (scripted
+        # before deploy) is never checked (requirement 7).
+        length_reason = _narrated_length_break(video, slug)
+        if length_reason is not None:
+            video.state = VideoState.REJECTED
+            video.claimed_at = None
+            session.add(StateTransition(
+                id=uuid.uuid4(), video_id=video.id, from_state=VideoState.ASSEMBLED, to_state=VideoState.REJECTED,
+                reason=f"quality_gate: {length_reason} (spec 0014) - replaced",
+            ))
+            await session.commit()
+
+    if length_reason is not None:
+        logger.warning("quality_gate: %s rejected - %s", video.id, length_reason)
+        await start_replacement()
+        return {"video_id": str(video.id), "passed": False, "reason": length_reason}
+
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
         video_bytes = (MEDIA_ROOT / video.video_path).read_bytes()
         ai_visual_ratio = video.ai_visual_ratio
         assets_manifest = video.assets_manifest
-        channel = await get_channel(session, video.channel_id)
-        slug = channel.slug if channel else ""
 
     video_dir = MEDIA_ROOT / str(video.id)
     coherence_passed, coherence_reason = await _check_edit_coherence(
@@ -516,7 +556,7 @@ async def run_quality_gate() -> dict | None:
         # active-production count without ever reaching PENDING_REVIEW -
         # see trigger_idea_gen_if_room's docstring. Refill the freed slot
         # right away instead of waiting for idea_gen's own 6h cron tick.
-        await trigger_idea_gen_if_room(video.channel_id)
+        await start_replacement()
     return {
         "video_id": str(video.id),
         "pulse_score": pulse_score,

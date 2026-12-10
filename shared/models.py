@@ -84,6 +84,9 @@ class Video(Base):
     concept_anchor: Mapped[str | None] = mapped_column(String(255), nullable=True)  # idea_gen: named psychological concept
     brief: Mapped[str | None] = mapped_column(Text, nullable=True)  # idea_gen output (concept/angle/hook, see prompts/idea_gen)
     script: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen output (narration text)
+    format_rules: Mapped[str | None] = mapped_column(String(16), nullable=True)  # spec 0014: script written under these format rules (shared.format_rules.MARK); NULL = before deploy, never checked
+    main_actor: Mapped[str | None] = mapped_column(String(120), nullable=True)  # spec 0014, Delta Ledger: the company/organization/person the anchor's claim is about
+    narrated_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)  # spec 0014: assembled long-form duration, checked by quality_gate
     unique_angle: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: the comparison/contrast/takeaway the script commits to, see docs/decisions/0019
     shorts_segment: Mapped[str | None] = mapped_column(Text, nullable=True)  # verbatim excerpt of `script` for the Shorts cut
     shorts_title: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen: Shorts-specific title, not the long-form title reused

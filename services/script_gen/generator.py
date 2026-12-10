@@ -1,5 +1,11 @@
 """Turns one IDEA-state video brief into a full narration script, per
-prompts/script_gen/v1.md. Processes the oldest pending brief first.
+prompts/script_gen/<slug>_v<n>.md. Processes the oldest pending brief first.
+
+Spec 0014: a channel with config/channels/<slug>/format.yaml has its script checked by code
+(shared/format_rules.py) - length, the first 30 seconds, the Shorts' first sentence. Any break
+gets one rewrite with every reason; still breaking, the video is REJECTED and replaced (spec
+0011). A passing script is marked (videos.format_rules) so later checks know it was written
+under these rules.
 """
 
 import logging
@@ -8,10 +14,13 @@ from pathlib import Path
 
 from sqlalchemy import select
 
+from shared import format_rules as F
+from shared.concepts import find as find_concept
+from shared.concepts import load_concepts
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
-from shared.queue import enqueue_up_to
+from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +28,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def _prompt_path(slug: str) -> Path:
-    return ROOT / "prompts" / "script_gen" / f"{slug}_v1.md"
+    # v2: spec 0014's format rules; a changed prompt is a new version file (docs/conventions.md).
+    v2 = ROOT / "prompts" / "script_gen" / f"{slug}_v2.md"
+    return v2 if v2.exists() else ROOT / "prompts" / "script_gen" / f"{slug}_v1.md"
 
 
 def _sources_path(slug: str) -> Path:
@@ -31,15 +42,11 @@ def _sources_path(slug: str) -> Path:
 # against - no point warning about angle #11 if the gate only looks at 10.
 RECENT_ANGLES_LOOKBACK = 10
 
-# Target/floor word counts are per-channel (channels.script_target_words_*,
-# channels.script_min_words_hard_floor) - Mind Patterns' were measured
-# from its own TTS voice at ~188 words/minute for a 7-9min target; the
-# hard floor specifically came from the youtube-strategist agent's
-# 2026-08-20 channel audit finding 5 of 11 live videos under 4:00 despite
-# the prompt-only target (prompt compliance alone had produced scripts as
-# short as 593 words/~3min with nothing blocking it). Delta Ledger's are
-# different (9-13min target per its own market research) - see
-# scripts/bootstrap_channels.py for both channels' real values.
+# A channel WITHOUT format.yaml keeps the old behaviour: target/floor word counts from
+# channels.script_target_words_* / script_min_words_hard_floor, retried toward the floor up to
+# MAX_LENGTH_RETRIES times (the 2026-08-20 audit found 5 of 11 live videos under 4:00 with a
+# prompt-only target). Both live channels have format.yaml since spec 0014; the columns are
+# dropped later (backlog B-23).
 MAX_LENGTH_RETRIES = 2
 
 
@@ -95,6 +102,27 @@ async def _recent_angles(session, exclude_id, channel_id) -> str:
     return "\n".join(f"- {a}" for a in angles)
 
 
+def _subject_names(slug: str, video) -> list[str]:
+    """What the opening must name (requirement 4): the concept's labels on a channel with a
+    concept list, the anchor's main actor otherwise (empty = nothing to name)."""
+    concepts = load_concepts(slug)
+    if concepts is not None:
+        concept = find_concept(concepts, video.concept_anchor)
+        return list(concept.labels) if concept else [video.concept_anchor or ""]
+    return [video.main_actor] if video.main_actor else []
+
+
+def format_breaks(result: dict, fmt: F.Format, subject_names: list[str]) -> list[str]:
+    """Every format rule this answer breaks (requirements 2, 4, 6) - code only."""
+    out = []
+    length = F.length_break(fmt, F.word_count(result.get("script")))
+    if length:
+        out.append(length)
+    out += F.opening_breaks(result.get("script"), subject_names)
+    out += F.shorts_breaks(result.get("shorts_segment"))
+    return out
+
+
 async def run_script_gen() -> str | None:
     async with get_session() as session:
         video_id = await claim_oldest_video(session, Video.state == VideoState.IDEA)
@@ -102,17 +130,24 @@ async def run_script_gen() -> str | None:
             return None
         video = await session.get(Video, video_id)
         channel = await get_channel(session, video.channel_id)
-        target_min = channel.script_target_words_min
-        target_max = channel.script_target_words_max
-        hard_floor = channel.script_min_words_hard_floor
+        fmt = F.load_format(channel.slug)
 
         recent_angles = await _recent_angles(session, video.id, video.channel_id)
 
+        format_section = ""
+        if fmt is not None:
+            format_section = (
+                f"## Format (checked by code - spec 0014)\n\n"
+                f"- `script` length: {fmt.words_min}-{fmt.words_max} words.\n"
+                + (f"- Main actor to name in the first 75 words: {video.main_actor}\n" if video.main_actor else "")
+                + "\n"
+            )
         user_prompt = (
             f"## Brief\n\n"
             f"Title: {video.title}\n"
             f"Concept anchor: {video.concept_anchor}\n"
             f"{video.brief}\n\n"
+            f"{format_section}"
             f"## Recently used angles/examples (last {RECENT_ANGLES_LOOKBACK} scripts) - "
             f"this video's angle AND its illustrative example/scenario must be genuinely "
             f"different from every one of these, not just a reworded version:\n"
@@ -121,66 +156,69 @@ async def run_script_gen() -> str | None:
         )
 
         client = LLMClient()
-        result_json = await client.generate_json(
-            prompt=user_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144,
-            effort="medium",
-        )
-        word_count = len(result_json["script"].split())
 
-        # Retry toward the hard floor rather than just logging - a soft
-        # warning here let 5 of 11 live Mind Patterns videos ship under
-        # 4:00 (see channel.script_min_words_hard_floor's comment above).
-        # Keeps the longest attempt seen even if every retry still
-        # undershoots, instead of discarding earlier progress.
-        attempt = 1
-        best_json, best_words = result_json, word_count
-        while best_words < hard_floor and attempt <= MAX_LENGTH_RETRIES:
-            logger.warning(
-                "script_gen: attempt %d was %d words (below the %d hard floor) for video %s - retrying",
-                attempt, best_words, hard_floor, video.id,
-            )
-            retry_prompt = (
-                f"{user_prompt}\n\n"
-                f"## Length correction\n\n"
-                f"Your previous attempt at this script was only {best_words} words - well short of "
-                f"the {target_min}-{target_max} word target ({hard_floor} words is "
-                f"the absolute minimum). Do not pad with filler or repetition - develop "
-                f"the concept with more genuine substance: a second angle, more concrete examples, a "
-                f"deeper walk-through of the mechanism. Hit the target length with real content."
-            )
-            result_json = await client.generate_json(
-                prompt=retry_prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144,
+        async def ask(prompt: str) -> dict:
+            return await client.generate_json(
+                prompt=prompt, schema=SCRIPT_SCHEMA, system=_system_prompt(channel.slug), max_tokens=6144,
                 effort="medium",
             )
-            word_count = len(result_json["script"].split())
-            if word_count > best_words:
-                best_json, best_words = result_json, word_count
-            attempt += 1
 
-        result_json, word_count = best_json, best_words
-        if not (target_min <= word_count <= target_max):
-            logger.warning(
-                "script_gen: %s words for video %s, outside the %d-%d target%s",
-                word_count, video.id, target_min, target_max,
-                "" if word_count >= hard_floor else " - still under the hard floor after retries, shipping best attempt",
-            )
+        result_json = await ask(user_prompt)
 
-        video.unique_angle = result_json["unique_angle"]
-        video.script = result_json["script"]
-        video.shorts_segment = result_json["shorts_segment"]
-        video.cta_line = result_json["cta_line"]
-        video.state = VideoState.SCRIPTED
-        video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
-        session.add(
-            StateTransition(
-                id=uuid.uuid4(),
-                video_id=video.id,
-                from_state=VideoState.IDEA,
-                to_state=VideoState.SCRIPTED,
-                reason=f"script_gen: angle={result_json['unique_angle']!r}, word_count={word_count}",
+        if fmt is not None:
+            names = _subject_names(channel.slug, video)
+            breaks = format_breaks(result_json, fmt, names)
+            if breaks:
+                # Requirement 2/4/6: one rewrite for every break together (AC-7).
+                logger.warning("script_gen: video %s breaks the format rules - one rewrite: %s", video.id, "; ".join(breaks))
+                result_json = await ask(
+                    f"{user_prompt}\n\n## Your previous script broke these rules - fix every one\n\n"
+                    + "\n".join(f"- {b}" for b in breaks)
+                    + "\n\nDo not pad with filler or repetition and do not cut the payoff: change the "
+                    "substance or the opening so every rule holds."
+                )
+                breaks = format_breaks(result_json, fmt, names)
+            if breaks:
+                video.state = VideoState.REJECTED
+                video.claimed_at = None
+                session.add(StateTransition(
+                    id=uuid.uuid4(), video_id=video.id, from_state=VideoState.IDEA, to_state=VideoState.REJECTED,
+                    reason="script_gen: format rules still broken after one rewrite (spec 0014) - replaced: "
+                    + "; ".join(breaks),
+                ))
+                await session.commit()
+                logger.warning("script_gen: video %s rejected - %s", video.id, "; ".join(breaks))
+                rejected = True
+            else:
+                video.format_rules = F.MARK
+                rejected = False
+            word_count = F.word_count(result_json["script"])
+        else:
+            rejected = False
+            result_json, word_count = await _legacy_length(ask, user_prompt, result_json, channel, video)
+
+        if not rejected:
+            video.unique_angle = result_json["unique_angle"]
+            video.script = result_json["script"]
+            video.shorts_segment = result_json["shorts_segment"]
+            video.cta_line = result_json["cta_line"]
+            video.state = VideoState.SCRIPTED
+            video.claimed_at = None  # release the claim now, not after grace_seconds - see Video.claimed_at's docstring
+            session.add(
+                StateTransition(
+                    id=uuid.uuid4(),
+                    video_id=video.id,
+                    from_state=VideoState.IDEA,
+                    to_state=VideoState.SCRIPTED,
+                    reason=f"script_gen: angle={result_json['unique_angle']!r}, word_count={word_count}",
+                )
             )
-        )
-        await session.commit()
+            await session.commit()
+
+    if rejected:
+        # Spec 0011: a gate rejection starts the replacement at once (under the limits).
+        await trigger_idea_gen_if_room(video.channel_id)
+        return None
     # Chained immediately, not left to originality_gate's own cron tick -
     # without this a video could sit SCRIPTED for hours even with a
     # completely idle originality_gate worker (found for real 2026-08-23,
@@ -193,3 +231,39 @@ async def run_script_gen() -> str | None:
         "check_originality", "originality_gate", 3, Video.state == VideoState.SCRIPTED, Video.originality_score.is_(None)
     )
     return str(video.id)
+
+
+async def _legacy_length(ask, user_prompt: str, result_json: dict, channel, video) -> tuple[dict, int]:
+    """The pre-0014 behaviour for a channel without format.yaml: retry toward the hard floor
+    and keep the longest attempt, then ship it (a warning only)."""
+    target_min = channel.script_target_words_min
+    target_max = channel.script_target_words_max
+    hard_floor = channel.script_min_words_hard_floor
+    word_count = len(result_json["script"].split())
+    attempt = 1
+    best_json, best_words = result_json, word_count
+    while best_words < hard_floor and attempt <= MAX_LENGTH_RETRIES:
+        logger.warning(
+            "script_gen: attempt %d was %d words (below the %d hard floor) for video %s - retrying",
+            attempt, best_words, hard_floor, video.id,
+        )
+        result_json = await ask(
+            f"{user_prompt}\n\n"
+            f"## Length correction\n\n"
+            f"Your previous attempt at this script was only {best_words} words - well short of "
+            f"the {target_min}-{target_max} word target ({hard_floor} words is "
+            f"the absolute minimum). Do not pad with filler or repetition - develop "
+            f"the concept with more genuine substance: a second angle, more concrete examples, a "
+            f"deeper walk-through of the mechanism. Hit the target length with real content."
+        )
+        word_count = len(result_json["script"].split())
+        if word_count > best_words:
+            best_json, best_words = result_json, word_count
+        attempt += 1
+    if not (target_min <= best_words <= target_max):
+        logger.warning(
+            "script_gen: %s words for video %s, outside the %d-%d target%s",
+            best_words, video.id, target_min, target_max,
+            "" if best_words >= hard_floor else " - still under the hard floor after retries, shipping best attempt",
+        )
+    return best_json, best_words

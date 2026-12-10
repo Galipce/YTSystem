@@ -42,6 +42,8 @@ MAX_LENGTH = {"CLIENT_ID": 255, "CLIENT_SECRET": 255, "PLAYLIST_ID": 64, "PROXY_
 # Per-channel constants. Mind Patterns' script lengths were measured at
 # ~188 words/minute for its 7-9 min target; Delta Ledger's come from its
 # own market research (data/strategy_report_2026-08-20.md §4.5/§5.2).
+# The script_* length values below are superseded by config/channels/<slug>/format.yaml (spec 0014):
+# script_gen no longer reads them for a channel that has the file. Dropped later (backlog B-23).
 CHANNELS: dict[str, dict] = {
     "mind_patterns": {
         "name": "Mind Patterns",

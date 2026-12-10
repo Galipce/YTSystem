@@ -484,6 +484,7 @@ async def test_a_temporary_failure_keeps_the_video_and_starts_nothing(db):
         "services/metadata_gen/generator.py",  # reached review / metadata blocked
         "services/originality_gate/checker.py",
         "services/quality_gate/generator.py",
+        "services/script_gen/generator.py",    # spec 0014: format rules still broken after one rewrite (plan R-1)
     }
 
 
