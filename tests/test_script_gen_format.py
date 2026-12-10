@@ -155,6 +155,14 @@ async def test_delta_idea_without_main_actor_breaks(env):
     assert "no main actor" in reasons[0]
 
 
+async def test_mind_patterns_alias_in_opening_passes(env):
+    # VERIFY F-1: the pipeline hands the concept's aliases to the opening rule, not only its name.
+    await env.add("mind_patterns", anchor="Sunk Cost Fallacy")
+    _, claude, video, _ = await env.run([answer(mp_script(opening="The sunk cost effect keeps you in a job you hate."))])
+    assert len(claude.prompts) == 1
+    assert video.state == VideoState.SCRIPTED and video.format_rules == F.MARK
+
+
 async def test_every_break_in_one_rewrite(env):
     await env.add("mind_patterns")
     bad = answer(mp_script(600, opening="Welcome back, today we're going to talk about why you stay."),
