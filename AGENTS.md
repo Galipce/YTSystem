@@ -11,6 +11,9 @@ docker-compose on a VPS. Goals and the zero-cost principle: `docs/domain.md`. Li
 **Start work** with `/new-feature` in lite (it chains the segments and asks at each gate) or with
 `/analyze` in strict (one segment per role). Segment commands always stop (`workflows/segments.md`).
 **Language: chat=tr · docs=en** — bootstrap sets `chat=<xx> · docs=<xx>`; protocol fields stay English (`docs/conventions.md`).
+Every chat message to the owner is in Turkish — status notes, questions, summaries, handoffs —
+even when the skill prompt, the subagent report or the tool output is English; only a report
+pasted verbatim, protocol fields and command names stay English. Files stay English.
 
 ## Invariant rules (these survive bootstrap — never delete or weaken them)
 
