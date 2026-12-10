@@ -20,7 +20,9 @@ def local(dt):
 
 def test_mind_patterns_calendar_is_the_specs():
     assert MP == C.Calendar(frozenset({0, 2, 4}), 19, 1)
-    assert C.load_calendar("delta_ledger") is None  # no file: the daily rhythm (AC-5)
+    # Plan 0017, A-3: Delta Ledger has its own calendar since spec 0017 (Tue/Thu 19:00, Short a day
+    # later); a channel without the file keeps the daily rhythm (AC-5, tests/test_uploader_calendar.py).
+    assert C.load_calendar("delta_ledger") == C.Calendar(frozenset({1, 3}), 19, 1)
 
 
 def test_missing_config_folder_raises(tmp_path):

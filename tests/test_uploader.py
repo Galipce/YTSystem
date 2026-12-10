@@ -70,7 +70,7 @@ async def test_next_publish_at_falls_back_to_nearest_upcoming_slot_with_no_prior
 
 
 @pytest.mark.asyncio
-async def test_each_channel_publishes_at_its_own_prime_hour():
+async def test_each_channel_publishes_at_its_own_prime_hour(delta_ledger_without_calendar):
     """Delta Ledger is business news read before/during work; Mind
     Patterns is an evening unwind. Same code path, different hour."""
     session = _FakeScalarSession(None)

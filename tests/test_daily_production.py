@@ -815,7 +815,7 @@ async def test_scheduled_ahead_holds_a_calendar_channel(db, caplog):
     assert await trigger(ch, now=NOW + timedelta(days=3)) == 1  # two went public: room again
 
 
-async def test_channel_without_calendar_not_held_by_schedule(db):
+async def test_channel_without_calendar_not_held_by_schedule(db, delta_ledger_without_calendar):
     ch = await db.channel("delta_ledger")  # no calendar.yaml
     await _scheduled(db, ch, 5, NOW + timedelta(days=2))
     assert await trigger(ch) == 1

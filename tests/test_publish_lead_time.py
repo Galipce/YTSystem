@@ -89,7 +89,7 @@ async def test_uploader_short_respects_lead(env, clock, now, expected):  # noqa:
     (et(2026, 12, 11, 6), et(2026, 12, 11, 7)),  # Delta Ledger publishes at 07:00 ET: exactly 60 min
     (et(2026, 12, 11, 6, 0, 1), et(2026, 12, 12, 7)),  # 1 s short: the next day
 ])
-async def test_daily_long_form_and_short_lead_boundary(env, clock, now, expected):  # noqa: F811
+async def test_daily_long_form_and_short_lead_boundary(env, clock, now, expected, delta_ledger_without_calendar):  # noqa: F811
     assert C.load_calendar("delta_ledger") is None
     clock["now"] = now
     ch = await env.channel("delta_ledger")
@@ -103,7 +103,8 @@ async def test_daily_long_form_and_short_lead_boundary(env, clock, now, expected
     (60, et(2026, 12, 12, 7)),  # today's 07:00 is 30 min ahead: the next day
     (0, et(2026, 12, 11, 7)),  # lead 0: today's rule, strictly after now
 ])
-async def test_daily_taken_slot_inside_lead_moves_a_day(env, clock, monkeypatch, lead_minutes, expected):  # noqa: F811
+async def test_daily_taken_slot_inside_lead_moves_a_day(env, clock, monkeypatch, lead_minutes, expected,
+                                                       delta_ledger_without_calendar):  # noqa: F811
     monkeypatch.setattr(settings, "publish_lead_minutes", lead_minutes)
     clock["now"] = et(2026, 12, 11, 6, 30)
     ch = await env.channel("delta_ledger")
@@ -118,7 +119,8 @@ async def test_daily_taken_slot_inside_lead_moves_a_day(env, clock, monkeypatch,
     # fall back (2026-11-01): 07:00 EST is 24.5 h after 07:30 EDT the day before - far enough
     (et(2026, 10, 31, 7, 30), et(2026, 11, 1, 7)),
 ])
-async def test_daily_lead_is_elapsed_time_across_dst(env, clock, monkeypatch, now, expected):  # noqa: F811
+async def test_daily_lead_is_elapsed_time_across_dst(env, clock, monkeypatch, now, expected,
+                                                     delta_ledger_without_calendar):  # noqa: F811
     """Review r1, Low-1: the lead is real elapsed time, not New York wall-clock time."""
     monkeypatch.setattr(settings, "publish_lead_minutes", 1440)
     clock["now"] = now
