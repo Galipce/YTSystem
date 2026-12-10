@@ -149,8 +149,8 @@ better place, one spec at a time.
   first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
   the mark (`videos.format_rules`) are checked.
 - **BR-23 Publishing calendar (spec 0015), for a channel with `config/channels/<slug>/calendar.yaml`
-  (Mind Patterns: long-form Monday, Wednesday, Friday 19:00 New York time; each Short the day after
-  its long-form):** a long-form upload takes the first calendar slot after the furthest one already
+  (Mind Patterns: long-form Monday, Wednesday, Friday 19:00 New York time; Delta Ledger: Tuesday and
+  Thursday 19:00, spec 0017; each Short the day after its long-form):** a long-form upload takes the first calendar slot after the furthest one already
   taken and after now - a missed day stays empty; a Short follows its own long-form and is never
   sent before it. Nothing new starts while 3 long-form videos are on YouTube with a publish time
   still ahead (`SCHEDULED_AHEAD_LIMIT`). Every slot, on a calendar channel or a daily one, is at
@@ -159,7 +159,26 @@ better place, one spec at a time.
   video" on a Short cannot be set through the API: every Short uploaded since deploy gets one
   Telegram reminder once it is public and stays on the dashboard's `/related-videos` list until
   the owner marks it set. The Short's description still ends with "Full video: <long-form
-  address>".
+  address>" (on Delta Ledger followed by its "Sources:" block, BR-24).
+- **BR-24 Delta Ledger topic discipline (spec 0017), for a channel with
+  `config/channels/<slug>/actors.yaml` (today Delta Ledger):** every idea names one main actor;
+  names match after case, punctuation, a leading "The" and one trailing corporate suffix (Inc, Corp,
+  Corporation, Co, Company, Ltd, LLC, PLC, Group, Holdings) are ignored, plus the owner's
+  `same_actor` groups. An idea repeating the main actor of the channel's last 8 long-form videos —
+  newest first: in production, review, approved or scheduled, then published by publish date; a
+  rejected video never counts, a Short shares its long-form's actor, "no single actor" never counts —
+  is refused before any script, retried once, then the channel waits for the next idea cron slot
+  (logged, no Telegram). Published long-form videos get their main actor once
+  (`scripts/map_actors.py`: owner's `overrides` win, then the pipeline's own, then Claude — at most
+  3 requests at deploy, at most 1 per later import, none when nothing new came in). Every long-form
+  title variant names the main actor within its first 4 words, no title or Shorts title says
+  "quietly", and no variant opens with the same 3 words as one of the last 15 long-form titles. Every
+  script lists at least 3 distinct named sources ("publisher, document"; fewer is a format break);
+  the system — never the metadata model — ends every description (long-form, Short, each
+  translation, in English) with exactly that "Sources:" block, after the chapters and links. A break
+  gets one rewrite, then the video is rejected and replaced; the uploader re-checks the actor,
+  "quietly" and the block (not the 15-title window). The owner checks the sources themselves at
+  review, where the description shows the block.
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo

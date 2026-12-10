@@ -321,7 +321,7 @@ async def _setup(args, all_keys, refused, session_factory, client_factory, listi
                 continue
             url = f"https://www.youtube.com/{handle}"
             try:
-                rows = import_published.list_published(url, **({"listing": listing} if listing else {}))
+                rows = import_published.list_published_with_kind(url, **({"listing": listing} if listing else {}))
             except Exception as exc:
                 print(f"{slug}: import failed - {type(exc).__name__}; nothing imported")
                 rc = 1
@@ -332,7 +332,38 @@ async def _setup(args, all_keys, refused, session_factory, client_factory, listi
             undated = sum(1 for r in rows if r[2] is None)
             print(f"{slug}: {len(rows)} published videos found, {added} new imported, {undated} without a date")
             await _map_new_imports(slug, channel_id, session_factory)
+            await _map_new_actors(slug, channel_id, session_factory, added)
     return rc
+
+
+async def _map_new_actors(slug: str, channel_id, session_factory, added: int, classify=None) -> None:
+    """Spec 0017, requirement 3: a channel with actor rules gives every newly imported
+    long-form video its main actor - no Claude request when nothing new came in, at most one
+    otherwise (the rest waits for the next run, or `python -m scripts.map_actors <slug>`).
+    A failure never undoes the import."""
+    from scripts import map_actors
+    from shared.actors import load_actor_rules
+    from shared.notify import notify_telegram
+
+    rules = load_actor_rules(slug)
+    if rules is None or not added:
+        return
+    rerun = f"python -m scripts.map_actors {slug}"
+    try:
+        async with session_factory() as session:
+            report = await map_actors.map_channel(
+                session, SimpleNamespace(id=channel_id), rules, classify or map_actors.claude_classify, max_requests=1,
+            )
+            await session.commit()
+    except Exception as exc:
+        print(f"{slug}: main-actor mapping failed - {type(exc).__name__}: {exc}; run: {rerun}")
+        await notify_telegram(f"⚠️ YTSystem {slug}: main-actor mapping after the import failed "
+                              f"({type(exc).__name__}) - new videos count as no single actor until `{rerun}`")
+        return
+    print(f"{slug}: main actors mapped ({report.requests} Claude request), {report.unmapped_left} left unmapped")
+    if report.unmapped_left:
+        await notify_telegram(f"⚠️ YTSystem {slug}: {report.unmapped_left} published videos have no main actor after "
+                              f"the import - they count as no single actor until `{rerun}`")
 
 
 async def _map_new_imports(slug: str, channel_id, session_factory, classify=None) -> None:

@@ -64,11 +64,26 @@ def long_title(video) -> str:
     return video.metadata_titles[0]["text"]
 
 
+def _sources_split(video, description: str) -> tuple[str, str | None]:
+    """Spec 0017: a description that ends with the system's "Sources:" block keeps it last -
+    what the system appends goes before it. Only a video that carries sources (Delta Ledger)
+    has a block; every other description is returned unchanged (byte for byte as before)."""
+    if not getattr(video, "sources", None):
+        return description, None
+    from shared.actors import split_sources
+
+    return split_sources(description)
+
+
+def _with_block(text: str, block: str | None) -> str:
+    return f"{text}\n\n{block}" if block else text
+
+
 def long_description(video) -> str:
-    description = video.metadata_description
+    description, block = _sources_split(video, video.metadata_description)
     if video.metadata_chapters:
         description = f"{description}\n\n{chapter_lines(video.metadata_chapters)}"
-    return description
+    return _with_block(description, block)
 
 
 def short_title(video) -> str:
@@ -76,11 +91,11 @@ def short_title(video) -> str:
 
 
 def short_description(video, youtube_video_id: str | None = None) -> str:
-    description = video.shorts_description or video.shorts_segment
+    description, block = _sources_split(video, video.shorts_description or video.shorts_segment)
     video_id = youtube_video_id if youtube_video_id is not None else video.youtube_video_id
     if video_id:
         description = f"{description}\n\nFull video: https://youtube.com/watch?v={video_id}"
-    return f"{description}\n\n#Shorts"
+    return _with_block(f"{description}\n\n#Shorts", block)
 
 
 def short_tags(video) -> list[str]:
@@ -160,14 +175,65 @@ def policy_breaks(video, concept, youtube_video_id: str | None = None) -> list[B
     return out
 
 
-def hard_breaks(video, youtube_video_id: str | None = None, include_localizations: bool = True, concept=OFF) -> list[Break]:
+@dataclass(frozen=True)
+class Topic:
+    """Spec 0017's rules for one video on a channel with actor rules (Delta Ledger).
+    `recent_titles`: the channel's last 15 long-form titles - empty at upload (plan R-5)."""
+    actor: str | None
+    sources: tuple[str, ...]
+    recent_titles: tuple[str, ...] = ()
+    rules: object = None  # shared.actors.ActorRules
+
+
+MARK_0017 = "0017"
+
+
+def actor_breaks(video, topic: Topic, youtube_video_id: str | None = None) -> list[Break]:
+    """Requirement 4: every long-form variant names the main actor within its first 4 words,
+    no title says "quietly", no variant opens with the first 3 words of a recent title;
+    requirement 5: at least 3 distinct sources, and the long-form, Short and every translated
+    description end with exactly the script's "Sources:" block."""
+    from shared import actors as A
+
+    out: list[Break] = []
+    openings = {A.opening(t): t for t in reversed(topic.recent_titles[:A.TITLE_WINDOW]) if A.opening(t)}
+    for i, variant in enumerate(video.metadata_titles or []):
+        field, text = f"title_variants[{i}].text", variant.get("text") or ""
+        if not A.actor_in_first_words(text, topic.actor, topic.rules):
+            out.append(Break(field, f'does not name the main actor ("{topic.actor}") within its first {A.ACTOR_WITHIN} words'))
+        if A.has_banned_word(text):
+            out.append(Break(field, f'contains "{A.BANNED_WORD}"'))
+        if A.opening(text) in openings:
+            out.append(Break(field, f'opens with the same {A.OPENING_WORDS} words as a recent title ("{openings[A.opening(text)]}")'))
+    if A.has_banned_word(video.shorts_title):
+        out.append(Break("shorts_title", f'contains "{A.BANNED_WORD}"'))
+    lines = list(topic.sources)
+    if len(lines) < A.SOURCES_MIN:
+        out.append(Break("sources", f"{len(lines)} distinct sources, at least {A.SOURCES_MIN}"))
+    descriptions = [
+        ("description", long_description(video)),
+        ("shorts_description", short_description(video, youtube_video_id or video.youtube_video_id or PLACEHOLDER_VIDEO_ID)),
+    ] + [(f"localizations.{lang}.description", entry.get("description") or "")
+         for lang, entry in sorted((video.localizations or {}).items())]
+    for field, text in descriptions:
+        problem = A.sources_problem(text, lines)
+        if problem:
+            out.append(Break(field, problem))
+    return out
+
+
+def hard_breaks(video, youtube_video_id: str | None = None, include_localizations: bool = True, concept=OFF,
+                topic: Topic | None = None) -> list[Break]:
     """Everything YouTube would reject, on the text it would receive. The
     uploader leaves the translations out: a breaking language is not sent,
     it never blocks the upload (spec 0008, amended M-2). With a `concept`
-    (spec 0013) the channel's topic rules are added - translations included."""
+    (spec 0013) the channel's topic rules are added - translations included;
+    with a `topic` (spec 0017) the main actor, title and sources rules."""
     out: list[Break] = []
     if concept is not OFF:
         out += policy_breaks(video, concept, youtube_video_id)
+    if topic is not None:
+        out += actor_breaks(video, topic, youtube_video_id)
     for i, variant in enumerate(video.metadata_titles or []):
         out += _title_breaks(f"title_variants[{i}].text", variant.get("text") or "")
     out += _description_breaks("description", long_description(video))
@@ -221,11 +287,12 @@ def channel_warnings(video) -> list[Break]:
     return out
 
 
-def validate(video, now: datetime | None = None, concept=OFF) -> dict:
+def validate(video, now: datetime | None = None, concept=OFF, topic: Topic | None = None) -> dict:
     """The stored result: passed / warnings / blocked, with every break named.
     Under topic discipline (spec 0013) it also names the concept, so the uploader
-    knows to check the topic rules again before sending."""
-    hard = [str(b) for b in hard_breaks(video, concept=concept)]
+    knows to check the topic rules again before sending; under spec 0017 it
+    records "topic": "0017" for the same reason."""
+    hard = [str(b) for b in hard_breaks(video, concept=concept, topic=topic)]
     warnings = [str(b) for b in channel_warnings(video)]
     status = "blocked" if hard else ("warnings" if warnings else "passed")
     result = {
@@ -236,4 +303,6 @@ def validate(video, now: datetime | None = None, concept=OFF) -> dict:
     }
     if concept is not OFF:
         result["concept"] = concept.name if concept is not None else None
+    if topic is not None:
+        result["topic"] = MARK_0017
     return result

@@ -14,6 +14,12 @@ sub-niche in the concept's area) and refused before any script, retried once, th
 waits for the next idea cron slot (`channels.idea_refused_until`). The stored `concept_anchor` is
 the list's canonical name and the brief's source comes from the list (`shared/concepts.py`).
 
+Spec 0017 (a channel with `actors.yaml`, today Delta Ledger, prompt v3): the request lists the main
+actors of the channel's last 8 long-form videos; an idea that names no main actor or repeats one
+(`shared/actors.py` matching, the owner's `same_actor` groups included) is refused before any
+script, retried once, then the channel waits for the next idea cron slot - logged, no Telegram.
+The prompt is the channel's highest `prompts/idea_gen/<slug>_v<n>.md`.
+
 Writes a new `videos` row in state `IDEA` + a `state_transitions` row.
 
 Runs as its own arq worker on the `idea_gen` queue (see

@@ -154,7 +154,9 @@ def test_the_schema_asks_for_a_keyword_per_variant():
     assert item["required"] == ["text", "keyword", "rationale"]
     # Plan 0013, A-2: Mind Patterns moved to v3 (concept-first titles, spec 0013), which keeps
     # `keyword` and the limits - see tests/test_concept_policy_metadata.py.
-    assert metadata_gen._prompt_path("delta_ledger").name == "delta_ledger_v2.md"
+    # Plan 0017, A-1: Delta Ledger moved to v3 (actor titles, the system's Sources block); v2 stays in place.
+    assert metadata_gen._prompt_path("delta_ledger").name == "delta_ledger_v3.md"
+    assert (metadata_gen._prompt_path("delta_ledger").parent / "delta_ledger_v2.md").exists()
 
 
 @pytest.mark.parametrize("slug", ["mind_patterns", "delta_ledger"])

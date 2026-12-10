@@ -29,8 +29,17 @@ def dl_script(n=1800, opening="Everyone says Nvidia cannot lose this year."):
     return f"{opening} {body(n - F.word_count(opening))}"
 
 
-def answer(script, shorts="You stayed because you already paid. The full video explains why."):
-    return {"unique_angle": "a", "script": script, "shorts_segment": shorts, "cta_line": "Subscribe if this helped."}
+def answer(script, shorts="You stayed because you already paid. The full video explains why.", sources=None):
+    out = {"unique_angle": "a", "script": script, "shorts_segment": shorts, "cta_line": "Subscribe if this helped."}
+    if sources is not None:
+        out["sources"] = sources
+    return out
+
+
+# Plan 0017, R-1 (A-2): a Delta Ledger script names at least 3 distinct sources (spec 0017).
+DL_SOURCES = [{"publisher": "Nvidia", "document": "FY2026 Q3 10-Q"},
+              {"publisher": "TSMC", "document": "Q3 2026 earnings call"},
+              {"publisher": "U.S. Census Bureau", "document": "Annual Capital Expenditures Survey 2025"}]
 
 
 class FakeClaude:
@@ -126,7 +135,8 @@ async def test_mind_patterns_length_bounds(env, n, rewrites):
 @pytest.mark.parametrize("n, ok", [(1599, False), (1600, True), (2300, True), (2301, False)])
 async def test_delta_ledger_length_bounds(env, n, ok):
     await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
-    _, claude, video, _ = await env.run([answer(dl_script(n)), answer(dl_script(n))])
+    _, claude, video, _ = await env.run([answer(dl_script(n), sources=DL_SOURCES),
+                                         answer(dl_script(n), sources=DL_SOURCES)])
     assert "1600-2300 words" in claude.prompts[0] and "Main actor to name in the first 75 words: Nvidia" in claude.prompts[0]
     assert video.state == (VideoState.SCRIPTED if ok else VideoState.REJECTED)
     assert len(claude.prompts) == (1 if ok else 2)
@@ -200,9 +210,11 @@ async def test_passing_script_is_marked(env):
 
 
 def test_both_channels_use_the_v2_script_prompt():
-    for slug in ("mind_patterns", "delta_ledger"):
+    # Plan 0017, A-1: Delta Ledger moved to v3 (its sources, spec 0017); its v1 and v2 stay in place.
+    for slug, version in (("mind_patterns", 2), ("delta_ledger", 3)):
         path = script_gen._prompt_path(slug)
-        assert path.name == f"{slug}_v2.md" and (path.parent / f"{slug}_v1.md").exists()
+        assert path.name == f"{slug}_v{version}.md"
+        assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))
         text = path.read_text(encoding="utf-8")
         assert "first 75 words" in text and "at most 8 words" in text
 

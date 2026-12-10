@@ -142,7 +142,9 @@ async def test_policy_break_fixed_by_the_rewrite_passes(monkeypatch):
 
 async def test_mind_patterns_uses_the_v3_prompt():
     assert metadata_gen._prompt_path("mind_patterns").name == "mind_patterns_v3.md"
-    assert metadata_gen._prompt_path("delta_ledger").name == "delta_ledger_v2.md"
+    # Plan 0017, A-1: Delta Ledger moved to v3 (actor titles, the system's Sources block); v2 stays in place.
+    assert metadata_gen._prompt_path("delta_ledger").name == "delta_ledger_v3.md"
+    assert (metadata_gen._prompt_path("delta_ledger").parent / "delta_ledger_v2.md").exists()
     text = metadata_gen._prompt_path("mind_patterns").read_text(encoding="utf-8")
     assert "Sunk Cost Fallacy: Why You Stay in a Job You Hate" in text
     assert 'Never write a\n  line that starts with "Source:"' in text

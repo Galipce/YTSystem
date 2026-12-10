@@ -86,7 +86,7 @@ staleness_rule: >
 # videos (CLAUDE.md section 2's originality requirement).
 format_reference_channels:
   - name: Economy Media
-    style_notes: "133K-sub outlier (12-17.6x view/sub ratio on AI-economy videos) - 'Why [named actor] [surprising action]' question titles, 'quietly' framing, 8-13min faceless VO + data-graphic montage. The clearest proof this format works at small scale - study pacing/structure only, never its ~35% broadcast-clip usage (CLAUDE.md section 2 - own graphics/documents instead)."
+    style_notes: "133K-sub outlier (12-17.6x view/sub ratio on AI-economy videos) - 'Why [named actor] [surprising action]' question titles, 8-13min faceless VO + data-graphic montage. The clearest proof this format works at small scale - study pacing/structure only, never its ~35% broadcast-clip usage (CLAUDE.md section 2 - own graphics/documents instead)."
   - name: How Money Works
     style_notes: "1.74M subs, system-explainer framing, longer-form (17-22min) once a channel has real authority built up"
   - name: GEN

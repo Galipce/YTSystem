@@ -80,6 +80,25 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0017 (Delta Ledger topic discipline, titles, sources and calendar)** - home
+server, Delta Ledger stays placeholder or paused:
+1. `git pull`, then `docker compose build` **before** the migration, then
+   `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0035:
+   `videos.sources`, `published_videos.kind`, `.main_actor`, `.main_actor_mapped_by` - all
+   nullable), then `docker compose up -d` and `docker compose stop uploader competitor_scout`;
+   rebuild `channel_setup` too (`--profile tools`, it now carries `scripts/map_actors.py`).
+2. If Delta Ledger's YouTube keys are in place: re-run the import first, so every imported row gets
+   its kind (`... channel_setup python -m scripts.bootstrap_channels --import-published`). Then
+   `... channel_setup python -m scripts.map_actors delta_ledger --show` - count the long-form rows;
+   above 180 (3 requests x 60 titles) tell the owner before the real run. Then
+   `... channel_setup python -m scripts.map_actors delta_ledger` (at most 3 Claude requests) and
+   `--show` again for the owner's readable mapping. Without the keys the mapping runs at the first
+   import instead.
+3. The owner's corrections and same-actor groups live in `config/channels/delta_ledger/actors.yaml`;
+   the calendar (Tue/Thu 19:00 New York, Short the day after) in `calendar.yaml` - both an edit plus a
+   deploy. Delta Ledger videos already in review or approved keep their metadata; a video in
+   production without `sources` is rejected at metadata before any Claude request and replaced.
+
 **Deploy note, spec 0016 (lead time before a publish slot)** - home server: no migration.
 `git pull`, `docker compose up -d --build`, then `docker compose stop uploader competitor_scout`.
 `PUBLISH_LEAD_MINUTES` in `.env` is optional (default 60, whole minutes 0-1440; any other value

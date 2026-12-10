@@ -188,7 +188,7 @@ async def test_short_without_long_form_never_reaches_youtube(env):
 # --- AC-5: a channel without a calendar keeps its daily slots -----------------------------------
 
 
-async def test_channel_without_calendar_keeps_daily_slots(env):
+async def test_channel_without_calendar_keeps_daily_slots(env, delta_ledger_without_calendar):
     ch = await env.channel("delta_ledger")
     first, second = await env.video(ch), await env.video(ch)
     for video_id in (first, second):

@@ -1,0 +1,9 @@
+# Spec 0017 (requirement 6) - Delta Ledger's publishing calendar, on spec 0015's mechanism: at
+# most 2 long-form videos a week for the pilot. Times are New York local time. The owner changes
+# these here (a deploy, no code change).
+# long_form: the weekdays and hour a long-form video comes out; shorts_offset_days: a Short comes
+# out this many days after its own long-form, at the same hour.
+long_form:
+  weekdays: [tue, thu]
+  hour: 19
+shorts_offset_days: 1

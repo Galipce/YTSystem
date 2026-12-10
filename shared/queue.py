@@ -113,7 +113,8 @@ def next_idea_slot(now: datetime) -> datetime:
 
 async def _concept_hold(session, channel, now: datetime) -> str | None:
     """Spec 0013: the wait after two refused ideas, then "no unused concept left". Neither
-    spends a Claude request. A channel without a concept list is never held here."""
+    spends a Claude request. The wait also holds a channel without a concept list whose ideas were
+    refused twice for a recent main actor (spec 0017); only "no unused concept left" needs the list."""
     from shared.concepts import unused_concepts
 
     until = channel.idea_refused_until

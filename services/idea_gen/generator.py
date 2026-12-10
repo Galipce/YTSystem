@@ -1,10 +1,11 @@
-"""Generates one daily video brief for one channel, per
-prompts/idea_gen/<slug>_v2.md (or _v1.md when the channel has no v2). Reads real trend/policy signals + the last
+"""Generates one daily video brief for one channel, per the channel's highest
+prompts/idea_gen/<slug>_v<n>.md. Reads real trend/policy signals + the last
 N briefs (to avoid repeats) + the trusted-concept grounding list, and asks
 Claude for a structured brief (CLAUDE.md section 6.1 originality intent).
 """
 
 import logging
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,6 +15,8 @@ from sqlalchemy import select
 
 from shared.concepts import AREAS, Concept, active_sub_niches, load_concepts, unused_concepts
 from shared.concepts import find as find_concept
+from shared.actors import WINDOW as ACTOR_WINDOW
+from shared.actors import load_actor_rules, recent_long_form, repeated_actor
 from shared.db import get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.queue import enqueue_up_to, next_idea_slot, production_hold
@@ -38,10 +41,12 @@ PUBLISHED_TITLES_LIMIT = 200
 
 
 def _prompt_path(slug: str) -> Path:
-    # v2: only the offered unused concepts, narrowed areas (spec 0013) - for a channel that has
-    # one; a changed prompt is a new version file (docs/conventions.md, review round 1, L-4).
-    v2 = ROOT / "prompts" / "idea_gen" / f"{slug}_v2.md"
-    return v2 if v2.exists() else ROOT / "prompts" / "idea_gen" / f"{slug}_v1.md"
+    # The channel's highest version: a changed prompt is a new version file (docs/conventions.md,
+    # spec 0013 review round 1, L-4) - Mind Patterns v2 (spec 0013), Delta Ledger v3 (spec 0017).
+    folder = ROOT / "prompts" / "idea_gen"
+    versions = [int(m.group(1)) for p in folder.glob(f"{slug}_v*.md")
+                if (m := re.fullmatch(rf"{re.escape(slug)}_v(\d+)\.md", p.name))]
+    return folder / f"{slug}_v{max(versions, default=1)}.md"
 
 
 def _sources_path(slug: str) -> Path:
@@ -255,6 +260,27 @@ def _refusal(brief: dict, concepts: list[Concept], unused: list[Concept], sub_ni
     return None
 
 
+def _recent_actors_context(recent: list[tuple[str | None, str]]) -> str:
+    """Spec 0017: the actors this idea may not use (the channel's last long-form videos)."""
+    actors = list(dict.fromkeys(a for a, _ in recent if a))
+    actor_lines = "\n".join(f"- {a}" for a in actors) or "(none)"
+    return (
+        f"## Recent main actors - the channel's last {ACTOR_WINDOW} long-form videos; your main actor must be none of these\n"
+        f"{actor_lines}\n\n"
+    )
+
+
+def _actor_refusal(brief: dict, recent: list[tuple[str | None, str]], rules) -> str | None:
+    """Why this idea is refused before any script is written (spec 0017, requirement 2)."""
+    actor = (brief.get("main_actor") or "").strip()
+    if not actor:
+        return "no main actor named"
+    repeat = repeated_actor(actor, recent, rules)
+    if repeat is not None:
+        return f"main actor {actor} is the same as one of the last {ACTOR_WINDOW} long-form videos ({repeat})"
+    return None
+
+
 async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> str | None:
     async with get_session() as session:
         # Spec 0011: two triggers can queue this channel's idea before either
@@ -269,6 +295,9 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
         # Spec 0013: a channel with a concept list is offered only its unused concepts.
         concepts = load_concepts(channel.slug)
         unused = await unused_concepts(session, channel_id, channel.slug) if concepts is not None else None
+        # Spec 0017: a channel with actor rules may not repeat a recent main actor.
+        actor_rules = load_actor_rules(channel.slug) if concepts is None else None
+        recent = await recent_long_form(session, channel_id, ACTOR_WINDOW, now) if actor_rules is not None else None
 
     trend_context = await _recent_trend_context(channel.niche)
     policy_context = await _recent_policy_context()
@@ -289,10 +318,34 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
 
     client = LLMClient()
     concept = None
-    if concepts is None:
+    if concepts is None and actor_rules is None:
         brief = await client.generate_json(
             prompt=user_prompt, schema=_brief_schema(channel.slug), system=_system_prompt(channel.slug)
         )
+        concept_source = brief["concept_source"]
+    elif concepts is None:
+        schema = _brief_schema(channel.slug)
+        prompt = _recent_actors_context(recent) + user_prompt
+        for attempt in (1, 2):
+            brief = await client.generate_json(prompt=prompt, schema=schema, system=_system_prompt(channel.slug))
+            reason = _actor_refusal(brief, recent, actor_rules)
+            if reason is None:
+                break
+            logger.warning(
+                "idea_gen: channel %s idea refused (attempt %d of 2): main_actor=%r - %s",
+                channel.slug, attempt, brief.get("main_actor"), reason,
+            )
+            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose a different main actor."
+        else:
+            # Requirement 2: at most one retry per trigger; the channel then waits for its next
+            # scheduled idea slot (as spec 0013). Logged only - no Telegram message.
+            until = next_idea_slot(now or datetime.now(timezone.utc))
+            async with get_session() as session:
+                row = await get_channel(session, channel_id)
+                row.idea_refused_until = until
+                await session.commit()
+            logger.warning("idea_gen: channel %s - two ideas refused, no idea until %s", channel.slug, until.isoformat())
+            return None
         concept_source = brief["concept_source"]
     else:
         sub_niches = active_sub_niches(channel.slug)

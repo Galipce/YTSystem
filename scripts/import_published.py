@@ -42,7 +42,8 @@ def _yt_dlp_listing(channel_url: str) -> list[dict]:
                     missing.append(exc)
                     continue
                 raise
-            entries.extend(info.get("entries") or [])
+            # Spec 0017: each entry carries its tab, so the import knows a Short from a long-form video.
+            entries.extend({**entry, "_tab": tab} for entry in info.get("entries") or [])
     if len(missing) == 2:
         raise missing[0]
     return entries
@@ -55,16 +56,21 @@ def _yt_dlp_video(video_id: str) -> dict:
         return ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False) or {}
 
 
-def list_published(
+KINDS = {"videos": "long", "shorts": "short"}
+
+
+def list_published_with_kind(
     channel_url: str,
     listing: Callable[[str], list[dict]] = _yt_dlp_listing,
     page: Callable[[str], dict] = _yt_dlp_video,
-) -> list[tuple[str, str, datetime | None]]:
-    """[(youtube_video_id, title, published_at | None)] from the public page.
+) -> list[tuple[str, str, datetime | None, str | None]]:
+    """[(youtube_video_id, title, published_at | None, kind | None)] from the public page.
 
     The date comes from the flat listing when it has one, else from one
     read of the video's own page; a date that cannot be read stays None -
-    the title still reaches idea_gen (plan 0007, R-1)."""
+    the title still reaches idea_gen (plan 0007, R-1). The kind comes from
+    the tab the entry was listed on: "long" (/videos) or "short" (/shorts),
+    None when the listing does not say (spec 0017)."""
     rows = []
     for entry in listing(channel_url):
         video_id, title = entry.get("id"), entry.get("title")
@@ -76,12 +82,24 @@ def list_published(
                 published = _date_of(page(video_id))
             except Exception as exc:
                 print(f"  {video_id}: no publish date ({type(exc).__name__})")
-        rows.append((video_id, title, published))
+        rows.append((video_id, title, published, KINDS.get(entry.get("_tab"))))
     return rows
 
 
+def list_published(
+    channel_url: str,
+    listing: Callable[[str], list[dict]] = _yt_dlp_listing,
+    page: Callable[[str], dict] = _yt_dlp_video,
+) -> list[tuple[str, str, datetime | None]]:
+    """[(youtube_video_id, title, published_at | None)] from the public page."""
+    return [row[:3] for row in list_published_with_kind(channel_url, listing, page)]
+
+
 async def import_rows(session, channel, rows) -> int:
-    """Insert the ids not yet kept for any channel; returns how many were added."""
+    """Insert the ids not yet kept for any channel; returns how many were added.
+
+    A row may carry its kind as a fourth item (spec 0017): new rows store it, and a row
+    already kept without a kind gets it filled in."""
     ids = [r[0] for r in rows]
     if not ids:
         return 0
@@ -90,11 +108,21 @@ async def import_rows(session, channel, rows) -> int:
         .scalars()
         .all()
     )
+    kinds = {r[0]: r[3] for r in rows if len(r) > 3 and r[3]}
+    if kinds and known:
+        unkinded = (await session.execute(
+            select(PublishedVideo).where(PublishedVideo.youtube_video_id.in_(sorted(known & set(kinds))),
+                                         PublishedVideo.kind.is_(None))
+        )).scalars().all()
+        for row in unkinded:
+            row.kind = kinds[row.youtube_video_id]
     added = 0
-    for video_id, title, published in rows:
+    for row in rows:
+        video_id, title, published = row[:3]
         if video_id in known:
             continue
-        session.add(PublishedVideo(channel_id=channel.id, youtube_video_id=video_id, title=title[:512], published_at=published))
+        session.add(PublishedVideo(channel_id=channel.id, youtube_video_id=video_id, title=title[:512],
+                                   published_at=published, kind=kinds.get(video_id)))
         known.add(video_id)
         added += 1
     return added

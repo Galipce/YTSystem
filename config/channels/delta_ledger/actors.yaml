@@ -1,0 +1,17 @@
+# Spec 0017 - Delta Ledger's topic discipline. This file's presence switches the rules on for
+# the channel (shared/actors.py): every idea names one main actor, an actor from the last 8
+# long-form videos is refused, every title names the actor within its first 4 words, and every
+# description ends with the script's "Sources:" block. The owner edits this file (a deploy, no
+# code change).
+
+# Requirement 1: names that are the same actor beyond letter case, punctuation, a leading "The"
+# and a trailing corporate suffix (Inc, Corp, ...). One list per actor.
+same_actor:
+  - [Google, Alphabet]
+  - [Meta, Facebook]
+
+# Requirement 3: the owner's corrections to the published-video mapping - always win and are
+# never overwritten by `python -m scripts.map_actors delta_ledger` while they are here; a
+# correction removed from this list goes back to unmapped and is mapped again on the next run.
+#   <youtube_video_id>: <actor>    or    <youtube_video_id>: none   (no single actor)
+overrides: {}
