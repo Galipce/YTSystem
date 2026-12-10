@@ -1,6 +1,6 @@
 # Spec 0014 — Format: video length and hooks (first 30 seconds, Shorts' first 2 seconds)
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0014-plan.md`
 - Self-critique: done
@@ -102,38 +102,38 @@ openings, the Shorts' on-screen text) and in each rejected video's history (the 
   kept as one spec — one format change, judged by the same retention numbers.
 
 ## Acceptance criteria
-- [ ] AC-1 — A Mind Patterns long-form script of 659 or 941 words is sent back once with its word
+- [x] AC-1 — A Mind Patterns long-form script of 659 or 941 words is sent back once with its word
   count and the range; 660 and 940 words pass; a rewrite still outside the range rejects the video
   and starts a replacement, with no further Claude request and no narration.
-- [ ] AC-2 — The same holds for Delta Ledger at 1,599 / 1,600 / 2,300 / 2,301 words; changing a
+- [x] AC-2 — The same holds for Delta Ledger at 1,599 / 1,600 / 2,300 / 2,301 words; changing a
   channel's range in its settings changes the check without a code change.
-- [ ] AC-3 — A Mind Patterns video narrated at 3:08 or 5:31 is rejected after assembly and does
+- [x] AC-3 — A Mind Patterns video narrated at 3:08 or 5:31 is rejected after assembly and does
   not reach review; 3:09 and 5:30 pass. Delta Ledger: 8:05 and 14:19 rejected, 8:06 and 14:18
   pass. The history names the length and the range.
-- [ ] AC-4 — A long-form script with an opener-list phrase in its first 75 words (any case) breaks
+- [x] AC-4 — A long-form script with an opener-list phrase in its first 75 words (any case) breaks
   the rules; the same phrase after word 75 does not.
-- [ ] AC-5 — A first sentence of 21 words breaks the rules; 20 words passes.
-- [ ] AC-6 — A Mind Patterns script that names its concept (or an alias, any case, with or without
+- [x] AC-5 — A first sentence of 21 words breaks the rules; 20 words passes.
+- [x] AC-6 — A Mind Patterns script that names its concept (or an alias, any case, with or without
   a leading "The") in the first 75 words passes; one that names it only later breaks. A Delta
   Ledger script that names its anchor's main actor in the first 75 words passes; one that does not
   breaks.
-- [ ] AC-7 — Every break of AC-4 to AC-6 and AC-8, and a length break, together cost one rewrite
+- [x] AC-7 — Every break of AC-4 to AC-6 and AC-8, and a length break, together cost one rewrite
   request at most; a script still breaking after it is rejected and replaced, and the history
   names every rule it broke.
-- [ ] AC-8 — A Short whose first sentence has 9 words, or opens with a Shorts opener-list phrase,
+- [x] AC-8 — A Short whose first sentence has 9 words, or opens with a Shorts opener-list phrase,
   breaks the rules; 8 words without one passes; the rendered Short shows its first sentence as the
   on-screen text from the first frame.
-- [ ] AC-9 — In a rendered long-form video the like/subscribe animation starts at 40% of the
+- [x] AC-9 — In a rendered long-form video the like/subscribe animation starts at 40% of the
   narrated length (a 4:00 video at 1:36) and never before 0:30; the end-of-video one is unchanged.
-- [ ] AC-10 — A video whose script was written before deploy is not checked against these rules
+- [x] AC-10 — A video whose script was written before deploy is not checked against these rules
   and goes on as before.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
