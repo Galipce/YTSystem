@@ -3,8 +3,9 @@
     python -m scripts.map_actors delta_ledger [--show] [--dry-run] [--max-requests N]
 
 Published long-form rows (published_videos with kind "long", or no kind yet), in this order:
-  1. owner's corrections (config/channels/<slug>/actors.yaml, `overrides:`) - always win, and
-     are never replaced later;
+  1. owner's corrections (config/channels/<slug>/actors.yaml, `overrides:`) - always win while
+     they are in the file; a correction removed from the file goes back to unmapped and is
+     mapped again by 2 or 3;
   2. the pipeline's own main actor (videos.main_actor of the video that uploaded that YouTube
      id) - no Claude request;
   3. Claude, in batches of BATCH titles, newest first, while --max-requests lasts (default 3 -
@@ -141,9 +142,12 @@ async def map_channel(session, channel, rules: A.ActorRules, classify: Classify 
     for row in rows:
         if row.youtube_video_id in rules.overrides:
             row.main_actor, row.main_actor_mapped_by = rules.overrides[row.youtube_video_id], "owner"
-        elif row.main_actor_mapped_by == "owner":
-            pass  # an owner's mapping is never replaced
-        elif row.main_actor_mapped_by is None and row.youtube_video_id in by_youtube_id:
+            continue
+        if row.main_actor_mapped_by == "owner":
+            # The owner removed this correction from actors.yaml: back to unmapped, so the
+            # pipeline or Claude maps it again (review round 1, L-1).
+            row.main_actor, row.main_actor_mapped_by = None, None
+        if row.main_actor_mapped_by is None and row.youtube_video_id in by_youtube_id:
             row.main_actor, row.main_actor_mapped_by = by_youtube_id[row.youtube_video_id][:ACTOR_MAX], "pipeline"
         elif row.main_actor_mapped_by is None:
             todo.append(row)

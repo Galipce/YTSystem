@@ -11,6 +11,7 @@ same_actor:
   - [Meta, Facebook]
 
 # Requirement 3: the owner's corrections to the published-video mapping - always win and are
-# never overwritten by `python -m scripts.map_actors delta_ledger`.
+# never overwritten by `python -m scripts.map_actors delta_ledger` while they are here; a
+# correction removed from this list goes back to unmapped and is mapped again on the next run.
 #   <youtube_video_id>: <actor>    or    <youtube_video_id>: none   (no single actor)
 overrides: {}

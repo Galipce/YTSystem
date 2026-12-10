@@ -147,10 +147,14 @@ async def test_owner_override_survives_rerun(factory):
     await _map(factory, ch, claude, rules)
     assert await _rows(factory) == {"x1": ("Alphabet", "owner"), "x2": (None, "owner")}
     assert claude.batches == []  # nothing left to ask
-    # A re-run - even after the override left the file - never replaces the owner's mapping.
-    await _map(factory, ch, claude, A.ActorRules())
+    # A re-run while the corrections are in the file never replaces them.
+    await _map(factory, ch, claude, rules)
     assert await _rows(factory) == {"x1": ("Alphabet", "owner"), "x2": (None, "owner")}
     assert claude.batches == []
+    # A correction the owner removed goes back to unmapped and is mapped again (review round 1, L-1).
+    await _map(factory, ch, claude, A.ActorRules(overrides={"x2": None}))
+    assert await _rows(factory) == {"x1": ("Google", "auto"), "x2": (None, "owner")}
+    assert claude.batches == [["x1"]]
 
 
 async def test_show_reads_without_request_or_write(factory, monkeypatch, capsys):
