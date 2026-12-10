@@ -225,3 +225,28 @@ async def test_migration_leaves_existing_rows_uncovered(env):
     assert stored.scheduled_publish_at.replace(tzinfo=timezone.utc) == et(2026, 12, 8, 19)
     assert len(env.uploads) == 1  # only the new video went to YouTube
     assert publish_at(env.uploads[0]) == et(2026, 12, 11, 19)  # after the furthest slot already taken
+
+
+async def test_dashboard_names_why_the_short_did_not_go_out(env, monkeypatch):
+    """Review r1, L-2: AC-4's "the dashboard response names the reason", through the real route
+    and the real uploader (only YouTube, Telegram and the clock are fakes)."""
+    from urllib.parse import unquote_plus
+
+    from fastapi.testclient import TestClient
+
+    import dashboard.app.main as dashboard_main
+    from shared.config import settings
+
+    monkeypatch.setattr(dashboard_main, "get_session", env.session)
+    monkeypatch.setattr(settings, "dashboard_username", "operator")
+    monkeypatch.setattr(settings, "dashboard_password", "s3cret-Passw0rd-for-tests-xyz")
+    ch = await env.channel()
+    video_id = await env.video(ch)
+    response = TestClient(dashboard_main.app).post(
+        f"/videos/{video_id}/upload-shorts", auth=("operator", "s3cret-Passw0rd-for-tests-xyz"), follow_redirects=False
+    )
+    assert response.status_code == 303
+    location = unquote_plus(response.headers["location"])
+    assert location.startswith(f"/videos/{video_id}?error=") and "not on YouTube yet" in location
+    assert env.uploads == []  # YouTube never called
+    assert (await env.get(video_id)).state == VideoState.APPROVED
