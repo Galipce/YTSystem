@@ -113,7 +113,8 @@ the next calendar day.
   after a failed send, the next check sends it.
 - [ ] AC-8 — Dashboard list: the empty state text with no waiting video; a waiting video listed
   with both links and the button; after "Related video set" the row is gone and no reminder
-  follows; without sign-in the page redirects to the sign-in like every page.
+  follows; without sign-in the page and the mark answer with the dashboard's sign-in challenge
+  (401, HTTP Basic, spec 0001) like every page, and nothing changes.
 - [ ] AC-9 — Production limit: with 3 Mind Patterns long-form videos on YouTube and publish times
   in the future, no new video starts; with 2, one starts when BR-20's limits allow it; a channel
   without a calendar starts videos as before.
