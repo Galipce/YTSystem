@@ -7,7 +7,8 @@ Published long-form rows (published_videos with kind "long", or no kind yet), in
      are never replaced later;
   2. the pipeline's own main actor (videos.main_actor of the video that uploaded that YouTube
      id) - no Claude request;
-  3. Claude, in batches of BATCH titles, while --max-requests lasts (default 3 - the deploy run);
+  3. Claude, in batches of BATCH titles, newest first, while --max-requests lasts (default 3 -
+     the deploy run);
      "none" is "no single actor". A row Claude's answer does not name stays unmapped and counts
      as "no single actor" until a later run.
 
@@ -114,6 +115,13 @@ async def _long_form_rows(session, channel_id):
     return [r for r in rows if r.kind != "short"]
 
 
+def _newest_first(rows):
+    """The request budget goes to the newest rows first: they are the ones the last-8 window
+    reads (review round 1, M-1). A row without a publish date goes last."""
+    dated = sorted((r for r in rows if r.published_at is not None), key=lambda r: r.published_at, reverse=True)
+    return dated + [r for r in rows if r.published_at is None]
+
+
 async def map_channel(session, channel, rules: A.ActorRules, classify: Classify = claude_classify,
                       max_requests: int | None = None) -> Report:
     """Maps in the session; the caller commits (or rolls back for a dry run)."""
@@ -139,6 +147,7 @@ async def map_channel(session, channel, rules: A.ActorRules, classify: Classify 
             row.main_actor, row.main_actor_mapped_by = by_youtube_id[row.youtube_video_id][:ACTOR_MAX], "pipeline"
         elif row.main_actor_mapped_by is None:
             todo.append(row)
+    todo = _newest_first(todo)
     answers = await _classified(classify, [(r.youtube_video_id, r.title) for r in todo], report, budget)
     for row in todo:
         if row.youtube_video_id in answers:

@@ -110,7 +110,7 @@ async def test_maps_every_long_form_row(factory):
     assert rows["pipe1"] == ("Intel", "pipeline")  # no request for a pipeline upload
     assert rows["nokind"] == ("TSMC", "auto")   # no kind yet counts as long-form (plan R-6)
     assert rows["shrt1"] == (None, None)        # a Short is never mapped
-    assert claude.batches == [["nvda1", "ind01", "nokind"]]
+    assert claude.batches == [["nokind", "ind01", "nvda1"]]  # newest first (review round 1, M-1)
     assert report.unmapped_left == 0 and report.requests == 1
 
 
@@ -122,6 +122,11 @@ async def test_batches_and_deploy_request_cap(factory):
     report = await _map(factory, ch, claude, A.ActorRules())
     assert len(claude.batches) == M.DEPLOY_REQUESTS and all(len(b) == M.BATCH for b in claude.batches)
     assert report.unmapped_left == 5
+    # The budget goes to the newest rows - the ones the last-8 window reads (review round 1, M-1).
+    newest = M.BATCH * 3 + 4
+    assert claude.batches[0][:8] == [f"v{i:03d}" for i in range(newest, newest - 8, -1)]
+    rows = await _rows(factory)
+    assert sorted(vid for vid, (_, by) in rows.items() if by is None) == [f"v{i:03d}" for i in range(5)]
 
 
 async def test_unanswered_id_stays_unmapped(factory):
