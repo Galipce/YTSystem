@@ -3,7 +3,7 @@
 - Status: Draft
 - Mode: lite
 - Plan: `specs/plans/0015-plan.md`
-- Self-critique: pending
+- Self-critique: done
 
 ## Intent
 The owner wants Mind Patterns to publish on a fixed weekly rhythm and every Short to send its
@@ -43,13 +43,15 @@ the next calendar day.
    metadata break today.
 4. **The "Full video" line stays.** Every Short's description keeps ending with
    "Full video: <its long-form's address>" before `#Shorts`, as today.
-5. **"Related video" reminder.** Once a long-form video's publish time has passed and its Short
-   is on YouTube, the owner gets one Telegram message naming the video, with the Short's Studio
-   edit address and the long-form's address, asking to set "Related video" on the Short. One
-   message per video: a later check sends nothing more; a failed send is tried again on the next
-   check. Videos marked as done (requirement 6) get no message.
-6. **Dashboard mark.** The dashboard lists the videos whose Short is on YouTube, whose long-form
-   publish time has passed and whose "Related video" is not marked as set, each with the two
+5. **"Related video" reminder.** Once a Short's own publish time has passed (so the Short and
+   its long-form are both public), the owner gets one Telegram message naming the video, with the
+   Short's Studio edit address (`https://studio.youtube.com/video/<Short id>/edit`) and the
+   long-form's address, asking to set "Related video" on the Short. One message per video: a
+   later check sends nothing more; a send that fails (Telegram unreachable or not configured) does
+   not count as sent, is logged, and is tried again on the next check. Videos marked as done
+   (requirement 6) get no message. Only Shorts uploaded after deploy are covered.
+6. **Dashboard mark.** The dashboard lists the videos whose Short was uploaded after deploy, whose
+   Short publish time has passed and whose "Related video" is not marked as set, each with the two
    addresses, and lets the owner mark one as set. A marked video leaves the list and gets no
    reminder. Marking is the owner's statement; nothing checks YouTube.
 7. **Production follows the calendar.** On a calendar channel no new video starts while 3 or more
@@ -65,7 +67,7 @@ the next calendar day.
   "Related video" to the long-form there, comes back and presses "Related video set" on that row.
 - States:
   - empty: "No Shorts waiting for a related video." and nothing else;
-  - list: one row per video — title, the long-form's publish time, the Short's Studio link, the
+  - list: one row per video — title, the Short's publish time, the Short's Studio link, the
     long-form's link, the "Related video set" button;
   - after marking: the page reloads without that row;
   - not signed in: the dashboard's existing sign-in (spec 0001), as every page.
@@ -84,7 +86,9 @@ the next calendar day.
   adds it); standalone Shorts; a calendar for Delta Ledger (it stays placeholder with today's
   rhythm); moving or rescheduling videos already on YouTube; un-pausing Mind Patterns; changing
   the review gate or BR-20's existing limits.
-- [NEEDS CLARIFICATION: Split — the spec holds two capabilities (the calendar with its production limit; the Related-video reminder and mark) and 10 criteria: keep as one, or split into 0015 calendar and 0016 Short link?]
+- Split: proposed 0015 calendar (with its production limit) and 0016 Short link (reminder and
+  mark); kept as one — Galip Badem, 2026-12-10, both rest on the same Short ↔ long-form pairing and
+  ship in one deploy; 10 criteria, at the limit.
 
 ## Acceptance criteria
 - [ ] AC-1 — Mind Patterns long-form slots: last slot Monday 19:00 ET → next Wednesday 19:00 ET;
@@ -103,10 +107,10 @@ the next calendar day.
   hour (the existing uploader schedule tests unchanged and green).
 - [ ] AC-6 — Every uploaded Short's description ends with "Full video:
   https://youtube.com/watch?v=<its long-form id>" followed by `#Shorts`.
-- [ ] AC-7 — Reminder: one Telegram message with the Short's Studio edit address and the
-  long-form's address once the long-form's publish time has passed and its Short is uploaded; none
-  before that time, none for a marked video, none on a second check; after a failed send, the next
-  check sends it.
+- [ ] AC-7 — Reminder: one Telegram message with
+  `https://studio.youtube.com/video/<Short id>/edit` and the long-form's address once the Short's
+  publish time has passed; none before that time, none for a marked video, none on a second check;
+  after a failed send, the next check sends it.
 - [ ] AC-8 — Dashboard list: the empty state text with no waiting video; a waiting video listed
   with both links and the button; after "Related video set" the row is gone and no reminder
   follows; without sign-in the page redirects to the sign-in like every page.
@@ -114,7 +118,8 @@ the next calendar day.
   in the future, no new video starts; with 2, one starts when BR-20's limits allow it; a channel
   without a calendar starts videos as before.
 - [ ] AC-10 — Deploy changes nothing on YouTube: no YouTube call is made for a video uploaded
-  before deploy, and its stored publish time is unchanged.
+  before deploy, its stored publish time is unchanged, and its Short is neither listed (AC-8) nor
+  reminded (AC-7).
 
 ## Definition of Done
 - [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
