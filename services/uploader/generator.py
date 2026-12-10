@@ -45,8 +45,12 @@ from shared.models import Channel, StateTransition, Video, VideoState
 from shared.youtube_client import YouTubeClient
 from shared.concepts import find as find_concept
 from shared.concepts import load_concepts
+from shared.actors import load_actor_rules
 from shared.youtube_metadata import (
+    MARK_0017,
     OFF,
+    actor_breaks,
+    Topic,
     chapter_lines,
     hard_breaks,
     localization_breaks,
@@ -314,6 +318,19 @@ async def _topic_concept(session, video: Video):
     return find_concept(concepts, stored["concept"])
 
 
+async def _actor_topic(session, video: Video) -> Topic | None:
+    """Spec 0017: the actor and sources rules this upload must still meet, or None. Only
+    metadata validated under them is marked "topic": "0017" - videos already in review or
+    approved before the spec keep their metadata. The 15-title window is not re-checked:
+    newer videos enter it after review (plan R-5)."""
+    stored = video.metadata_validation or {}
+    if stored.get("topic") != MARK_0017:
+        return None
+    channel = await get_channel(session, video.channel_id)
+    return Topic(actor=video.main_actor, sources=tuple(video.sources or ()),
+                 rules=load_actor_rules(channel.slug))
+
+
 def _upload_breaks(video: Video, concept=OFF) -> list[str]:
     """Blocked at review, or a hard limit broken in what is about to be sent.
     Videos from before spec 0008 have no stored result - the limits are
@@ -323,6 +340,12 @@ def _upload_breaks(video: Video, concept=OFF) -> list[str]:
     if stored.get("status") == "blocked":
         return list(stored.get("hard") or ["blocked at review"])
     return [str(b) for b in hard_breaks(video, include_localizations=False, concept=concept)]
+
+
+def _actor_upload_breaks(video: Video, topic: Topic | None) -> list[str]:
+    """Spec 0017: the main actor, "quietly" and the Sources block, checked again; a break
+    never uploads. None = metadata not made under the rules - nothing to check."""
+    return [] if topic is None else [str(b) for b in actor_breaks(video, topic)]
 
 
 async def _stop_upload(session, video: Video, which: str, breaks: list[str]) -> None:
@@ -359,7 +382,8 @@ async def upload_video_by_id(video_id) -> str:
     it just uploads whatever's at video.video_path)."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
-        breaks = _upload_breaks(video, await _topic_concept(session, video))
+        breaks = _upload_breaks(video, await _topic_concept(session, video)) + _actor_upload_breaks(
+            video, await _actor_topic(session, video))
         if breaks:
             await _stop_upload(session, video, "long-form", breaks)
             raise MetadataBlocked("; ".join(breaks))
@@ -443,7 +467,8 @@ async def upload_shorts_by_id(video_id) -> str:
     order, or not at all."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
-        breaks = _upload_breaks(video, await _topic_concept(session, video))
+        breaks = _upload_breaks(video, await _topic_concept(session, video)) + _actor_upload_breaks(
+            video, await _actor_topic(session, video))
         if breaks:
             await _stop_upload(session, video, "Shorts", breaks)
             raise MetadataBlocked("; ".join(breaks))

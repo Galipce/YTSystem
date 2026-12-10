@@ -27,7 +27,8 @@ from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
 from shared.concepts import find as find_concept
 from shared.concepts import load_concepts, with_source_line, without_source_line
-from shared.youtube_metadata import OFF, hard_breaks, localization_breaks, validate
+from shared.youtube_metadata import OFF, Topic, hard_breaks, localization_breaks, validate
+from shared.actors import SOURCES_MIN, TITLE_WINDOW, load_actor_rules, recent_long_form, with_sources, without_sources
 from shared.queue import trigger_idea_gen_if_room
 
 logger = logging.getLogger(__name__)
@@ -40,10 +41,12 @@ QUERY_CANDIDATES_LOOKBACK = timedelta(days=14)
 
 
 def _prompt_path(slug: str) -> Path:
-    # v3: concept-first titles, no model-written source line (spec 0013) - only for a
-    # channel that has one; v2: `keyword` per variant (spec 0008).
-    v3 = ROOT / "prompts" / "metadata_gen" / f"{slug}_v3.md"
-    return v3 if v3.exists() else ROOT / "prompts" / "metadata_gen" / f"{slug}_v2.md"
+    # The channel's highest version: v2 `keyword` per variant (spec 0008); Mind Patterns v3
+    # concept-first titles (spec 0013); Delta Ledger v3 actor titles, no Sources line (spec 0017).
+    folder = ROOT / "prompts" / "metadata_gen"
+    versions = [int(m.group(1)) for p in folder.glob(f"{slug}_v*.md")
+                if (m := re.fullmatch(rf"{re.escape(slug)}_v(\d+)\.md", p.name))]
+    return folder / f"{slug}_v{max(versions, default=2)}.md"
 
 
 def _sources_path(slug: str) -> Path:
@@ -267,6 +270,7 @@ def _fields(video, result_json: dict, chapters: list[dict], localizations: dict 
         shorts_segment=video.shorts_segment,
         youtube_video_id=None,
         localizations=localizations,
+        sources=getattr(video, "sources", None),
     )
 
 
@@ -288,22 +292,60 @@ def _fix_note(breaks) -> str:
     )
 
 
-def _inject_sources(result_json: dict, concept) -> None:
-    """Spec 0013, requirement 7: the source line is the list's, never the model's."""
+def _inject_sources(result_json: dict, concept, topic: Topic | None = None) -> None:
+    """Spec 0013, requirement 7: the source line is the list's, never the model's.
+    Spec 0017, requirement 5: the "Sources:" block is the script's, added by the system."""
+    if topic is not None:
+        result_json["description"] = with_sources(result_json["description"], list(topic.sources))
+        result_json["shorts_description"] = with_sources(result_json["shorts_description"], list(topic.sources))
     if concept is OFF or concept is None:
         return
     result_json["description"] = with_source_line(result_json["description"], concept)
     result_json["shorts_description"] = with_source_line(result_json["shorts_description"], concept)
 
 
-def _localized_sources(localizations: dict | None, concept) -> dict | None:
-    """Every translated description carries the same line, in English and unchanged."""
-    if not localizations or concept is OFF or concept is None:
+def _localized_sources(localizations: dict | None, concept, topic: Topic | None = None) -> dict | None:
+    """Every translated description carries the same line (or block), in English and unchanged."""
+    if not localizations:
+        return localizations
+    if topic is not None:
+        localizations = {
+            lang: {**entry, "description": with_sources(entry.get("description"), list(topic.sources))}
+            for lang, entry in localizations.items()
+        }
+    if concept is OFF or concept is None:
         return localizations
     return {
         lang: {**entry, "description": with_source_line(entry.get("description"), concept)}
         for lang, entry in localizations.items()
     }
+
+
+def _topic_section(topic: Topic) -> str:
+    """Spec 0017: what the titles must do - checked by code after the answer."""
+    recent = "\n".join(f"- {t}" for t in topic.recent_titles) or "(none)"
+    return (
+        "\n\n## Title rules (checked by code - spec 0017)\n"
+        f"- Main actor: {topic.actor} - name it within the first 4 words of EVERY title variant.\n"
+        '- Never use the word "quietly" in any title or the Shorts title.\n'
+        "- No title variant may open with the same first 3 words as any of these recent titles:\n"
+        f"{recent}\n"
+        '- Do not write a "Sources:" block or line - the system adds the script\'s own list.'
+    )
+
+
+def _reject_without_request(session, video, reason: str, mark: dict) -> None:
+    """No rewrite or translation can fix this - reject before any Claude request (spec 0011)."""
+    video.metadata_validation = {
+        "status": "blocked", "hard": [reason], "warnings": [],
+        "checked_at": datetime.now(timezone.utc).isoformat(), **mark,
+    }
+    video.state = VideoState.REJECTED
+    video.claimed_at = None
+    session.add(StateTransition(
+        id=uuid.uuid4(), video_id=video.id, from_state=VideoState.ASSEMBLED, to_state=VideoState.REJECTED,
+        reason=f"metadata_gen: no Claude request - blocked: {reason}",
+    ))
 
 
 async def run_metadata_gen() -> str | None:
@@ -342,6 +384,26 @@ async def run_metadata_gen() -> str | None:
             await trigger_idea_gen_if_room(video.channel_id)
             return str(video.id)
 
+        # Spec 0017: a channel with actor rules - the titles name the main actor, and every
+        # description ends with the script's "Sources:" block.
+        topic = None
+        actor_rules = load_actor_rules(channel.slug) if concepts is None else None
+        if actor_rules is not None:
+            sources = list(video.sources or [])
+            missing = []
+            if not (video.main_actor or "").strip():
+                missing.append("main_actor: the idea recorded no main actor")
+            if len(sources) < SOURCES_MIN:
+                missing.append(f"sources: {len(sources)} distinct sources, at least {SOURCES_MIN}")
+            if missing:
+                _reject_without_request(session, video, "; ".join(missing), {"topic": "0017"})
+                await session.commit()
+                await trigger_idea_gen_if_room(video.channel_id)
+                return str(video.id)
+            recent = await recent_long_form(session, video.channel_id, TITLE_WINDOW, exclude_id=video.id)
+            topic = Topic(actor=video.main_actor, sources=tuple(sources),
+                          recent_titles=tuple(t for _, t in recent if t), rules=actor_rules)
+
         manifest = video.assets_manifest
         scenes = manifest["scenes"]
         video_dir = MEDIA_ROOT / str(video.id)
@@ -368,6 +430,7 @@ async def run_metadata_gen() -> str | None:
             f"## Scenes (index (start timestamp): narration)\n{scene_summaries}\n\n"
             f"## Shorts cut - spoken narration (write shorts_title/shorts_description ABOUT this, don't reuse it)\n"
             f"{video.shorts_segment}"
+            + (_topic_section(topic) if topic is not None else "")
         )
 
         llm = LLMClient()
@@ -390,7 +453,7 @@ async def run_metadata_gen() -> str | None:
         )
 
         chapters = _chapters(result_json, scene_starts)
-        _inject_sources(result_json, concept)
+        _inject_sources(result_json, concept, topic)
 
         # Spec 0008: a hard-limit break is sent back once; a second break
         # blocks the video at review. Nothing is cut silently. The main
@@ -399,7 +462,7 @@ async def run_metadata_gen() -> str | None:
         # Spec 0013: the channel's topic rules count the same way (a concept
         # that is not on the list was rejected above, before any request).
         regenerated = []
-        main_breaks = hard_breaks(_fields(video, result_json, chapters, None), concept=concept)
+        main_breaks = hard_breaks(_fields(video, result_json, chapters, None), concept=concept, topic=topic)
         if main_breaks:
             result_json = await llm.generate_json(
                 prompt=prompt + _fix_note(main_breaks),
@@ -408,7 +471,7 @@ async def run_metadata_gen() -> str | None:
                 max_tokens=16384,
             )
             chapters = _chapters(result_json, scene_starts)
-            _inject_sources(result_json, concept)
+            _inject_sources(result_json, concept, topic)
             regenerated.append("metadata")
 
         # Localize the actual title uploader will use (title_variants[0] -
@@ -416,13 +479,16 @@ async def run_metadata_gen() -> str | None:
         # LOCALIZATION_LANGUAGES. Best-effort, see _generate_localizations.
         # Spec 0013: the translator never sees the source line; it is added
         # to every translation afterwards, in English and unchanged.
+        # Spec 0017: nor the "Sources:" block - added to each translation the same way.
         title, description = result_json["title_variants"][0]["text"], without_source_line(result_json["description"])
-        localizations = _localized_sources(await _generate_localizations(llm, title, description), concept)
+        if topic is not None:
+            description = without_sources(description)
+        localizations = _localized_sources(await _generate_localizations(llm, title, description), concept, topic)
         local_breaks = localization_breaks(localizations)
         dropped = []
         if local_breaks:
             localizations = _localized_sources(
-                await _generate_localizations(llm, title, description, _translation_fix(local_breaks)), concept
+                await _generate_localizations(llm, title, description, _translation_fix(local_breaks)), concept, topic
             )
             regenerated.append("localizations")
             # Still breaking after its retry: only that language goes, listed
@@ -432,7 +498,7 @@ async def run_metadata_gen() -> str | None:
             if dropped:
                 gone = {b.field.split(".")[1] for b in dropped}
                 localizations = {k: v for k, v in localizations.items() if k not in gone} or None
-        validation = validate(_fields(video, result_json, chapters, localizations), concept=concept)
+        validation = validate(_fields(video, result_json, chapters, localizations), concept=concept, topic=topic)
         if dropped:
             validation["warnings"] += [f"{b} - language dropped" for b in dropped]
             if validation["status"] == "passed":
