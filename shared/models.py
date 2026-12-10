@@ -86,6 +86,7 @@ class Video(Base):
     script: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen output (narration text)
     format_rules: Mapped[str | None] = mapped_column(String(16), nullable=True)  # spec 0014: script written under these format rules (shared.format_rules.MARK); NULL = before deploy, never checked
     main_actor: Mapped[str | None] = mapped_column(String(120), nullable=True)  # spec 0014, Delta Ledger: the company/organization/person the anchor's claim is about
+    sources: Mapped[list | None] = mapped_column(JSON, nullable=True)  # spec 0017, Delta Ledger: the script's distinct sources, one "publisher, document" line each (shared/actors.py)
     narrated_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)  # spec 0014: assembled long-form duration, checked by quality_gate
     unique_angle: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: the comparison/contrast/takeaway the script commits to, see docs/decisions/0019
     shorts_segment: Mapped[str | None] = mapped_column(Text, nullable=True)  # verbatim excerpt of `script` for the Shorts cut
@@ -343,3 +344,10 @@ class PublishedVideo(Base):
     # overwritten by "pipeline" or "auto" (scripts/map_concepts.py).
     concept: Mapped[str | None] = mapped_column(String(255), nullable=True)
     concept_mapped_by: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "pipeline" | "auto" | "owner"
+    # Spec 0017: which tab the video came from - "long" | "short"; NULL = imported before 0017
+    # (counts as long-form until the next import fills it). main_actor_mapped_by NULL = not
+    # mapped yet; mapped with main_actor NULL = "no single actor". "owner" is never overwritten
+    # (scripts/map_actors.py).
+    kind: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    main_actor: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    main_actor_mapped_by: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "pipeline" | "auto" | "owner"
