@@ -49,7 +49,9 @@ the next calendar day.
    long-form's address, asking to set "Related video" on the Short. One message per video: a
    later check sends nothing more; a send that fails (Telegram unreachable or not configured) does
    not count as sent, is logged, and is tried again on the next check. Videos marked as done
-   (requirement 6) get no message. Only Shorts uploaded after deploy are covered.
+   (requirement 6) get no message. Only Shorts uploaded after deploy are covered, and only
+   when uploaded after their own long-form: a Short uploaded before its long-form (possible on a
+   channel without a calendar) is never listed or reminded.
 6. **Dashboard mark.** The dashboard lists the videos whose Short was uploaded after deploy, whose
    Short publish time has passed and whose "Related video" is not marked as set, each with the two
    addresses, and lets the owner mark one as set. A marked video leaves the list and gets no
