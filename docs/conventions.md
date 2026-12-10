@@ -105,6 +105,10 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - Both uploads (long video and Short) always send `containsSyntheticMedia: true`; the video's
   `contains_synthetic_media` column is only the record metadata_gen keeps — never make the upload
   read it again — from plan 0006 (BR-6).
+- Aware datetimes in the same `ZoneInfo` compare and add in wall-clock time (`dt + timedelta` and
+  `<` ignore the offsets when the tzinfo is shared), so across a daylight-saving change they are off
+  by an hour. For elapsed-time rules (lead times, timeouts) convert to UTC before adding or
+  comparing; keep local time only for "the same hour every day" — from plan 0016 (review r1, Low-1).
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a

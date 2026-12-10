@@ -155,10 +155,11 @@ better place, one spec at a time.
   sent before it. Nothing new starts while 3 long-form videos are on YouTube with a publish time
   still ahead (`SCHEDULED_AHEAD_LIMIT`). Every slot, on a calendar channel or a daily one, is at
   least `PUBLISH_LEAD_MINUTES` (60, range 0-1440) after the moment it is picked (spec 0016), so an
-  upload never lands on a slot so close that YouTube publishes it at once. YouTube's "Related video" on a Short cannot be set through
-  the API: every Short uploaded since deploy gets one Telegram reminder once it is public and stays
-  on the dashboard's `/related-videos` list until the owner marks it set. The Short's description
-  still ends with "Full video: <long-form address>".
+  upload never lands on a slot so close that YouTube publishes it at once. YouTube's "Related
+  video" on a Short cannot be set through the API: every Short uploaded since deploy gets one
+  Telegram reminder once it is public and stays on the dashboard's `/related-videos` list until
+  the owner marks it set. The Short's description still ends with "Full video: <long-form
+  address>".
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo
