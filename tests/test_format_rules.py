@@ -63,6 +63,10 @@ def test_no_file_means_no_rules_and_a_missing_folder_raises(tmp_path):
 def test_narrated_bounds(fmt, inside, outside):
     assert all(F.narrated_break(fmt, s) is None for s in inside)
     assert F.narrated_break(MP, 188) == "narrated length 3:08 is outside 3:09-5:30"
+    # Review I-1: a fractional length shows its tenth, so it never looks inside the range.
+    assert F.narrated_break(MP, 330.4) == "narrated length 5:30.4 is outside 3:09-5:30"
+    assert F.narrated_break(MP, 330.01) == "narrated length 5:30.1 is outside 3:09-5:30"
+    assert F.narrated_break(MP, 188.97) == "narrated length 3:08.9 is outside 3:09-5:30"
     assert all(F.narrated_break(fmt, s) is not None for s in outside)
 
 
@@ -104,6 +108,12 @@ def test_abbreviations_and_decimals_do_not_end_a_sentence():
     assert F.first_sentence(text) == "The U.S. Commerce Department said Nvidia sold $1.2 billion of chips to Dr. Smith's lab."
     assert F.first_sentence("Why? Because you paid.") == "Why?"
     assert F.first_sentence("No end at all") == "No end at all"
+    # Review L-1: "no." and the pronoun "I." end a sentence; "No. 1" and an initial do not.
+    assert F.first_sentence("The answer is no. Then the market moved anyway.") == "The answer is no."
+    assert F.first_sentence("So did I. Then everything changed.") == "So did I."
+    assert F.first_sentence("It ranked No. 1 in the survey. Then it fell.") == "It ranked No. 1 in the survey."
+    assert F.first_sentence("John F. Kennedy said so. Then more.") == "John F. Kennedy said so."
+    assert F.shorts_breaks("The answer is no. Then the market moved anyway.") == []
 
 
 def test_concept_named_in_opening():

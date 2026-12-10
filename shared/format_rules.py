@@ -9,6 +9,7 @@ A script written under these rules carries videos.format_rules == MARK; a script
 mark was written before deploy and is never checked (requirement 7).
 """
 
+import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,8 +37,10 @@ SHORTS_FILLERS = ("did you know", "here's why", "let me tell you", "have you eve
 # A period after one of these does not end a sentence ("U.S. Steel", "Dr. Kahneman").
 ABBREVIATIONS = frozenset({
     "u.s", "u.k", "u.s.a", "e.u", "e.g", "i.e", "etc", "vs", "dr", "mr", "mrs", "ms", "prof", "st",
-    "inc", "co", "corp", "ltd", "jr", "sr", "no", "a.m", "p.m", "approx", "dept", "est",
+    "inc", "co", "corp", "ltd", "jr", "sr", "a.m", "p.m", "approx", "dept", "est",
 })
+# "No." is an abbreviation only before a number ("No. 1"); "The answer is no." ends a sentence.
+_NUMBER_ABBREVIATIONS = frozenset({"no"})
 _END = re.compile(r"[.?!]+(?=\s+[\"'“‘(\[]?[A-Z0-9]|\s*$)")
 _LEADING_QUOTES = "\"'“”‘’([ "
 
@@ -84,13 +87,17 @@ def word_count(text: str | None) -> int:
 def first_sentence(text: str | None) -> str:
     """Up to the first ".", "?" or "!" followed by a space and a capital letter (or a digit, or
     an opening quote), or by the end of the text. An abbreviation or a single initial before
-    the period does not end it; a decimal ("$1.2 billion") never matches at all."""
+    the period does not end it; a decimal ("$1.2 billion") never matches at all. An initial is
+    one capital letter other than "I" ("John F. Kennedy"); "So did I." ends the sentence."""
     text = (text or "").strip()
     for match in _END.finditer(text):
         if text[match.start()] == "." and match.end() - match.start() == 1:
             token = re.search(r"([\w.]+)$", text[: match.start()])
-            word = token.group(1).casefold().rstrip(".") if token else ""
-            if word in ABBREVIATIONS or (len(word) == 1 and word.isalpha()):
+            raw = token.group(1).rstrip(".") if token else ""
+            word = raw.casefold()
+            before_number = text[match.end():].lstrip()[:1].isdigit()
+            initial = len(raw) == 1 and raw.isalpha() and raw.isupper() and raw != "I"
+            if word in ABBREVIATIONS or initial or (word in _NUMBER_ABBREVIATIONS and before_number):
                 continue
         return text[: match.end()].strip()
     return text
@@ -141,9 +148,13 @@ def narrated_break(fmt: Format, seconds: float) -> str | None:
     lo, hi = fmt.seconds_bounds
     if lo <= seconds <= hi:
         return None
-    return f"narrated length {_mmss(seconds)} is outside {_mmss(lo)}-{_mmss(hi)}"
+    return f"narrated length {_mmss(seconds, up=seconds > hi)} is outside {_mmss(lo)}-{_mmss(hi)}"
 
 
-def _mmss(seconds: float) -> str:
-    whole = int(seconds)
-    return f"{whole // 60}:{whole % 60:02d}"
+def _mmss(seconds: float, up: bool = False) -> str:
+    """m:ss, with a tenth when the seconds are not whole. A length above the range rounds up and
+    one below rounds down, so "5:30.1 is outside 3:09-5:30" never reads as a contradiction."""
+    tenths = math.ceil(seconds * 10 - 1e-9) if up else math.floor(seconds * 10 + 1e-9)
+    whole, frac = divmod(tenths, 10)
+    text = f"{whole // 60}:{whole % 60:02d}"
+    return f"{text}.{frac}" if frac else text
