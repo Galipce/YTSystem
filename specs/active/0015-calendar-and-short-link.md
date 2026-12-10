@@ -1,6 +1,6 @@
 # Spec 0015 — Publishing calendar and the Short → long-form link
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0015-plan.md`
 - Self-critique: done
