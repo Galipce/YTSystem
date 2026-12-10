@@ -138,8 +138,8 @@ openings, the Shorts' on-screen text) and in each rejected video's history (the 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 0 (no change after approval) |
+| Fix rounds | 2 (fix-1 from review round 1; fix-2 from VERIFY, test only) |
+| Review findings: real / noise / deferred | 6 / 3 / 2 (review 1: L-1, L-2, L-3, I-1 real, I-2, I-3 noise; review 2: Info-3 real, Info-2 noise, Info-1 → B-24; VERIFY: F-1 real, F-2 → B-25) |
+| Regressions introduced | 0 known |
+| Bugs escaped to production | 0 so far (not deployed at ship) |
