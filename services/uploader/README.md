@@ -30,6 +30,8 @@ the day after that long-form; a Short whose long-form is not on YouTube yet is s
 YouTube call (`ShortWithoutLongForm`, a history line and a Telegram alert, the video otherwise
 untouched). Any other channel keeps one long-form and one Short a day at its hour. Every Short
 uploaded sets `videos.related_video = 'pending'` for the scheduler's "Related video" reminder.
+Spec 0016: every slot, on both paths, is at least `PUBLISH_LEAD_MINUTES` (default 60) after the
+moment it is picked; a closer slot is skipped for the next one.
 
 `videos.insert` costs 1,600 quota units (of the 10,000/day budget) — by
 far the single biggest line item, tracked through `shared/quota.py` like
