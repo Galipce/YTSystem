@@ -222,7 +222,7 @@ def build_card(
 
 # --- Rendering --------------------------------------------------------------------------------
 
-def _num(value, suffix="", digits=0):
+def num(value, suffix="", digits=0):
     if value is None:
         return UNAVAILABLE
     return f"{value:,.{digits}f}{suffix}"
@@ -237,20 +237,20 @@ def metric_lines(card: dict) -> list[tuple[str, str, str]]:
         if key in ("impressions", "ctr", "viewed_pct") and not card["studio_ok"]:
             shown = NO_STUDIO
         elif key == "impressions":
-            shown = _num(value)
+            shown = num(value)
         elif value is None:
             shown = UNAVAILABLE
         else:
-            shown = _num(value, "%", 1)
+            shown = num(value, "%", 1)
         lines.append((f"{label} ({rule})", shown, st[key]))
     return lines
 
 
 def ypp_lines(ypp: dict) -> list[str]:
     return [
-        f"Subscribers: {_num(ypp.get('subscribers'))} / 1,000",
-        f"Long-form watch hours, last 365 days (YouTube Analytics): {_num(ypp.get('watch_hours'), digits=1)} / 8,000",
-        f"Shorts views, last 90 days: {_num(ypp.get('shorts_views_90d'))} / 20,000,000",
+        f"Subscribers: {num(ypp.get('subscribers'))} / 1,000",
+        f"Long-form watch hours, last 365 days (YouTube Analytics): {num(ypp.get('watch_hours'), digits=1)} / 8,000",
+        f"Shorts views, last 90 days: {num(ypp.get('shorts_views_90d'))} / 20,000,000",
     ]
 
 
@@ -268,8 +268,8 @@ def render_text(payload: dict) -> str:
         out.append(f"Long-form published: {card['long_published']} · counted ({scope}): {card['counted']}")
         for label, value, status in metric_lines(card):
             out.append(f"- {label}: {value} → {status}")
-        out.append(f"Shorts published: {card['shorts_published']} · Shorts views in the window: {_num(card['shorts_views'])}")
-        out.append(f"Subscribers gained in the window: {_num(card['subscribers_gained'])}")
+        out.append(f"Shorts published: {card['shorts_published']} · Shorts views in the window: {num(card['shorts_views'])}")
+        out.append(f"Subscribers gained in the window: {num(card['subscribers_gained'])}")
         out.append("Partner Programme: " + " · ".join(ypp_lines(card["ypp"])))
         for item in card["left_out"]:
             out.append(f"Left out: {item['title'] or item['id']} - {item['reason']}")

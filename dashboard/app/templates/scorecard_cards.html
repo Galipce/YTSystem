@@ -1,0 +1,23 @@
+<p class="note">YouTube Analytics as of {{ payload.analytics_as_of }}.</p>
+{% for card in payload.cards %}
+<h3>{{ card.channel }}{% if card.slug == m.DECIDING_CHANNEL %} (decides){% elif payload.kind == 'final' %} (comparison only){% endif %}</h3>
+<p>{% if card.studio_ok %}Studio data as of {{ card.studio_as_of }}{% else %}Studio data: {{ sc.NO_STUDIO }}{% endif %}
+  · Long-form published: {{ card.long_published }} · counted: {{ card.counted }}</p>
+<table class="sc">
+  <thead><tr><th scope="col">Threshold</th><th scope="col">Value</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {% for label, value, status in sc.metric_lines(card) %}
+  <tr><td>{{ label }}</td><td>{{ value }}</td><td class="status">{{ status }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p>Shorts published: {{ card.shorts_published }} · Shorts views in the window: {{ sc.num(card.shorts_views) }}
+  · Subscribers gained in the window: {{ sc.num(card.subscribers_gained) }}</p>
+<p>Partner Programme: {{ sc.ypp_lines(card.ypp) | join(' · ') }}</p>
+{% if card.left_out %}<p>Left out:</p><ul>{% for item in card.left_out %}<li>{{ item.title or item.id }} — {{ item.reason }}</li>{% endfor %}</ul>{% endif %}
+{% if card.decision %}<p class="decision">Decision: {{ card.decision | upper }}</p>{% endif %}
+{% endfor %}
+<h3>Changes merged to master</h3>
+{% if payload.changes is none %}<p>change list unavailable</p>
+{% elif not payload.changes %}<p>none</p>
+{% else %}<ul>{% for c in payload.changes %}<li>{{ c.date }} {{ c.title }}</li>{% endfor %}</ul>{% endif %}
