@@ -93,9 +93,16 @@ home server, both channels stay paused until the owner un-pauses them:
    line, `on-screen style: mind_patterns / delta_ledger: same subscribe reminder` (the owner kept
    the shared animated clip, plan A-3); a `voice` attention means both channels have the same
    `tts_voice_id`.
-3. Nothing already made changes (AC-8): videos in review, approved, scheduled or published keep
-   their thumbnail, video, metadata and publish time; only new videos get a structure, the new
-   look and a slot at Mind Patterns 19:00-19:45 / Delta Ledger 12:00-12:45 New York.
+3. What changes for videos already made (AC-8, plan A-5): videos in review, approved, scheduled
+   or published keep their thumbnail, video and metadata; scheduled and published videos keep
+   their publish time. A video approved or in review at the deploy is given its slot when it is
+   uploaded, so it takes the new calendar: Mind Patterns 19:00-19:45, Delta Ledger 12:00-12:45
+   New York. Only videos whose script is written after the deploy get a structure.
+4. Before step 1, let the pipeline drain (review r1, I-1): no video between IDEA and
+   PENDING_REVIEW. A Delta Ledger video still in production at the deploy would get the new
+   thumbnail and on-screen style without a structure; if one is in flight, either wait for it to
+   reach review or accept that mix (Mind Patterns' look is unchanged, so only Delta Ledger is
+   affected).
 
 **Deploy note, spec 0018 (import finishes without page reads; dates from the channel feed)** - home
 server, no migration, both channels stay as they are:

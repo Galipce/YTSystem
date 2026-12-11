@@ -154,7 +154,7 @@ def test_zero_lead_is_strictly_after_now():
 # --- PB-3: one YouTube call, carrying the picked slot; stored times untouched -------------------
 
 
-async def test_one_youtube_call_with_the_picked_slot(env, clock):  # noqa: F811
+async def test_one_youtube_call_with_the_picked_slot(env, clock, calendar_on_the_hour):  # noqa: F811
     clock["now"] = et(2026, 12, 14, 18, 30)  # Monday, 30 min before the slot
     ch = await env.channel()
     old = await env.video(ch, youtube_video_id="old1", scheduled_publish_at=et(2026, 12, 11, 19),

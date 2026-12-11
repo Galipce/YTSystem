@@ -116,24 +116,23 @@ def dash(monkeypatch):
     monkeypatch.setattr(settings, "dashboard_password", PASSWORD)
     state = SimpleNamespace(session=_FakeSession(_video()))
 
-    async def off(session, video):
-        return ym.OFF
+    async def channel(session, channel_id):
+        return SimpleNamespace(slug="mind_patterns")
 
-    async def no_topic(session, video):
-        return None
-
+    # The stored validation names no concept and no "0017" topic: the note is checked on the
+    # limits alone (shared/stored_rules.py).
     monkeypatch.setattr(main, "get_session", lambda: state.session)
-    monkeypatch.setattr(main, "_topic_concept", off)
-    monkeypatch.setattr(main, "_actor_topic", no_topic)
+    monkeypatch.setattr(main, "get_channel", channel)
 
-    def post(note):
+    def call(path, data=None):
         client = TestClient(main.app, raise_server_exceptions=True)
-        r = client.post(f"/review/{state.session.video.id}/note", data={"note": note}, auth=(USER, PASSWORD),
+        r = client.post(f"/review/{state.session.video.id}/{path}", data=data, auth=(USER, PASSWORD),
                         follow_redirects=False)
         assert r.status_code == 303
         return parse_qs(urlsplit(r.headers["location"]).query)
 
-    state.post = post
+    state.post = lambda note: call("note", {"note": note})
+    state.approve = lambda: call("approve")
     return state
 
 
@@ -175,3 +174,38 @@ def test_blocking_note_shows_reason(dash):
     dash.post("")
     assert v.owner_note is None and v.metadata_validation["status"] == "passed"
     assert "cleared" in dash.session.added[-1].reason
+
+
+def test_blocking_note_cannot_be_approved(dash):
+    # Review r1, L-1: approved, a video blocked by its note would sit blocked with the note no
+    # longer editable - Approve is refused until the note is fixed or cleared.
+    dash.post("See <this> link")
+    v = dash.session.video
+    assert "Fix or clear the note before approving" in _card(v)
+    assert "a fixed version needs a new generation" not in _card(v)
+    query = dash.approve()
+    assert v.state == VideoState.PENDING_REVIEW
+    assert query["note_error"] == ["Not approved: your note blocks the upload. Fix or clear the note first."]
+    dash.post("Thanks for watching.")
+    dash.approve()
+    assert v.state == VideoState.APPROVED
+
+
+def test_blocked_without_the_note_keeps_its_hint_and_approve(dash):
+    # A block metadata_gen found (not the note) keeps spec 0008's behaviour.
+    v = dash.session.video
+    v.metadata_validation = {**v.metadata_validation, "status": "blocked", "hard": ["tags: 510 > 500 characters"]}
+    assert "a fixed version needs a new generation" in _card(v)
+    dash.approve()
+    assert v.state == VideoState.APPROVED
+
+
+def test_note_hashtags_are_counted():
+    # Review r1, L-2: the description carries 3 hashtags; a note with 3 more makes 6 (> 5).
+    stored = ym.validate(with_note())
+    v = with_note(owner_note="#ad #win #free", metadata_validation=stored)
+    result = ym.with_note(v)
+    assert result["status"] == "warnings"
+    assert result["note_warnings"] == ["description: 6 hashtags, expected 3-5"]
+    v.metadata_validation, v.owner_note = result, "One more: #mindpatterns"
+    assert ym.with_note(v)["status"] == "passed"

@@ -94,7 +94,8 @@ doesn't — the difference isn't the ideas, it's the sentence-level texture.
 
 The request names this episode's structure under `## Episode structure` (spec 0019): follow its
 steps in that order — it decides how the script opens, develops and closes, so consecutive videos
-do not share one skeleton. Whatever the structure, these hold:
+do not share one skeleton. The structure's first step sets the form of the opening; the brief's hook
+direction (when it gives one) only colours its content. Whatever the structure, these hold:
 
 1. **The first 30 seconds (the first 75 words)** — deliver on the title's promise at once: the
    title leads with the concept, so the opening must name it (its name or a listed alias) within
@@ -111,7 +112,7 @@ do not share one skeleton. Whatever the structure, these hold:
    confuse it with), a counter-intuitive contrast (the obvious take vs. what actually happens), or
    a concrete practical takeaway (what to actually do differently because of this). State that
    angle as `unique_angle` (see Output) first, then write so the script actually delivers on it.
-   Every example is original and fully fictional: a specific, lived moment with real
+   Every example is original (not from the source book) and fully fictional: a specific, lived moment with real
    sensory/contextual detail (what someone sees, says to themselves, is about to do) — never a real
    person's actual story, never sourced from a real testimonial/interview/Reddit post (that would
    be reused content); "feels real" comes from specificity, not from being true.

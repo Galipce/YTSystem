@@ -43,9 +43,7 @@ from shared.db import claim_oldest_video, get_channel, get_session
 from shared.notify import notify_telegram
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.youtube_client import YouTubeClient
-from shared.concepts import find as find_concept
-from shared.concepts import load_concepts
-from shared.actors import load_actor_rules
+from shared.stored_rules import stored_concept, stored_topic
 from shared.youtube_metadata import (
     MARK_0017,
     OFF,
@@ -305,30 +303,21 @@ async def _shorts_publish_at(session, channel: Channel, video: Video) -> datetim
 
 
 async def _topic_concept(session, video: Video):
-    """Spec 0013: the concept whose topic rules this upload must still meet, or OFF.
-    Only metadata validated under topic discipline names a concept - videos already in
-    review or approved before the spec keep their metadata (spec 0013, constraints)."""
-    stored = video.metadata_validation or {}
-    if "concept" not in stored:
+    """Spec 0013: the concept whose topic rules this upload must still meet, or OFF
+    (shared/stored_rules.py). The channel is read only when a concept was recorded."""
+    if "concept" not in (video.metadata_validation or {}):
         return OFF
     channel = await get_channel(session, video.channel_id)
-    concepts = load_concepts(channel.slug)
-    if concepts is None:
-        return OFF
-    return find_concept(concepts, stored["concept"])
+    return stored_concept(video, channel.slug)
 
 
 async def _actor_topic(session, video: Video) -> Topic | None:
-    """Spec 0017: the actor and sources rules this upload must still meet, or None. Only
-    metadata validated under them is marked "topic": "0017" - videos already in review or
-    approved before the spec keep their metadata. The 15-title window is not re-checked:
-    newer videos enter it after review (plan R-5)."""
-    stored = video.metadata_validation or {}
-    if stored.get("topic") != MARK_0017:
+    """Spec 0017: the actor and sources rules this upload must still meet, or None
+    (shared/stored_rules.py)."""
+    if (video.metadata_validation or {}).get("topic") != MARK_0017:
         return None
     channel = await get_channel(session, video.channel_id)
-    return Topic(actor=video.main_actor, sources=tuple(video.sources or ()),
-                 rules=load_actor_rules(channel.slug))
+    return stored_topic(video, channel.slug)
 
 
 def _upload_breaks(video: Video, concept=OFF) -> list[str]:

@@ -6,13 +6,13 @@ local time, so 19:00 stays 19:00 across a daylight-saving change. A channel with
 no calendar: the uploader keeps its daily slots (requirement 1).
 
 Spec 0019: `minute_window` (default 0) lets a slot's minute vary within 0..window past the hour,
-so the channel does not publish at :00 sharp every time. The minute is a hash of the slot's date
+so the channel does not publish at :00 sharp every time. The minute is a hash of the channel, the slot's date
 and hour - the same day and hour always give the same minute - so the order of slots, the lead
 time and "after the furthest slot already taken" (compared on the hour) are as before.
 """
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -32,6 +32,7 @@ class Calendar:
     hour: int
     shorts_offset_days: int
     minute_window: int = 0  # spec 0019: a slot's minute is 0..minute_window past the hour
+    slug: str = field(default="", compare=False)  # spec 0019 (review r1, I-2): mixed into the minute, so two channels on one hour differ
 
 
 def calendar_path(slug: str, root: Path = ROOT) -> Path:
@@ -57,19 +58,19 @@ def load_calendar(slug: str, root: Path = ROOT) -> Calendar | None:
     window = int(doc.get("minute_window", 0))
     if not 0 <= window <= 59:
         raise ValueError(f"{path}: minute_window must be 0-59 (spec 0019)")
-    return Calendar(days, hour, int(doc.get("shorts_offset_days", 1)), window)
+    return Calendar(days, hour, int(doc.get("shorts_offset_days", 1)), window, slug)
 
 
-def slot_minute(day: date, hour: int, window: int) -> int:
-    """Spec 0019: the minute past the hour for this day and hour, 0..window - deterministic."""
+def slot_minute(day: date, hour: int, window: int, slug: str = "") -> int:
+    """Spec 0019: the minute past the hour for this channel, day and hour, 0..window - deterministic."""
     if window <= 0:
         return 0
-    digest = hashlib.sha256(f"{day.isoformat()}T{hour:02d}".encode()).digest()
+    digest = hashlib.sha256(f"{slug}:{day.isoformat()}T{hour:02d}".encode()).digest()
     return int.from_bytes(digest[:4], "big") % (window + 1)
 
 
 def _at(day: date, cal: Calendar) -> datetime:
-    return datetime(day.year, day.month, day.day, cal.hour, slot_minute(day, cal.hour, cal.minute_window),
+    return datetime(day.year, day.month, day.day, cal.hour, slot_minute(day, cal.hour, cal.minute_window, cal.slug),
                     tzinfo=TIMEZONE)
 
 

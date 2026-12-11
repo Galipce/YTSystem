@@ -140,3 +140,13 @@ async def test_existing_videos_keep_no_structure(env):
         from sqlalchemy import select
         olds = (await s.execute(select(Video.script_structure).where(Video.id != env.video_id))).scalars().all()
     assert olds == [None, None]
+
+
+def test_prompts_say_which_decides_the_opening():
+    # Review r1, L-3: the structure sets the form of the opening, the brief's hook direction
+    # colours it; Mind Patterns keeps "(not from the source book)" for its examples.
+    root = S.ROOT / "prompts" / "script_gen"
+    for name in ("mind_patterns_v3.md", "delta_ledger_v4.md"):
+        text = " ".join((root / name).read_text(encoding="utf-8").split())
+        assert "The structure's first step sets the form of the opening; the brief's hook direction" in text
+    assert "(not from the source book)" in (root / "mind_patterns_v3.md").read_text(encoding="utf-8")

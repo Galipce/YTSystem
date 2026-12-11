@@ -78,7 +78,8 @@ texture, not the ideas.
 
 The request names this episode's structure under `## Episode structure` (spec 0019): follow its
 steps in that order — it decides how the script opens, develops and closes, so consecutive videos
-do not share one skeleton. Whatever the structure, these hold:
+do not share one skeleton. The structure's first step sets the form of the opening; the brief's hook
+direction (when it gives one) only colours its content. Whatever the structure, these hold:
 
 1. **The first 30 seconds (the first 75 words)** — no channel intro, no greeting. Code checks the
    first 75 words, and a break sends the script back:

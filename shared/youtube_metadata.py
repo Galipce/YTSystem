@@ -285,7 +285,8 @@ def channel_warnings(video) -> list[Break]:
     tags = video.metadata_tags or []
     if not TAGS_MIN <= len(tags) <= TAGS_RULE_MAX:
         out.append(Break("tags", f"{len(tags)} tags, expected {TAGS_MIN}-{TAGS_RULE_MAX}"))
-    hashtags = len(_HASHTAG.findall(description))
+    # Spec 0019 (review r1, L-2): the owner's note is part of the description YouTube receives.
+    hashtags = len(_HASHTAG.findall(description)) + len(_HASHTAG.findall(getattr(video, "owner_note", None) or ""))
     if not HASHTAGS_MIN <= hashtags <= HASHTAGS_MAX:
         out.append(Break("description", f"{hashtags} hashtags, expected {HASHTAGS_MIN}-{HASHTAGS_MAX}"))
     return out

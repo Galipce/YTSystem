@@ -95,3 +95,24 @@ async def test_taken_slots_unchanged(env):
     assert stored.scheduled_publish_at.replace(tzinfo=timezone.utc) == et(2026, 12, 11, 19)  # untouched, :00 sharp
     new_at = local(publish_at(env.uploads[0]))
     assert new_at.date() == date(2026, 12, 14) and new_at.hour == 19  # Monday, after Friday's slot
+
+
+async def test_approved_before_deploy_takes_the_new_slot(env):
+    # Plan A-5 (review r1, M-1): a Delta Ledger video approved before the deploy has no slot yet;
+    # the uploader gives it one at upload, from the new calendar (12:00-12:45, not 19:00).
+    ch = await env.channel("delta_ledger")
+    approved = await env.video(ch, state=VideoState.APPROVED)
+    await uploader.upload_video_by_id(approved)
+    at = local(publish_at(env.uploads[0]))
+    assert at.weekday() in (1, 3) and at.hour == 12 and 0 <= at.minute <= 45
+    stored = await env.get(approved)
+    assert local(stored.scheduled_publish_at.replace(tzinfo=timezone.utc)) == at
+
+
+def test_two_channels_on_one_hour_get_different_minutes():
+    # Review r1, I-2: the channel is part of the minute, so a shared hour does not mean a shared minute.
+    days = [date(2026, 12, 1) + timedelta(days=i) for i in range(60)]
+    a = [C.slot_minute(d, 19, 45, "mind_patterns") for d in days]
+    b = [C.slot_minute(d, 19, 45, "delta_ledger") for d in days]
+    assert a != b and sum(x != y for x, y in zip(a, b)) > 40
+    assert MP.slug == "mind_patterns" and DL.slug == "delta_ledger"

@@ -51,7 +51,9 @@ already published or waiting in review.
    voice, a thumbnail system, an on-screen style, an episode structure or a publishing hour; any
    shared element is an `attention` line.
 7. **Nothing already made changes.** Videos published, scheduled, approved or waiting in review keep
-   their look, metadata and publish time; the changes apply to videos whose production starts after
+   their look and metadata; published and scheduled videos keep their publish time. A video
+   approved or waiting in review at the deploy takes the next slot of its channel's new calendar
+   when it is uploaded (plan A-5). The other changes apply to videos whose production starts after
    the deploy.
 
 ## User experience
@@ -98,8 +100,9 @@ description.
 - [ ] AC-7 — The channel audit prints an `attention` line for each element two channels share
   (voice, thumbnail system, on-screen style, structure, publishing hour) and none when they share
   nothing.
-- [ ] AC-8 — Videos published, scheduled, approved or in review before the deploy keep their look,
-  metadata and publish time.
+- [ ] AC-8 — Videos published, scheduled, approved or in review before the deploy keep their look
+  and metadata; published and scheduled videos keep their publish time; an approved or in-review
+  video takes the next slot of the new calendar when it is uploaded (plan A-5).
 
 ## Definition of Done
 - [ ] Every acceptance criterion mapped to proof (test or reproducible observation)

@@ -104,7 +104,8 @@
       <div class="actions">
         <form method="post" action="/review/{{ v.id }}/approve">
           <button type="submit" class="btn approve">Approve</button>
-          {% if mv and mv.status == "blocked" %}<p class="hint">Approving will not upload: YouTube would reject this metadata. Reject it with the reason; a fixed version needs a new generation.</p>{% endif %}
+          {% if mv and mv.note_hard %}<p class="hint">Fix or clear the note before approving: the note is what blocks this upload.</p>
+          {% elif mv and mv.status == "blocked" %}<p class="hint">Approving will not upload: YouTube would reject this metadata. Reject it with the reason; a fixed version needs a new generation.</p>{% endif %}
         </form>
         <form method="post" action="/review/{{ v.id }}/reject">
           <textarea name="reason" class="reason" placeholder="Reason for rejection..." required></textarea>

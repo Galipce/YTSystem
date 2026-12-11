@@ -13,11 +13,12 @@ from sqlalchemy import func, select
 from dashboard.app.auth import require_operator
 from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.vidpulse import router as vidpulse_router
-from shared.db import get_session
+from shared.db import get_channel, get_session
 from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 from shared.queue import trigger_idea_gen_if_room
 from shared.youtube_metadata import NOTE_MAX, with_note
-from services.uploader.generator import _actor_topic, _topic_concept, upload_shorts_by_id, upload_video_by_id
+from shared.stored_rules import stored_concept, stored_topic
+from services.uploader.generator import upload_shorts_by_id, upload_video_by_id
 
 logger = logging.getLogger(__name__)
 
@@ -465,6 +466,11 @@ async def approve_video(video_id: str):
         video = await session.get(Video, uuid.UUID(video_id))
         if video is None or video.state != VideoState.PENDING_REVIEW:
             return RedirectResponse("/review", status_code=303)
+        if (getattr(video, "metadata_validation", None) or {}).get("note_hard"):
+            # Spec 0019, review r1 L-1: the owner's note blocks the upload and only the note can
+            # fix it - approved, the video would sit blocked with its note no longer editable.
+            message = "Not approved: your note blocks the upload. Fix or clear the note first."
+            return RedirectResponse(f"/review?note_for={video_id}&note_error={quote(message)}", status_code=303)
         video.state = VideoState.APPROVED
         session.add(
             StateTransition(
@@ -495,7 +501,8 @@ async def save_owner_note(video_id: str, note: str = Form("")):
         video = await session.get(Video, uuid.UUID(video_id))
         if video is None or video.state != VideoState.PENDING_REVIEW:
             return RedirectResponse("/review", status_code=303)
-        concept, topic = await _topic_concept(session, video), await _actor_topic(session, video)
+        slug = (await get_channel(session, video.channel_id)).slug
+        concept, topic = stored_concept(video, slug), stored_topic(video, slug)
         video.owner_note = note or None
         video.metadata_validation = with_note(video, concept=concept, topic=topic)
         session.add(
