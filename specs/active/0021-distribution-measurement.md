@@ -120,8 +120,8 @@ here: any change to the format, topics or cadence; a new channel; paid analytics
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 1 before approval (self-critique S-1…S-4, G-1…G-4 folded in); 0 after |
+| Fix rounds | 3 (fix-1: review round 1; fix-2: review round 2; fix-3: one docstring, review round 3) |
+| Review findings: real / noise / deferred | 15 / 3 / 1 (review 1: H-1, H-2, M-1..M-3, L-1, L-2, L-4 real, M-4 investigated then fixed, I-1 noise, L-3 deferred B-32; review 2: Low-1..Low-3, Info-1, Info-4 real, Info-2, Info-3 noise; review 3: Info-1 real) |
+| Regressions introduced | 0 known |
+| Bugs escaped to production | 0 so far (not deployed yet); the M-4 live probe caught a content-type name bug that fakes could not |
