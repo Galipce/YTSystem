@@ -110,8 +110,9 @@ def statuses(m: Metrics) -> dict[str, str]:
 
 def decide(m: Metrics) -> str:
     """Requirement 3, applied mechanically. A missing number is never a pass and never a
-    "change" either (review r1, H-2): the decision waits for it - unless impressions alone
-    already settle it (stop, or change below 300)."""
+    "change" either (review r1, H-2): the decision waits for it - unless it is already settled
+    by impressions (stop, or change below 300) or by a threshold already missed (change,
+    review r2, Low-1)."""
     if m.count < MIN_JUDGED:
         return NOT_ENOUGH
     if m.impressions is None:
