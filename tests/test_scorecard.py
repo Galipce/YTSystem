@@ -504,3 +504,44 @@ async def test_weekly_medians_take_only_window_long_form(env):
     assert card["metrics"]["impressions"] == 200.0  # median of 100 and 300 only
     assert card["left_out"] == [{"id": "PRIV", "title": "title PRIV", "reason": "private"}]
     assert (card["long_published"], card["shorts_published"]) == (3, 2)  # L1 L2 PRIV · S1 EXT (not OLD, not LATE)
+
+
+async def test_a_known_miss_decides_without_traffic(env):
+    # Review r2, Low-1: impressions >= 300 but click-through missed is "change", traffic or not.
+    ch = await env.channel()
+    rows = []
+    for i in range(12):
+        day = m.WINDOW_START + timedelta(days=3 * i)
+        await env.long(ch, f"L{i}", day)
+        rows.append(row(f"L{i}", published=_published(day), impressions=400, ctr=2.0))
+    await env.export(ch, rows)
+    env.client = FakeClient(traffic={})
+    assert await env.run(REPORT) == "sent"
+    assert (await env.sends())[0].payload["decision"] == m.CHANGE
+
+
+async def test_delivered_but_not_marked_raises_no_false_alarm(env):
+    # Review r2, Low-3 (round-1 L-1): the send worked, only the "delivered" commit failed.
+    await env.channel()
+    commits = {"n": 0}
+
+    @contextlib.asynccontextmanager
+    async def flaky_session():
+        async with env.factory() as s:
+            real_commit = s.commit
+
+            async def commit():
+                commits["n"] += 1
+                if commits["n"] == 2:  # 1 = the row before the send, 2 = the delivered mark
+                    raise RuntimeError("db hiccup")
+                await real_commit()
+
+            s.commit = commit
+            yield s
+
+    result = await sc.send_if_due(now=WEEK2, notify=env.notify, client_factory=lambda c: env.client,
+                                  changes_fetcher=env.fetch_changes, session_factory=flaky_session)
+    assert result == "sent"
+    assert not any(t.startswith("⚠️") for t in env.sent)
+    (row_,) = await env.sends()
+    assert row_.delivered is False  # sent again tomorrow: the accepted cost
