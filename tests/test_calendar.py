@@ -5,9 +5,10 @@ from datetime import datetime, timezone
 import pytest
 
 from shared import calendar as C
+from tests.conftest import on_the_hour
 
 ET = C.TIMEZONE
-MP = C.load_calendar("mind_patterns")
+MP = on_the_hour("mind_patterns")  # plan 0019, R-1: the calendar as it shipped
 
 
 def et(y, m, d, h, mi=0):
@@ -19,10 +20,11 @@ def local(dt):
 
 
 def test_mind_patterns_calendar_is_the_specs():
-    assert MP == C.Calendar(frozenset({0, 2, 4}), 19, 1)
+    # Plan 0019, R-1: the real files since spec 0019 - 19:00 and 12:00, minutes within 0-45.
+    assert C.load_calendar("mind_patterns") == C.Calendar(frozenset({0, 2, 4}), 19, 1, 45)
     # Plan 0017, A-3: Delta Ledger has its own calendar since spec 0017 (Tue/Thu 19:00, Short a day
     # later); a channel without the file keeps the daily rhythm (AC-5, tests/test_uploader_calendar.py).
-    assert C.load_calendar("delta_ledger") == C.Calendar(frozenset({1, 3}), 19, 1)
+    assert C.load_calendar("delta_ledger") == C.Calendar(frozenset({1, 3}), 12, 1, 45)
 
 
 def test_missing_config_folder_raises(tmp_path):

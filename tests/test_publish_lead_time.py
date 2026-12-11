@@ -15,10 +15,11 @@ from shared import calendar as C
 from shared.calendar import TIMEZONE as ET
 from shared.config import Settings, settings
 from shared.models import VideoState
+from tests.conftest import on_the_hour
 from tests.test_uploader_calendar import env, publish_at  # noqa: F401 - env is the fixture
 
 LEAD = timedelta(minutes=60)
-MP = C.load_calendar("mind_patterns")
+MP = on_the_hour("mind_patterns")  # plan 0019, R-1: the calendar as it shipped
 
 
 def et(y, m, d, h, mi=0, s=0):
@@ -53,7 +54,7 @@ def test_calendar_long_form_lead_boundary():
     (et(2026, 12, 14, 18), et(2026, 12, 14, 19)),
     (et(2026, 12, 14, 18, 0, 1), et(2026, 12, 16, 19)),
 ])
-async def test_uploader_long_form_respects_lead(env, clock, now, expected):  # noqa: F811
+async def test_uploader_long_form_respects_lead(env, clock, now, expected, calendar_on_the_hour):  # noqa: F811
     clock["now"] = now
     ch = await env.channel()
     await uploader.upload_video_by_id(await env.video(ch))
@@ -73,7 +74,7 @@ def test_calendar_short_lead_boundary():
     (et(2026, 12, 17, 18), et(2026, 12, 17, 19)),
     (et(2026, 12, 17, 18, 0, 1), et(2026, 12, 19, 19)),
 ])
-async def test_uploader_short_respects_lead(env, clock, now, expected):  # noqa: F811
+async def test_uploader_short_respects_lead(env, clock, now, expected, calendar_on_the_hour):  # noqa: F811
     clock["now"] = now
     ch = await env.channel()
     video_id = await env.video(ch, youtube_video_id="long1", scheduled_publish_at=et(2026, 12, 16, 19),
