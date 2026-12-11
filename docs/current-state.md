@@ -102,7 +102,10 @@ home server, both channels stay paused until the owner un-pauses them:
    PENDING_REVIEW. A Delta Ledger video still in production at the deploy would get the new
    thumbnail and on-screen style without a structure; if one is in flight, either wait for it to
    reach review or accept that mix (Mind Patterns' look is unchanged, so only Delta Ledger is
-   affected).
+   affected). Also check for a video in review that was never validated (made before spec 0008):
+   `docker compose exec postgres psql -U <user> -d <db> -c "select count(*) from videos where
+   state = 'PENDING_REVIEW' and metadata_validation is null"` → 0; reject any it finds (the
+   review card cannot show a note's break on such a video - the uploader would still stop it).
 
 **Deploy note, spec 0018 (import finishes without page reads; dates from the channel feed)** - home
 server, no migration, both channels stay as they are:
