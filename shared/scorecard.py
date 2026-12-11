@@ -164,7 +164,7 @@ def share(traffic: dict[str, int] | None) -> float | None:
 
 def build_card(
     *, channel: Channel, facts: dict[str, VideoFact], export_as_of: date | None, stats: dict, today: date,
-    final: bool, privacy: dict[str, str] | None, traffic: dict[str, int] | None, totals: dict | None,
+    final: bool, privacy: dict[str, str] | None, traffic: dict[str, int] | None, shorts_views: int | None,
     subscribers_gained: int | None, ypp: dict,
 ) -> dict:
     """One channel's numbers. `privacy` None = the status check failed (nothing is left out for
@@ -197,10 +197,6 @@ def build_card(
         impressions = ctr = viewed = None
     metrics = m.Metrics(impressions=impressions, ctr=ctr, viewed_pct=viewed, browse_suggested=share(traffic),
                         count=len(kept))
-    shorts_views = None
-    if totals is not None:
-        shorts_views = int((totals.get(CT_SHORTS) or {}).get("views") or 0)
-
     card = {
         "slug": channel.slug,
         "channel": channel.name,
@@ -271,7 +267,7 @@ def render_text(payload: dict) -> str:
         out.append(f"Long-form published: {card['long_published']} · counted ({scope}): {card['counted']}")
         for label, value, status in metric_lines(card):
             out.append(f"- {label}: {value} → {status}")
-        out.append(f"Shorts published: {card['shorts_published']} · Shorts views in the window: {num(card['shorts_views'])}")
+        out.append(f"Shorts published: {card['shorts_published']} · Views of those Shorts: {num(card['shorts_views'])}")
         out.append(f"Subscribers gained in the window: {num(card['subscribers_gained'])}")
         out.append("Partner Programme: " + " · ".join(ypp_lines(card["ypp"])))
         for item in card["left_out"]:
@@ -338,7 +334,9 @@ async def gather_card(session, channel: Channel, today: date, final: bool, clien
     public_ids = [vid for vid in long_ids if privacy is None or privacy.get(vid) == PUBLIC]
     traffic = await _safe("traffic", client.get_traffic_source_views(public_ids, start, analytics_end)) \
         if public_ids else None
-    totals = await _safe("totals", client.get_content_type_totals(start, analytics_end))
+    shorts_ids = [f.youtube_video_id for f in published if f.kind == "short"]
+    shorts_views = await _safe("window Shorts views", client.get_videos_views(shorts_ids, start, analytics_end)) \
+        if shorts_ids else 0
     subs_rows = await _safe("subscribers gained", client.channel_report_rows("subscribersGained", start, analytics_end))
     subs_gained = int(subs_rows[0].get("subscribersGained") or 0) if subs_rows else (0 if subs_rows == [] else None)
     year = await _safe("watch hours", client.get_content_type_totals(
@@ -353,7 +351,7 @@ async def gather_card(session, channel: Channel, today: date, final: bool, clien
     }
     return build_card(
         channel=channel, facts=facts, export_as_of=export.range_end if export else None, stats=stats, today=today,
-        final=final, privacy=privacy, traffic=traffic, totals=totals, subscribers_gained=subs_gained, ypp=ypp,
+        final=final, privacy=privacy, traffic=traffic, shorts_views=shorts_views, subscribers_gained=subs_gained, ypp=ypp,
     )
 
 

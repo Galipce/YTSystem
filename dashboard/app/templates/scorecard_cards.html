@@ -11,7 +11,7 @@
   {% endfor %}
   </tbody>
 </table>
-<p>Shorts published: {{ card.shorts_published }} · Shorts views in the window: {{ sc.num(card.shorts_views) }}
+<p>Shorts published: {{ card.shorts_published }} · Views of those Shorts: {{ sc.num(card.shorts_views) }}
   · Subscribers gained in the window: {{ sc.num(card.subscribers_gained) }}</p>
 <p>Partner Programme: {{ sc.ypp_lines(card.ypp) | join(' · ') }}</p>
 {% if card.left_out %}<p>Left out:</p><ul>{% for item in card.left_out %}<li>{{ item.title or item.id }} — {{ item.reason }}</li>{% endfor %}</ul>{% endif %}

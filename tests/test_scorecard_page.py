@@ -100,7 +100,7 @@ async def test_page_matches_scorecard(env, client):
         assert value in sent[0]
     for line in sc.ypp_lines(send.payload["cards"][0]["ypp"]):
         assert line in html
-    assert "fix(x): a bug" in html and "Shorts views in the window: 5,000" in html
+    assert "fix(x): a bug" in html and "Views of those Shorts: 0" in html
 
 
 async def test_upload_stores_the_export(env, client):

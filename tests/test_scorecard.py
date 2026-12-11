@@ -42,6 +42,10 @@ class FakeClient:
         self.traffic_ids = list(ids)
         return self.traffic
 
+    async def get_videos_views(self, ids, start, end):
+        self.views_ids = list(ids)
+        return 777
+
     async def get_content_type_totals(self, start, end):
         return {"shorts": {"views": 5000, "estimatedMinutesWatched": 100},
                 "videoOnDemand": {"views": 900, "estimatedMinutesWatched": 600}}
@@ -159,7 +163,8 @@ async def test_only_judged_long_form_enter_decision(env):
 async def test_weekly_text_has_every_line(env):
     mp = await env.channel()
     dl = await env.channel("delta_ledger", "Delta Ledger")
-    await env.long(mp, "L1", date(2026, 12, 15))
+    await env.long(mp, "L1", date(2026, 12, 15), shorts_id="S1", short_day=date(2026, 12, 16))
+    await env.long(mp, "L0", date(2026, 12, 10), shorts_id="S0")  # before the window: neither counted
     await env.export(mp, [row("L1", published="Dec 15, 2026")], range_end=date(2026, 12, 26))
     assert await env.run(WEEK2) == "sent"
     (text,) = env.sent
@@ -169,10 +174,11 @@ async def test_weekly_text_has_every_line(env):
     for _, label, _ in m.THRESHOLDS:
         assert text.count(label) == 2
     for line in ("Studio data as of 2026-12-26", "YouTube Analytics as of 2026-12-26", "Long-form published: 1",
-                 "Shorts published: 0", "Shorts views in the window: 5,000", "Subscribers gained in the window: 17",
+                 "Shorts published: 1 · Views of those Shorts: 777", "Subscribers gained in the window: 17",
                  "Partner Programme:", "→ met", "→ not enough data"):
         assert line in text
     assert "DECISION" not in text
+    assert env.client.views_ids == ["S1"]  # only the Shorts published in the window (review r1, M-3)
     (send,) = await env.sends()
     assert send.payload["cards"][0]["metrics"]["impressions"] == 400.0 and send.text == text
 
@@ -341,6 +347,8 @@ async def test_youtube_report_calls_are_read_only():
     ids = [f"v{i}" for i in range(501)]
     assert await client.get_traffic_source_views(ids, "2026-12-14", "2026-12-26") == {"SUBSCRIBER": 10, "RELATED_VIDEO": 6}
     assert len(analytics) == 2 and analytics[0]["filters"].count(",") == 499 and analytics[0]["ids"] == "channel==MINE"
+    assert await client.get_videos_views(ids, "a", "b") == 14  # two batches of 7
+    assert "dimensions" not in analytics[-1] and analytics[-1]["filters"].startswith("video==v500")
     assert (await client.get_content_type_totals("a", "b"))["shorts"]["views"] == 7
     assert analytics[-1]["metrics"] == "views,estimatedMinutesWatched"
     assert await client.get_my_subscriber_count() == 42

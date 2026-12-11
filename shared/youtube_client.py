@@ -599,6 +599,16 @@ class YouTubeClient:
                 totals[source] = totals.get(source, 0) + int(row.get("views") or 0)
         return totals
 
+    async def get_videos_views(self, video_ids: list[str], start_date: str, end_date: str) -> int:
+        """Views summed over `video_ids` only (spec 0021 review r1, M-3)."""
+        total = 0
+        for i in range(0, len(video_ids), 500):
+            rows = await self.channel_report_rows(
+                "views", start_date, end_date, filters="video==" + ",".join(video_ids[i : i + 500])
+            )
+            total += sum(int(row.get("views") or 0) for row in rows)
+        return total
+
     async def get_content_type_totals(self, start_date: str, end_date: str) -> dict[str, dict]:
         """{creatorContentType: {"views", "estimatedMinutesWatched"}} - keys as the API sends them,
         e.g. "shorts", "videoOnDemand" (checked live 2026-12-12, spec 0021 review r1, M-4)."""
