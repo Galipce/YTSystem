@@ -120,8 +120,9 @@ def decide(m: Metrics) -> str:
         return STOP
     if m.impressions < MIN_IMPRESSIONS:
         return CHANGE
-    if None in (m.ctr, m.viewed_pct, m.browse_suggested):
+    found = statuses(m)
+    if NOT_MET in found.values():
+        return CHANGE  # a known miss settles it, whatever is still missing (review r2, Low-1)
+    if NO_DATA in found.values():
         return WAITING
-    if all(s == MET for s in statuses(m).values()):
-        return CONTINUE
-    return CHANGE
+    return CONTINUE

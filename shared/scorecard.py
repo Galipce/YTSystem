@@ -442,14 +442,17 @@ def final_pending(payload: dict) -> list[str]:
     if card is None:
         return []
     if card["decision"] == m.NOT_ENOUGH:
-        return []  # a missing input can only remove videos from the count, never add one
-    impressions = card["metrics"]["impressions"]
-    settled_by_impressions = impressions is not None and impressions < m.MIN_IMPRESSIONS
+        # A missing privacy check or Studio row can only remove videos from the count. A fresh
+        # export could add a long-form ID the database does not know - plan R-5 assumes every
+        # window video is the pipeline's own, so that case is not waited for (review r2, Info-4).
+        return []
+    # STOP and CHANGE are settled by impressions or by a threshold already missed (Low-1):
+    # traffic and the two other medians cannot turn them into anything else.
+    settled = card["decision"] in (m.STOP, m.CHANGE)
     pending = []
     for item in card["missing"]:
-        # traffic and the two other medians cannot change a decision impressions already settled;
         # the Studio export and the removed-video check decide which videos count, so they always do
-        if settled_by_impressions and item.startswith(("traffic", "click-through")):
+        if settled and item.startswith(("traffic", "click-through")):
             continue
         pending.append(item)
     if card["decision"] == m.WAITING and not pending:
