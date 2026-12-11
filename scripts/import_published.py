@@ -6,9 +6,13 @@ so idea_gen can avoid repeating them. Re-running adds only new ids. Called
 by `scripts/bootstrap_channels.py --import-published`.
 """
 
+import re
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+import httpx
 from sqlalchemy import select
 
 from shared.models import PublishedVideo
@@ -126,3 +130,144 @@ async def import_rows(session, channel, rows) -> int:
         known.add(video_id)
         added += 1
     return added
+
+
+# --- Spec 0018: the import finishes without page reads; dates from the channel's public feed ---
+
+FEED_URL = "https://www.youtube.com/feeds/videos.xml"
+_ATOM = "{http://www.w3.org/2005/Atom}"
+_YT = "{http://www.youtube.com/xml/schemas/2015}"
+_VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+
+
+def listed_rows(
+    channel_url: str, listing: Callable[[str], list[dict]] = _yt_dlp_listing,
+) -> list[tuple[str, str, datetime | None, str | None]]:
+    """[(youtube_video_id, title, listing date | None, kind | None)] from the listing alone -
+    never a video's own page (spec 0018, requirement 1). A refused listing raises."""
+    rows = []
+    for entry in listing(channel_url):
+        video_id, title = entry.get("id"), entry.get("title")
+        if not video_id or not title:
+            continue
+        rows.append((video_id, title, _date_of(entry), KINDS.get(entry.get("_tab"))))
+    return rows
+
+
+def parse_feed(text: str | bytes) -> dict[str, datetime]:
+    """{video_id: published, UTC} from the channel's Atom feed. Only `yt:videoId` and `published`
+    are read, each validated (an 11-character id, an ISO date); anything else is skipped (plan R-4)."""
+    dates: dict[str, datetime] = {}
+    for entry in ET.fromstring(text).iter(f"{_ATOM}entry"):
+        video_id = (entry.findtext(f"{_YT}videoId") or "").strip()
+        published = (entry.findtext(f"{_ATOM}published") or "").strip()
+        if not _VIDEO_ID.fullmatch(video_id):
+            continue
+        try:
+            when = datetime.fromisoformat(published)
+        except ValueError:
+            continue
+        dates[video_id] = (when if when.tzinfo else when.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+    return dates
+
+
+def _feed_dates(channel_id: str) -> dict[str, datetime]:
+    """The channel's public RSS feed: free, no sign-in, no API key, no quota - and only the
+    ~15 most recent uploads (spec 0018, constraints)."""
+    response = httpx.get(FEED_URL, params={"channel_id": channel_id}, timeout=20, follow_redirects=True)
+    response.raise_for_status()
+    return parse_feed(response.content)
+
+
+def _reason(exc: Exception) -> str:
+    return f"{type(exc).__name__}: {exc}"[:200]
+
+
+class DateSource:
+    """A publish date for a video whose listing gave none: the channel's feed first (fetched at
+    most once), then one read of the video's own page. After the first refused page read no page
+    is read again in this run (plan R-2); a failing feed is asked no more. Nothing raised here
+    stops the import (spec 0018, requirement 2). `feed` / `page` default to this module's
+    functions, looked up at call time."""
+
+    def __init__(self, channel_id: str | None, feed: Callable[[str], dict] | None = None,
+                 page: Callable[[str], dict] | None = None):
+        self.channel_id = channel_id
+        self._feed, self._page = feed, page
+        self._dates: dict[str, datetime] | None = None
+        self.feed_error: str | None = None
+        self.page_error: str | None = None
+
+    def _feed_lookup(self, video_id: str) -> datetime | None:
+        if self._dates is None and self.feed_error is None:
+            try:
+                if not self.channel_id:
+                    raise ValueError("YouTube gave no channel id")
+                self._dates = (self._feed or _feed_dates)(self.channel_id)
+            except Exception as exc:
+                self.feed_error = _reason(exc)
+        return (self._dates or {}).get(video_id)
+
+    def date_of(self, video_id: str) -> datetime | None:
+        found = self._feed_lookup(video_id)
+        if found is not None or self.page_error is not None:
+            return found
+        try:
+            return _date_of((self._page or _yt_dlp_video)(video_id) or {})
+        except Exception as exc:
+            self.page_error = _reason(exc)
+            return None
+
+
+@dataclass
+class ImportReport:
+    """One channel's run (spec 0018, requirement 4). `kinds_filled` / `dates_filled` count rows
+    already kept that got a missing kind / date; `undated_ids` are the listed videos still
+    without a date at the end, new or kept."""
+
+    listed: int = 0
+    added: int = 0
+    kinds_filled: int = 0
+    dates_filled: int = 0
+    undated_ids: list[str] = field(default_factory=list)
+
+
+async def import_channel(session, channel_id, rows, dates: DateSource) -> ImportReport:
+    """Keep every listed video (spec 0018). A kept row with a date is never dated again - no feed,
+    no page (AC-2); a kept row without one takes the listing's date or `dates.date_of`; a missing
+    kind is filled from the tab. A kept row's title and existing date are never touched. A new
+    row is added with title, kind and the listing's date or `dates.date_of`, else none."""
+    ids = list(dict.fromkeys(r[0] for r in rows))
+    report = ImportReport(listed=len(ids))
+    kept = {}
+    if ids:
+        kept = {
+            row.youtube_video_id: row
+            for row in (await session.execute(
+                select(PublishedVideo).where(PublishedVideo.youtube_video_id.in_(ids))
+            )).scalars().all()
+        }
+    seen: set[str] = set()
+    for video_id, title, listed_at, kind in rows:
+        if video_id in seen:  # listed on both tabs: the first one counts
+            continue
+        seen.add(video_id)
+        row = kept.get(video_id)
+        if row is not None:
+            if row.kind is None and kind:
+                row.kind = kind
+                report.kinds_filled += 1
+            if row.published_at is None:
+                row.published_at = listed_at or dates.date_of(video_id)
+                if row.published_at is not None:
+                    report.dates_filled += 1
+            if row.published_at is None:
+                report.undated_ids.append(video_id)
+            continue
+        published = listed_at or dates.date_of(video_id)
+        session.add(PublishedVideo(channel_id=channel_id, youtube_video_id=video_id, title=title[:512],
+                                   published_at=published, kind=kind))
+        report.added += 1
+        if published is None:
+            report.undated_ids.append(video_id)
+    return report

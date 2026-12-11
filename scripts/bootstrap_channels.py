@@ -309,30 +309,39 @@ async def _setup(args, all_keys, refused, session_factory, client_factory, listi
                 rc = 1
         # Setup and activation are kept before the import starts: a slow or
         # interrupted import never rolls them back (review round 1, I-1).
-        targets = [(slug, channel.id, identity.get("handle")) for slug, (channel, identity) in verified.items()]
+        targets = [(slug, channel.id, identity.get("handle"), identity.get("id"))
+                   for slug, (channel, identity) in verified.items()]
         await session.commit()
 
     if args.import_published:
         from scripts import import_published
 
-        for slug, channel_id, handle in targets:
+        for slug, channel_id, handle, youtube_channel_id in targets:
             if not handle:
                 print(f"{slug}: import skipped - YouTube gave no handle for its public page")
                 continue
             url = f"https://www.youtube.com/{handle}"
             try:
-                rows = import_published.list_published_with_kind(url, **({"listing": listing} if listing else {}))
+                rows = import_published.listed_rows(url, **({"listing": listing} if listing else {}))
             except Exception as exc:
-                print(f"{slug}: import failed - {type(exc).__name__}; nothing imported")
+                # Spec 0018, requirement 5: the channel stops, rows already kept stay as they are.
+                print(f"{slug}: import stopped - the channel's listing could not be read: "
+                      f"{type(exc).__name__}: {str(exc)[:200]}; no row changed")
                 rc = 1
                 continue
+            dates = import_published.DateSource(youtube_channel_id)
             async with session_factory() as session:
-                added = await import_published.import_rows(session, SimpleNamespace(id=channel_id), rows)
+                report = await import_published.import_channel(session, channel_id, rows, dates)
                 await session.commit()
-            undated = sum(1 for r in rows if r[2] is None)
-            print(f"{slug}: {len(rows)} published videos found, {added} new imported, {undated} without a date")
+            if dates.feed_error:
+                print(f"{slug}: date feed unavailable - {dates.feed_error}")
+            print(f"{slug}: {report.listed} published videos found, {report.added} new imported, "
+                  f"{len(report.undated_ids)} without a date; {report.kinds_filled} kinds filled, "
+                  f"{report.dates_filled} dates filled")
+            for video_id in report.undated_ids:
+                print(f"  {video_id}: no publish date")
             await _map_new_imports(slug, channel_id, session_factory)
-            await _map_new_actors(slug, channel_id, session_factory, added)
+            await _map_new_actors(slug, channel_id, session_factory, report.added)
     return rc
 
 
