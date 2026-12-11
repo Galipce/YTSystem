@@ -34,7 +34,7 @@ BROWSE_SUGGESTED = ("SUBSCRIBER", "RELATED_VIDEO")
 
 MET, NOT_MET, NO_DATA = "met", "not met", "not enough data"
 CONTINUE, CHANGE, STOP, NOT_ENOUGH = "continue", "change", "stop", "not enough videos"
-WAITING = "waiting for Studio data"
+WAITING = "waiting for data"
 
 THRESHOLDS = (
     ("impressions", "Median thumbnail impressions per video", f">= {MIN_IMPRESSIONS}"),
@@ -109,7 +109,9 @@ def statuses(m: Metrics) -> dict[str, str]:
 
 
 def decide(m: Metrics) -> str:
-    """Requirement 3, applied mechanically. A missing number is never a pass."""
+    """Requirement 3, applied mechanically. A missing number is never a pass and never a
+    "change" either (review r1, H-2): the decision waits for it - unless impressions alone
+    already settle it (stop, or change below 300)."""
     if m.count < MIN_JUDGED:
         return NOT_ENOUGH
     if m.impressions is None:
@@ -118,6 +120,8 @@ def decide(m: Metrics) -> str:
         return STOP
     if m.impressions < MIN_IMPRESSIONS:
         return CHANGE
+    if None in (m.ctr, m.viewed_pct, m.browse_suggested):
+        return WAITING
     if all(s == MET for s in statuses(m).values()):
         return CONTINUE
     return CHANGE

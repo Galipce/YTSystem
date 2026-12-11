@@ -47,6 +47,13 @@
     <ul>{% for line in m.DECISION_RULE %}<li>{{ line }}</li>{% endfor %}</ul>
   </section>
 
+  {% if not final and today >= m.REPORT_DAY %}
+  <section class="card" id="pending">
+    <h2>Week-8 decision pending</h2>
+    <p>An input is still missing (a fresh Studio export, the removed-video check or traffic data) - the daily Telegram line names it. The decision is tried again every day at 09:00 and recorded only when complete.</p>
+  </section>
+  {% endif %}
+
   {% if final %}
   <section class="card" id="final">
     <h2>Week-8 decision report (sent {{ final.payload.sent_on }})</h2>

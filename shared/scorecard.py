@@ -214,10 +214,26 @@ def build_card(
         "statuses": m.statuses(metrics),
         "left_out": left_out,
         "ypp": ypp,
+        "missing": missing_inputs(studio_ok, privacy, metrics),
     }
     if final and channel.slug == m.DECIDING_CHANNEL:
         card["decision"] = m.decide(metrics)
     return card
+
+
+def missing_inputs(studio_ok: bool, privacy: dict | None, metrics: m.Metrics) -> list[str]:
+    """What this card could not check (review r1, H-2 / M-1). The week-8 decision is only
+    recorded when its card has none; a weekly card shows them as notes."""
+    missing = []
+    if not studio_ok:
+        missing.append("this week's Studio export")
+    if privacy is None:
+        missing.append("the removed-video check (YouTube Data API)")
+    if metrics.count and metrics.browse_suggested is None:
+        missing.append("traffic sources (YouTube Analytics)")
+    if studio_ok and metrics.count and (metrics.ctr is None or metrics.viewed_pct is None):
+        missing.append("click-through or % viewed (empty cells in the Studio export)")
+    return missing
 
 
 # --- Rendering --------------------------------------------------------------------------------
@@ -273,6 +289,9 @@ def render_text(payload: dict) -> str:
         out.append("Partner Programme: " + " · ".join(ypp_lines(card["ypp"])))
         for item in card["left_out"]:
             out.append(f"Left out: {item['title'] or item['id']} - {item['reason']}")
+        unchecked = [x for x in card.get("missing", []) if not x.startswith("this week's Studio")]
+        if unchecked:
+            out.append("Not available this run: " + "; ".join(unchecked))
         if "decision" in card:
             out.append(f"DECISION: {card['decision'].upper()}")
     out.append("")
@@ -389,6 +408,30 @@ async def build_payload(session, today: date, week: int, final: bool, changes_si
     return payload
 
 
+def final_pending(payload: dict) -> list[str]:
+    """What still blocks the week-8 decision: the deciding card's missing inputs (Studio export,
+    removed-video check, traffic, empty cells), or a decision still waiting for data."""
+    if payload["kind"] != "final":
+        return []
+    card = next((c for c in payload["cards"] if "decision" in c), None)
+    if card is None:
+        return []
+    if card["decision"] == m.NOT_ENOUGH:
+        return []  # a missing input can only remove videos from the count, never add one
+    impressions = card["metrics"]["impressions"]
+    settled_by_impressions = impressions is not None and impressions < m.MIN_IMPRESSIONS
+    pending = []
+    for item in card["missing"]:
+        # traffic and the two other medians cannot change a decision impressions already settled;
+        # the Studio export and the removed-video check decide which videos count, so they always do
+        if settled_by_impressions and item.startswith(("traffic", "click-through")):
+            continue
+        pending.append(item)
+    if card["decision"] == m.WAITING and not pending:
+        pending = ["a threshold value"]
+    return pending
+
+
 async def send_if_due(now: datetime | None = None, notify=notify_telegram, client_factory=YouTubeClient,
                       changes_fetcher=fetch_changes, session_factory=get_session) -> str | None:
     """Sends the last completed week's scorecard (the final report from REPORT_DAY) once.
@@ -408,6 +451,13 @@ async def send_if_due(now: datetime | None = None, notify=notify_telegram, clien
                 return None
             changes_since = m.WINDOW_START + timedelta(weeks=max(sent, default=0))
             payload = await build_payload(session, today, week, final, changes_since, client_factory, changes_fetcher)
+            pending = final_pending(payload)
+            if pending:
+                # Review r1, H-2 / M-1: the decision is never recorded on a missing input - it
+                # waits, says what is missing, and is tried again on the next daily run.
+                await notify(f"⏳ YTSystem week-8 decision pending - missing: {'; '.join(pending)}. "
+                             "Upload / nothing else to do; tried again on the next daily run (09:00).")
+                return "pending"
             text = render_text(payload)
             if not await notify(text):
                 logger.warning("scorecard: week %s not delivered - tried again on the next daily run", week)

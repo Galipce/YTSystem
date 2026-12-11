@@ -378,3 +378,58 @@ async def test_youtube_report_calls_are_read_only():
     assert all(path in ("channels", "videos") for path, _ in data)
     assert sc.share({"SUBSCRIBER": 10, "RELATED_VIDEO": 5, "YT_SEARCH": 85}) == 15.0
     assert sc.share({}) is None and sc.share({"YT_SEARCH": 0}) is None
+
+
+async def _judged_channel(env, impressions=400):
+    """Mind Patterns with 12 judged long-form videos and a fresh export (review r1, H-2)."""
+    ch = await env.channel()
+    rows = []
+    for i in range(12):
+        day = m.WINDOW_START + timedelta(days=3 * i)
+        await env.long(ch, f"L{i}", day)
+        rows.append(row(f"L{i}", published=_published(day), impressions=impressions))
+    return ch, rows
+
+
+async def test_week8_decision_waits_for_a_fresh_export(env):
+    ch, rows = await _judged_channel(env)
+    await env.export(ch, rows, range_end=date(2027, 1, 20))  # older than a week on 2027-02-08
+    assert await env.run(REPORT) == "pending"
+    assert await env.sends() == []
+    assert env.sent[-1].startswith("⏳ YTSystem week-8 decision pending - missing: this week's Studio export")
+    await env.export(ch, rows, range_end=date(2027, 2, 7))
+    assert await env.run(REPORT + timedelta(days=1)) == "sent"  # the next daily run decides
+    (send,) = await env.sends()
+    assert send.kind == "final" and send.payload["decision"] == m.CONTINUE
+
+
+async def test_week8_decision_waits_for_the_removed_video_check(env):
+    ch, rows = await _judged_channel(env)
+    await env.export(ch, rows)
+    env.client = FakeClient(fail=True)  # Data API down: removed videos could slip in (review r1, M-1)
+    assert await env.run(REPORT) == "pending"
+    assert "the removed-video check" in env.sent[-1] and await env.sends() == []
+
+
+async def test_week8_decision_waits_for_traffic_unless_impressions_settle_it(env):
+    ch, rows = await _judged_channel(env)
+    await env.export(ch, rows)
+    env.client = FakeClient(traffic={})
+    assert await env.run(REPORT) == "pending"
+    assert "traffic sources" in env.sent[-1] and await env.sends() == []
+
+
+async def test_low_impressions_decide_without_traffic(env):
+    ch, rows = await _judged_channel(env, impressions=120)
+    await env.export(ch, rows)
+    env.client = FakeClient(traffic={})
+    assert await env.run(REPORT) == "sent"
+    assert (await env.sends())[0].payload["decision"] == m.CHANGE
+
+
+async def test_weekly_card_names_a_failed_removed_video_check(env):
+    ch = await env.channel()
+    await env.long(ch, "L1", date(2026, 12, 15))
+    env.client = FakeClient(fail=True)
+    assert await env.run(WEEK2) == "sent"
+    assert "Not available this run: the removed-video check (YouTube Data API)" in env.sent[-1]

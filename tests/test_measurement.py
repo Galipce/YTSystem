@@ -29,7 +29,10 @@ def _metrics(impressions=400, ctr=4.0, viewed=35.0, share=20.0, count=12):
         (_metrics(impressions=300, ctr=2.9), m.CHANGE),
         (_metrics(viewed=29.9), m.CHANGE),
         (_metrics(share=14.9), m.CHANGE),
-        (_metrics(share=None), m.CHANGE),  # no traffic data is never a pass
+        (_metrics(share=None), m.WAITING),  # no traffic data: neither a pass nor a change (review r1, H-2)
+        (_metrics(ctr=None), m.WAITING),
+        (_metrics(impressions=299, share=None), m.CHANGE),  # impressions alone settle it
+        (_metrics(impressions=61, ctr=None), m.STOP),
         (_metrics(impressions=299), m.CHANGE),
         (_metrics(impressions=62), m.CHANGE),
         (_metrics(impressions=61), m.STOP),
