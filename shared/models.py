@@ -353,3 +353,50 @@ class PublishedVideo(Base):
     kind: Mapped[str | None] = mapped_column(String(8), nullable=True)
     main_actor: Mapped[str | None] = mapped_column(String(120), nullable=True)
     main_actor_mapped_by: Mapped[str | None] = mapped_column(String(16), nullable=True)  # "pipeline" | "auto" | "owner"
+
+
+class StudioExport(Base):
+    """Spec 0021: one YouTube Studio "Content" export the owner uploaded on /scorecard - the only
+    source of per-video thumbnail impressions and click-through (shared/studio_export.py)."""
+
+    __tablename__ = "studio_exports"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("channels.id"), nullable=False, index=True)
+    range_start: Mapped[date] = mapped_column(Date, nullable=False)
+    range_end: Mapped[date] = mapped_column(Date, nullable=False)  # "data as of" for impressions
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class StudioVideoStat(Base):
+    """Spec 0021: one video row of a StudioExport. None = the cell was empty in the export."""
+
+    __tablename__ = "studio_video_stats"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    export_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("studio_exports.id"), nullable=False, index=True)
+    youtube_video_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(512), nullable=False, default="")
+    published_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    duration_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    views: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    impressions: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ctr: Mapped[float | None] = mapped_column(Float, nullable=True)
+    viewed_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class ScorecardSend(Base):
+    """Spec 0021: a weekly scorecard (or the week-8 report) that reached Telegram. The dashboard
+    shows the stored payload, so page and message carry the same numbers. One row per week and
+    kind: a week without a row is sent on the next daily run (AC-8)."""
+
+    __tablename__ = "scorecard_sends"
+    __table_args__ = (UniqueConstraint("week", "kind", name="uq_scorecard_sends_week_kind"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    week: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-8, the last completed window week
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)  # "weekly" | "final"
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
