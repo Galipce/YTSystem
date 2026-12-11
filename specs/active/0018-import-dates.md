@@ -89,8 +89,8 @@ none — no user interface. The owner runs the import on the server and reads th
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 0 after approval |
+| Fix rounds | 0 |
+| Review findings: real / noise / deferred | 0 / 3 / 0 (review 1: Info-1, Info-2 noise; VERIFY: V-1 noise, V-2 the post-deploy AC-10 observation, taken) |
+| Regressions introduced | 0 known |
+| Bugs escaped to production | 0 so far (deployed 2026-12-11; the import finished in 16 s, every row has a kind) |
