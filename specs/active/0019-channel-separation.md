@@ -27,7 +27,7 @@ already published or waiting in review.
    layout, type), and each channel's videos have their own on-screen style (subtitle look, the
    subscribe reminder clip, the end of the video). No two channels share a thumbnail system or an
    on-screen style. A channel's look is set in that channel's own settings, without a code change.
-   A Short takes its channel's on-screen style and thumbnail system.
+   A Short takes its channel's on-screen style; it has no custom thumbnail (YouTube picks its frame; plan R-2).
 2. **Look and structures: approved before they go live.** The plan proposes each channel's look and
    structures; before the deploy the owner approves rendered samples — one thumbnail and one short
    clip per channel, one script outline per structure. The approved samples are the design reference.
@@ -42,8 +42,8 @@ already published or waiting in review.
    minutes past the hour instead of always :00. The publishing days, the Short-the-day-after rule
    (spec 0015) and the lead time before a slot (spec 0016) are unchanged.
 5. **The owner's note.** At review, the owner may add an optional note of at most 200 characters,
-   in a field under the description on the review card. A filled note appears in the uploaded
-   description and is checked by the existing metadata validation (spec 0008) like every other
+   in a field under the description on the review card. A filled note appears in the uploaded long-form
+   description (not a Short's) and is checked by the existing metadata validation (spec 0008) like every other
    description line; an empty note changes nothing.
 6. **Audit.** The channel audit reports, for every pair of channels, whether they share a narration
    voice, a thumbnail system, an on-screen style, an episode structure or a publishing hour; any
@@ -79,7 +79,7 @@ description.
 ## Acceptance criteria
 - [ ] AC-1 — The owner's approval of the rendered samples (one thumbnail and one clip per channel,
   one outline per structure) is recorded before the deploy. (observation)
-- [ ] AC-2 — A new thumbnail of each channel, long-form and Short, follows that channel's own visual
+- [ ] AC-2 — A new long-form thumbnail of each channel follows that channel's own visual
   system; the two systems differ in colours and layout; editing a channel's own settings changes its
   thumbnails without a code change.
 - [ ] AC-3 — A new video of each channel, long-form and Short, shows that channel's own on-screen
@@ -90,7 +90,7 @@ description.
 - [ ] AC-5 — Mind Patterns' long-form slots fall at 19:00-19:45 New York and Delta Ledger's at
   12:00-12:45 New York; the minute varies between slots; the days, the Short-the-day-after rule and
   the lead time are unchanged.
-- [ ] AC-6 — A note filled at review appears in the uploaded description and passes metadata
+- [ ] AC-6 — A note filled at review appears in the uploaded long-form description (a Short's description is unchanged; plan R-3) and passes metadata
   validation; an empty note leaves the description unchanged; a note over 200 characters is refused
   with the limit named and nothing is saved; a note validation blocks shows its reason on the card.
 - [ ] AC-7 — The channel audit prints an `attention` line for each element two channels share
