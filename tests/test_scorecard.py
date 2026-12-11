@@ -480,3 +480,27 @@ async def test_refused_send_is_on_the_page_and_alerts(env):
     assert env.sent[-1].startswith("⚠️ YTSystem scorecard (week 2) did not reach Telegram - it is on /scorecard")
     (row,) = await env.sends()
     assert row.delivered is False and row.payload["week"] == 2
+
+
+async def test_weekly_medians_take_only_window_long_form(env):
+    # Review r1, L-4: AC-3's first clause on the weekly path, with the same kinds of video mixed in.
+    ch = await env.channel()
+    await env.long(ch, "L1", date(2026, 12, 15), shorts_id="S1")
+    await env.long(ch, "L2", date(2026, 12, 22))
+    await env.long(ch, "OLD", date(2026, 12, 10))
+    await env.long(ch, "PRIV", date(2026, 12, 16))
+    await env.long(ch, "LATE", date(2027, 1, 4))  # published on the scorecard day: not yet in
+    await env.export(ch, [
+        row("L1", published="Dec 15, 2026", impressions=100), row("L2", published="Dec 22, 2026", impressions=300),
+        row("S1", published="Dec 15, 2026", duration=40, impressions=9000),
+        row("OLD", published="Dec 10, 2026", impressions=9000), row("PRIV", published="Dec 16, 2026", impressions=9000),
+        row("EXT", published="Dec 17, 2026", duration=30, impressions=9000),  # unknown to the DB, Short by length
+    ], range_end=date(2027, 1, 2))
+    env.client = FakeClient(privacy={"PRIV": "private"})
+    assert await env.run(datetime(2027, 1, 4, 6, tzinfo=timezone.utc)) == "sent"  # week 3
+    card = (await env.sends())[0].payload["cards"][0]
+    assert sorted(card["kept_ids"]) == ["L1", "L2"]
+    assert sorted(env.client.traffic_ids) == ["L1", "L2"]
+    assert card["metrics"]["impressions"] == 200.0  # median of 100 and 300 only
+    assert card["left_out"] == [{"id": "PRIV", "title": "title PRIV", "reason": "private"}]
+    assert (card["long_published"], card["shorts_published"]) == (3, 2)  # L1 L2 PRIV · S1 EXT (not OLD, not LATE)
