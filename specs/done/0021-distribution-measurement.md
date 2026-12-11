@@ -1,6 +1,6 @@
 # Spec 0021 — Eight-week distribution measurement
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0021-plan.md`
 - Self-critique: done
@@ -89,33 +89,33 @@ here: any change to the format, topics or cadence; a new channel; paid analytics
   browser scraping.
 
 ## Acceptance criteria
-- [ ] AC-1 — Before the window starts, its start date, end date, thresholds and decision rule are
+- [x] AC-1 — Before the window starts, its start date, end date, thresholds and decision rule are
   shown on the scorecard page; the page refuses an edit of any of them during the window.
-- [ ] AC-2 — On the scorecard day, one Telegram message per week carries both channels' scorecards
+- [x] AC-2 — On the scorecard day, one Telegram message per week carries both channels' scorecards
   with every line of Requirement 5 and "week N of 8"; the dashboard shows the same numbers.
-- [ ] AC-3 — Weekly medians and shares are computed only over long-form videos published inside
+- [x] AC-3 — Weekly medians and shares are computed only over long-form videos published inside
   the window, and the week-8 decision only over judged videos (weeks 1–6); a Short, a video
   published before the start or in weeks 7–8, and a deleted, private or unlisted video never enter
   the decision — the last kind is listed in the report (tested with a fixture that mixes them).
   Every scorecard shows "data as of <date>".
-- [ ] AC-4 — A week with no impressions data shows "no Studio data this week" on those lines and
+- [x] AC-4 — A week with no impressions data shows "no Studio data this week" on those lines and
   no number; a refused upload shows its reason and leaves stored data unchanged.
-- [ ] AC-5 — The week-8 decision follows Requirement 3 for each boundary: all four met → continue;
+- [x] AC-5 — The week-8 decision follows Requirement 3 for each boundary: all four met → continue;
   impressions 300 with CTR 2.9% → change; impressions 299 → change; impressions 61 → stop;
   62 → change; 9 judged videos → not enough videos; 10 → a decision (unit tests on the rule).
-- [ ] AC-6 — Every change merged to master during the window appears in the next weekly scorecard
+- [x] AC-6 — Every change merged to master during the window appears in the next weekly scorecard
   and in the week-8 report.
-- [ ] AC-7 — Partner Programme progress shows the channel's real watch hours, Shorts views and
+- [x] AC-7 — Partner Programme progress shows the channel's real watch hours, Shorts views and
   subscribers from YouTube data against the thresholds of Requirement 8.
-- [ ] AC-8 — A failed scorecard run sends one Telegram error line, does not stop any production
+- [x] AC-8 — A failed scorecard run sends one Telegram error line, does not stop any production
   stage, and the next run sends the scorecard.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
