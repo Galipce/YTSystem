@@ -78,3 +78,12 @@ used as the server. Unresolved before the first deploy there:
 - Uptime: power/network outages stop crons and uploads; arq jobs must resume after a reboot
   (`restart: unless-stopped`).
 - Upside: a residential IP may stop the Google Trends 429s and yt-dlp blocks seen from the VPS.
+
+## 11. Thumbnail impressions without the weekly Studio upload
+
+Spec 0021 (plan R-2): the Analytics API rejects `impressions` / `impressionsClickThroughRate`
+("Unknown identifier", `dashboard/app/diagnosis.py`), so the scorecard reads them from the Studio
+"Content" export the owner uploads weekly. Unverified: whether the YouTube **Reporting** API's
+reach reports carry per-video thumbnail impressions. If they do, they are bulk daily jobs that
+start on the day the job is created (no history), need a job manager in the sensitive
+`shared/youtube_client.py`, and must stay free. Decide after the 2027-02-08 report.
