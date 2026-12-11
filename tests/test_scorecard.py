@@ -43,8 +43,8 @@ class FakeClient:
         return self.traffic
 
     async def get_content_type_totals(self, start, end):
-        return {"SHORTS": {"views": 5000, "estimatedMinutesWatched": 100},
-                "VIDEO_ON_DEMAND": {"views": 900, "estimatedMinutesWatched": 600}}
+        return {"shorts": {"views": 5000, "estimatedMinutesWatched": 100},
+                "videoOnDemand": {"views": 900, "estimatedMinutesWatched": 600}}
 
     async def channel_report_rows(self, metrics, start, end, dimensions=None, filters=None):
         return [{"subscribersGained": 17}]
@@ -328,7 +328,7 @@ async def test_youtube_report_calls_are_read_only():
         if params.get("dimensions") == "insightTrafficSourceType":
             return {"columnHeaders": [{"name": "insightTrafficSourceType"}, {"name": "views"}],
                     "rows": [["SUBSCRIBER", 5], ["RELATED_VIDEO", 3]]}
-        return {"columnHeaders": [{"name": "creatorContentType"}, {"name": "views"}], "rows": [["SHORTS", 7]]}
+        return {"columnHeaders": [{"name": "creatorContentType"}, {"name": "views"}], "rows": [["shorts", 7]]}
 
     async def fake_get(path, params, cost):
         data.append((path, params))
@@ -341,7 +341,8 @@ async def test_youtube_report_calls_are_read_only():
     ids = [f"v{i}" for i in range(501)]
     assert await client.get_traffic_source_views(ids, "2026-12-14", "2026-12-26") == {"SUBSCRIBER": 10, "RELATED_VIDEO": 6}
     assert len(analytics) == 2 and analytics[0]["filters"].count(",") == 499 and analytics[0]["ids"] == "channel==MINE"
-    assert (await client.get_content_type_totals("a", "b"))["SHORTS"]["views"] == 7
+    assert (await client.get_content_type_totals("a", "b"))["shorts"]["views"] == 7
+    assert analytics[-1]["metrics"] == "views,estimatedMinutesWatched"
     assert await client.get_my_subscriber_count() == 42
     assert await client.get_video_privacy(["a", "b"]) == {"a": "public"}
     assert all(path in ("channels", "videos") for path, _ in data)

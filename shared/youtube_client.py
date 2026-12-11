@@ -574,7 +574,7 @@ class YouTubeClient:
         filters: str | None = None,
     ) -> list[dict]:
         """A channel-level Analytics report (ids=channel==MINE): `filters` may narrow it, e.g.
-        `video==id1,id2` (YouTube allows up to 500 IDs) or `creatorContentType==SHORTS`."""
+        `video==id1,id2` (YouTube allows up to 500 IDs) or `creatorContentType==shorts`."""
         params = {"ids": "channel==MINE", "startDate": start_date, "endDate": end_date, "metrics": metrics}
         if dimensions:
             params["dimensions"] = dimensions
@@ -600,9 +600,10 @@ class YouTubeClient:
         return totals
 
     async def get_content_type_totals(self, start_date: str, end_date: str) -> dict[str, dict]:
-        """{creatorContentType: {"views", "estimatedMinutesWatched", "subscribersGained"}}."""
+        """{creatorContentType: {"views", "estimatedMinutesWatched"}} - keys as the API sends them,
+        e.g. "shorts", "videoOnDemand" (checked live 2026-12-12, spec 0021 review r1, M-4)."""
         rows = await self.channel_report_rows(
-            "views,estimatedMinutesWatched,subscribersGained", start_date, end_date, dimensions="creatorContentType"
+            "views,estimatedMinutesWatched", start_date, end_date, dimensions="creatorContentType"
         )
         return {row.get("creatorContentType"): row for row in rows}
 

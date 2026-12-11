@@ -38,6 +38,9 @@ ANALYTICS_LAG_DAYS = 2  # YouTube Analytics is a couple of days behind; the scor
 NO_STUDIO = "no Studio data this week"
 UNAVAILABLE = "unavailable"
 PUBLIC = "public"
+# creatorContentType values exactly as the Analytics API returns them (checked live 2026-12-12).
+CT_SHORTS = "shorts"
+CT_LONG = "videoOnDemand"
 
 
 @dataclass(frozen=True)
@@ -196,7 +199,7 @@ def build_card(
                         count=len(kept))
     shorts_views = None
     if totals is not None:
-        shorts_views = int((totals.get("SHORTS") or {}).get("views") or 0)
+        shorts_views = int((totals.get(CT_SHORTS) or {}).get("views") or 0)
 
     card = {
         "slug": channel.slug,
@@ -345,8 +348,8 @@ async def gather_card(session, channel: Channel, today: date, final: bool, clien
     ypp = {
         "subscribers": await _safe("subscriber count", client.get_my_subscriber_count()),
         "watch_hours": None if year is None else
-        round(float((year.get("VIDEO_ON_DEMAND") or {}).get("estimatedMinutesWatched") or 0) / 60.0, 1),
-        "shorts_views_90d": None if quarter is None else int((quarter.get("SHORTS") or {}).get("views") or 0),
+        round(float((year.get(CT_LONG) or {}).get("estimatedMinutesWatched") or 0) / 60.0, 1),
+        "shorts_views_90d": None if quarter is None else int((quarter.get(CT_SHORTS) or {}).get("views") or 0),
     }
     return build_card(
         channel=channel, facts=facts, export_as_of=export.range_end if export else None, stats=stats, today=today,
