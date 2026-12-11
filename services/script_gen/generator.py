@@ -23,6 +23,7 @@ from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, Video, VideoState
 from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
+from shared.structures import Structure, load_structures, next_structure
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ SCRIPT_SCHEMA = {
     "properties": {
         "unique_angle": {
             "type": "string",
-            "description": "The specific comparison/contrast/practical-takeaway this script commits to (see prompt Structure step 2) - written before script to force a genuine angle rather than generic fact-narration",
+            "description": "The specific comparison/contrast/practical-takeaway this script commits to (see the prompt's Structure section) - written before script to force a genuine angle rather than generic fact-narration",
         },
         "script": {"type": "string", "description": "The full long-form narration script"},
         "shorts_segment": {
@@ -141,6 +142,30 @@ async def _recent_angles(session, exclude_id, channel_id) -> str:
     return "\n".join(f"- {a}" for a in angles)
 
 
+# How many of the channel's earlier structure ids "least recently used" looks back over - far more
+# than any channel's structure count, so every structure's last use is seen.
+STRUCTURE_HISTORY = 50
+
+
+async def _pick_structure(session, slug: str, video) -> Structure:
+    """Spec 0019, requirement 3 (plan R-4): never the structure of the channel's newest other video
+    that has one and is not REJECTED - a failed, replaced video does not block its structure."""
+    result = await session.execute(
+        select(Video.script_structure)
+        .where(Video.channel_id == video.channel_id, Video.id != video.id,
+               Video.script_structure.is_not(None), Video.state != VideoState.REJECTED)
+        .order_by(Video.created_at.desc())
+        .limit(STRUCTURE_HISTORY)
+    )
+    return next_structure(load_structures(slug), result.scalars().all())
+
+
+def _structure_section(structure: Structure) -> str:
+    return (f"## Episode structure (spec 0019): {structure.name}\n\n"
+            "Follow these steps in this order; every rule in your instructions still holds.\n\n"
+            f"{structure.outline}\n\n")
+
+
 def _subject_names(slug: str, video) -> list[str]:
     """What the opening must name (requirement 4): the concept's labels on a channel with a
     concept list, the anchor's main actor otherwise (empty = nothing to name)."""
@@ -173,6 +198,8 @@ async def run_script_gen() -> str | None:
         with_sources = load_actor_rules(channel.slug) is not None  # spec 0017
 
         recent_angles = await _recent_angles(session, video.id, video.channel_id)
+        structure = await _pick_structure(session, channel.slug, video)
+        video.script_structure = structure.id  # kept on a rejected video too, for the record
 
         format_section = ""
         if fmt is not None:
@@ -188,6 +215,7 @@ async def run_script_gen() -> str | None:
             f"Concept anchor: {video.concept_anchor}\n"
             f"{video.brief}\n\n"
             f"{format_section}"
+            f"{_structure_section(structure)}"
             f"## Recently used angles/examples (last {RECENT_ANGLES_LOOKBACK} scripts) - "
             f"this video's angle AND its illustrative example/scenario must be genuinely "
             f"different from every one of these, not just a reworded version:\n"
