@@ -1,6 +1,6 @@
 # Spec 0018 — Published-video import: finish without page reads, dates from a free source
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0018-plan.md`
 - Self-critique: done
@@ -57,34 +57,34 @@ none — no user interface. The owner runs the import on the server and reads th
 - Sensitive area: none (no upload, no quota, no quality gate).
 
 ## Acceptance criteria
-- [ ] AC-1 — With every page read refused, a re-run over a channel whose 122 listed videos are all
+- [x] AC-1 — With every page read refused, a re-run over a channel whose 122 listed videos are all
   kept already (119 with a date, none with a kind) finishes, and every one of the 122 rows ends
   with the kind of the tab it was listed on.
-- [ ] AC-2 — A known row that has a date causes no page read and no free-source request; its title
+- [x] AC-2 — A known row that has a date causes no page read and no free-source request; its title
   and date are unchanged after the run.
-- [ ] AC-3 — A new video whose listing has no date and whose page read is refused gets the date
+- [x] AC-3 — A new video whose listing has no date and whose page read is refused gets the date
   the free source gives for it.
-- [ ] AC-4 — A known row without a date gets the free source's date when the source has one; when
+- [x] AC-4 — A known row without a date gets the free source's date when the source has one; when
   no source has one it stays empty and is counted as undated.
-- [ ] AC-5 — A new video no source dates is kept with title and kind, date empty; the report counts
+- [x] AC-5 — A new video no source dates is kept with title and kind, date empty; the report counts
   it as undated and prints its id.
-- [ ] AC-6 — The summary per channel names videos listed, rows added, kinds filled, dates filled
+- [x] AC-6 — The summary per channel names videos listed, rows added, kinds filled, dates filled
   and rows still undated, with the right numbers for a run mixing AC-1…AC-5's cases.
-- [ ] AC-7 — A listing that cannot be read stops that channel with a message naming it and the
+- [x] AC-7 — A listing that cannot be read stops that channel with a message naming it and the
   reason; no row changes.
-- [ ] AC-8 — No YouTube Data API call is made during an import (quota unchanged).
-- [ ] AC-9 — Spec 0017's mapping is unchanged: a Delta Ledger import with no new long-form row
+- [x] AC-8 — No YouTube Data API call is made during an import (quota unchanged).
+- [x] AC-9 — Spec 0017's mapping is unchanged: a Delta Ledger import with no new long-form row
   spends no Claude request, one with new rows at most one (0017's tests stay green, unedited).
-- [ ] AC-10 — On the home server after deploy, `--import-published` finishes for Mind Patterns; all
+- [x] AC-10 — On the home server after deploy, `--import-published` finishes for Mind Patterns; all
   122 rows have a kind; the printed summary shows the dates filled and rows still undated
   (observation, pasted into the PR).
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
