@@ -34,6 +34,7 @@ from shared.youtube_client import YouTubeClient
 logger = logging.getLogger(__name__)
 
 SHORT_MAX_S = 180  # a video unknown to the database counts as a Short up to this length
+CHANGES_MAX_PAGES = 10  # 1,000 commits
 ANALYTICS_LAG_DAYS = 2  # YouTube Analytics is a couple of days behind; the scorecard says so
 NO_STUDIO = "no Studio data this week"
 UNAVAILABLE = "unavailable"
@@ -293,14 +294,22 @@ async def fetch_changes(since: date, until: date) -> list[dict] | None:
     repo = settings.scorecard_github_repo
     if not repo:
         return None
+    url = f"https://api.github.com/repos/{repo}/commits"
     params = {"sha": "master", "since": _day_start_utc(since).isoformat(),
               "until": _day_start_utc(until).isoformat(), "per_page": 100}
+    items, truncated = [], False
     try:
         async with httpx.AsyncClient(timeout=15) as client:
-            resp = await client.get(f"https://api.github.com/repos/{repo}/commits", params=params,
-                                    headers={"Accept": "application/vnd.github+json"})
-        resp.raise_for_status()
-        items = resp.json()
+            for page in range(CHANGES_MAX_PAGES):  # GitHub pages newest first (review r1, M-2)
+                resp = await client.get(url, params=params, headers={"Accept": "application/vnd.github+json"})
+                resp.raise_for_status()
+                items.extend(resp.json())
+                url = (resp.links.get("next") or {}).get("url")
+                params = None  # the next link carries the query
+                if not url:
+                    break
+            else:
+                truncated = True
     except Exception as exc:
         logger.warning("scorecard: change list unavailable: %s", exc)
         return None
@@ -309,7 +318,10 @@ async def fetch_changes(since: date, until: date) -> list[dict] | None:
         commit = item.get("commit", {})
         when = (commit.get("committer") or {}).get("date") or ""
         changes.append({"date": when[:10], "title": (commit.get("message") or "").splitlines()[0][:200]})
-    return sorted(changes, key=lambda c: c["date"])
+    changes.sort(key=lambda c: c["date"])
+    if truncated:
+        changes.insert(0, {"date": "", "title": f"(list truncated: older changes beyond {len(items)} not shown)"})
+    return changes
 
 
 async def _safe(label: str, coro):

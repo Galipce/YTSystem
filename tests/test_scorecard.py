@@ -236,14 +236,23 @@ async def test_changes_listed(env):
 
 async def test_fetch_changes_reads_github(monkeypatch):
     calls = []
+    pages = {
+        None: ([{"commit": {"message": "feat(0021): b\n\nbody", "committer": {"date": "2026-12-23T10:00:00Z"}}}],
+               "https://api.github.com/next2"),
+        "https://api.github.com/next2": ([{"commit": {"message": "fix: a", "committer": {"date": "2026-12-22T10:00:00Z"}}}],
+                                         None),
+    }
 
     class FakeResponse:
+        def __init__(self, items, next_url):
+            self.items = items
+            self.links = {"next": {"url": next_url}} if next_url else {}
+
         def raise_for_status(self):
             pass
 
         def json(self):
-            return [{"commit": {"message": "feat(0021): b\n\nbody", "committer": {"date": "2026-12-23T10:00:00Z"}}},
-                    {"commit": {"message": "fix: a", "committer": {"date": "2026-12-22T10:00:00Z"}}}]
+            return self.items
 
     class FakeHttp:
         def __init__(self, **kw):
@@ -257,14 +266,27 @@ async def test_fetch_changes_reads_github(monkeypatch):
 
         async def get(self, url, params=None, headers=None):
             calls.append((url, params))
-            return FakeResponse()
+            return FakeResponse(*pages[None if params else url])
 
     monkeypatch.setattr(sc.httpx, "AsyncClient", FakeHttp)
     changes = await sc.fetch_changes(date(2026, 12, 14), date(2026, 12, 28))
+    # both pages, oldest first (review r1, M-2: no page is dropped)
     assert changes == [{"date": "2026-12-22", "title": "fix: a"}, {"date": "2026-12-23", "title": "feat(0021): b"}]
     url, params = calls[0]
     assert url.endswith("/repos/Galipce/YTSystem/commits") and params["sha"] == "master"
     assert params["since"] == "2026-12-13T21:00:00+00:00"  # 00:00 Istanbul
+    assert calls[1] == ("https://api.github.com/next2", None) and len(calls) == 2
+
+    class Endless(FakeHttp):
+        async def get(self, url, params=None, headers=None):
+            calls.append((url, params))
+            return FakeResponse([{"commit": {"message": "x", "committer": {"date": "2026-12-20T00:00:00Z"}}}],
+                                "https://api.github.com/more")
+
+    calls.clear()
+    monkeypatch.setattr(sc.httpx, "AsyncClient", Endless)
+    changes = await sc.fetch_changes(date(2026, 12, 14), date(2026, 12, 28))
+    assert len(calls) == sc.CHANGES_MAX_PAGES and changes[0]["title"].startswith("(list truncated")
 
     class Down(FakeHttp):
         async def get(self, *a, **k):
