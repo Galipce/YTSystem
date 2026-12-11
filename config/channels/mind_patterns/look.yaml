@@ -1,0 +1,18 @@
+# Spec 0019 - Mind Patterns' look: its thumbnail system and on-screen style. An edit here (and a
+# deploy) changes the channel's look; no two channels may share one (the channel audit checks).
+# Fonts: dejavu-sans-bold | dejavu-serif-bold | dejavu-sans-mono-bold. Layouts: bottom_left_box |
+# top_band. hook_position: lower | upper. reminder: clip (a file in assets/, chroma-keyed) or card
+# (a line of text drawn over the video).
+thumbnail:
+  box: "#C41E1E"
+  text: "#FFFFFF"
+  font: dejavu-sans-bold
+  layout: bottom_left_box
+video:
+  font: dejavu-sans-bold
+  text: "#FFFFFF"
+  box: "#000000"
+  box_opacity: 0.55
+  hook_position: lower
+  reminder:
+    clip: cta.mp4

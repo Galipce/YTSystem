@@ -1,6 +1,6 @@
 # Spec 0019 — Channel separation: each channel its own look, structure and schedule
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0019-plan.md`
 - Self-critique: done
