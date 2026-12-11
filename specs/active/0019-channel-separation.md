@@ -81,41 +81,41 @@ description.
   whose outcome is open and the separation should not wait for it.
 
 ## Acceptance criteria
-- [ ] AC-1 — The owner's approval of the rendered samples (one thumbnail and one clip per channel,
+- [x] AC-1 — The owner's approval of the rendered samples (one thumbnail and one clip per channel,
   one outline per structure) is recorded before the deploy. (observation)
-- [ ] AC-2 — A new long-form thumbnail of each channel follows that channel's own visual
+- [x] AC-2 — A new long-form thumbnail of each channel follows that channel's own visual
   system; the two systems differ in colours and layout; editing a channel's own settings changes its
   thumbnails without a code change.
-- [ ] AC-3 — A new video of each channel, long-form and Short, shows that channel's own on-screen
+- [x] AC-3 — A new video of each channel, long-form and Short, shows that channel's own on-screen
   style (subtitle look, subscribe reminder, ending); the two channels' styles differ.
-- [ ] AC-4 — Each channel has at least 4 structures and the two channels share none; across
+- [x] AC-4 — Each channel has at least 4 structures and the two channels share none; across
   consecutive long-form videos of one channel the recorded structure never repeats back to back; a
   script written in any structure still passes the existing script rules.
-- [ ] AC-5 — Mind Patterns' long-form slots fall at 19:00-19:45 New York and Delta Ledger's at
+- [x] AC-5 — Mind Patterns' long-form slots fall at 19:00-19:45 New York and Delta Ledger's at
   12:00-12:45 New York; the minute varies between slots; the days, the Short-the-day-after rule and
   the lead time are unchanged.
-- [ ] AC-6 — A note filled at review appears in the uploaded long-form description (a Short's description is unchanged; plan R-3) and passes metadata
+- [x] AC-6 — A note filled at review appears in the uploaded long-form description (a Short's description is unchanged; plan R-3) and passes metadata
   validation; an empty note leaves the description unchanged; a note over 200 characters is refused
   with the limit named and nothing is saved; a note validation blocks shows its reason on the card.
-- [ ] AC-7 — The channel audit prints an `attention` line for each element two channels share
+- [x] AC-7 — The channel audit prints an `attention` line for each element two channels share
   (voice, thumbnail system, on-screen style, structure, publishing hour) and none when they share
   nothing.
-- [ ] AC-8 — Videos published, scheduled, approved or in review before the deploy keep their look
+- [x] AC-8 — Videos published, scheduled, approved or in review before the deploy keep their look
   and metadata; published and scheduled videos keep their publish time; an approved or in-review
   video takes the next slot of the new calendar when it is uploaded (plan A-5).
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 2 after approval (plan gate: R-2/R-3 wording; build: A-5 requirement 7 and AC-8 at review triage) |
+| Fix rounds | 2 (fix-1: review round 1; fix-2: VERIFY gap G-1) |
+| Review findings: real / noise / deferred | 9 / 3 / 1 (review 1: M-1, L-1..L-3, I-1..I-3 real; review 2: L-1, I-2 noise, I-1 deferred B-30; VERIFY: G-1, G-2 real, label wording noise) |
+| Regressions introduced | 0 known |
+| Bugs escaped to production | 0 so far (not deployed yet) |
