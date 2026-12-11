@@ -1,6 +1,6 @@
 # Spec 0021 — Eight-week distribution measurement
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0021-plan.md`
 - Self-critique: done
