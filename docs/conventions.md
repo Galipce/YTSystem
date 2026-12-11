@@ -75,6 +75,12 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   scheduler and quality_gate images lacked `config/channels/`, so every topic rule read as "no
   list"). Fail loudly on a missing folder and add the COPY to every image that runs the code —
   `tests/test_concepts.py` scans the Dockerfiles — from plan 0013 (fix round 1, N-1).
+- A channel's look (`look.yaml`), episode structures (`structures.yaml`) and publishing hour
+  (`calendar.yaml`) live in `config/channels/<slug>/`, never in code or the `channels` table: a
+  new channel needs all three of its own (the code refuses a missing look or structures file), a
+  look or structure changes with an edit there and a deploy, a structure id is never reused once
+  videos recorded it, and `scripts/audit_channel.py` flags anything two channels share — from
+  plan 0019.
 - Two channels must never reach the same YouTube channel (the wrong brand account picked at
   consent): channel setup refuses both — from plan 0007 (review round 1, M-2).
 - openai 3.x builds on `httpx2`, a separate package from the project's `httpx==0.27.*` — a test

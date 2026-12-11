@@ -80,6 +80,23 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0019 (channel separation: look, structures, publishing hour, owner's note)** -
+home server, both channels stay paused until the owner un-pauses them:
+1. `git pull`, then `docker compose build` **before** the migration (thumbnail_gen, assembler,
+   script_gen, uploader and dashboard read the new `config/channels/<slug>/look.yaml`,
+   `structures.yaml` and `calendar.yaml`), then `docker compose run --rm --no-deps dashboard
+   alembic upgrade head` (migration 0036: `videos.script_structure`, `videos.owner_note` - both
+   nullable), then `docker compose up -d` and `docker compose stop uploader competitor_scout`;
+   rebuild `channel_setup` too (`--profile tools`, the audit compares the channels).
+2. Run the audit: `docker compose --profile tools run --rm channel_setup python -m
+   scripts.audit_channel`. Expected in the `== cross-channel (spec 0019)` section: one `attention`
+   line, `on-screen style: mind_patterns / delta_ledger: same subscribe reminder` (the owner kept
+   the shared animated clip, plan A-3); a `voice` attention means both channels have the same
+   `tts_voice_id`.
+3. Nothing already made changes (AC-8): videos in review, approved, scheduled or published keep
+   their thumbnail, video, metadata and publish time; only new videos get a structure, the new
+   look and a slot at Mind Patterns 19:00-19:45 / Delta Ledger 12:00-12:45 New York.
+
 **Deploy note, spec 0018 (import finishes without page reads; dates from the channel feed)** - home
 server, no migration, both channels stay as they are:
 1. `git pull`, then rebuild only the setup image: `docker compose --profile tools build channel_setup`.

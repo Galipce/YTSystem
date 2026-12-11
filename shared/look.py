@@ -115,3 +115,35 @@ def shared_look(a: Look, b: Look) -> list[tuple[str, str]]:
     if (a.video.reminder_clip or a.video.reminder_card) == (b.video.reminder_clip or b.video.reminder_card):
         out.append(("on-screen style", "same subscribe reminder"))
     return out
+
+
+def compare_channels(a, b, root: Path = ROOT) -> list[tuple[str, str, str]]:
+    """Spec 0019, requirement 6: for two channels (rows with `slug` and `tts_voice_id`), one
+    (status, item, detail) line per element - narration voice, thumbnail system, on-screen style,
+    episode structure, publishing hour. Anything shared is `attention`."""
+    from shared.calendar import load_calendar
+    from shared.structures import load_structures, shared_structures
+
+    pair = f"{a.slug} / {b.slug}"
+    out = []
+    voice_a, voice_b = (a.tts_voice_id or "").strip(), (b.tts_voice_id or "").strip()
+    if voice_a and voice_a == voice_b:
+        out.append(("attention", "voice", f"{pair}: same narration voice {voice_a}"))
+    else:
+        out.append(("ok", "voice", f"{pair}: {voice_a or 'not set'} / {voice_b or 'not set'}"))
+    shared = shared_look(load_look(a.slug, root), load_look(b.slug, root))
+    for item in ("thumbnail system", "on-screen style"):
+        details = [d for i, d in shared if i == item]
+        out += ([("attention", item, f"{pair}: {d}") for d in details]
+                or [("ok", item, f"{pair}: nothing shared")])
+    common = shared_structures(load_structures(a.slug, root), load_structures(b.slug, root))
+    out += ([("attention", "structure", f"{pair}: both use {c}") for c in common]
+            or [("ok", "structure", f"{pair}: nothing shared")])
+    cal_a, cal_b = load_calendar(a.slug, root), load_calendar(b.slug, root)
+    hour_a = f"{cal_a.hour:02d}:00" if cal_a else "no calendar"
+    hour_b = f"{cal_b.hour:02d}:00" if cal_b else "no calendar"
+    if cal_a and cal_b and cal_a.hour == cal_b.hour:
+        out.append(("attention", "publishing hour", f"{pair}: both publish at {hour_a} New York"))
+    else:
+        out.append(("ok", "publishing hour", f"{pair}: {hour_a} / {hour_b} New York"))
+    return out

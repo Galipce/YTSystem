@@ -46,7 +46,7 @@ TEXT_COLOR = "white"
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
-    """channel.thumbnail_accent_color, e.g. "#C41E1E" - locked per channel
+    """A look colour, e.g. "#C41E1E" (config/channels/<slug>/look.yaml since spec 0019) - locked per channel
     (not per-video) per the youtube-strategist audit: same accent color
     across every thumbnail is the single biggest driver of feed
     recognition, every high-performing channel measured used exactly one,
