@@ -5,5 +5,8 @@
 # out this many days after its own long-form, at the same hour.
 long_form:
   weekdays: [tue, thu]
-  hour: 19
+  hour: 12  # spec 0019: 12:00 New York (owner, 2026-12-11)
 shorts_offset_days: 1
+# Spec 0019: minute_window - each slot's minute varies within 0..this many minutes past the hour
+# (the same day always gets the same minute).
+minute_window: 45

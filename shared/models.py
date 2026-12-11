@@ -87,6 +87,8 @@ class Video(Base):
     format_rules: Mapped[str | None] = mapped_column(String(16), nullable=True)  # spec 0014: script written under these format rules (shared.format_rules.MARK); NULL = before deploy, never checked
     main_actor: Mapped[str | None] = mapped_column(String(120), nullable=True)  # spec 0014, Delta Ledger: the company/organization/person the anchor's claim is about
     sources: Mapped[list | None] = mapped_column(JSON, nullable=True)  # spec 0017, Delta Ledger: the script's distinct sources, one "publisher, document" line each (shared/actors.py)
+    script_structure: Mapped[str | None] = mapped_column(String(40), nullable=True)  # spec 0019: the episode structure id (config/channels/<slug>/structures.yaml) the script followed; NULL = before deploy
+    owner_note: Mapped[str | None] = mapped_column(String(200), nullable=True)  # spec 0019: the owner's note, added to the long-form description above the sources; NULL = none
     narrated_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)  # spec 0014: assembled long-form duration, checked by quality_gate
     unique_angle: Mapped[str | None] = mapped_column(Text, nullable=True)  # script_gen: the comparison/contrast/takeaway the script commits to, see docs/decisions/0019
     shorts_segment: Mapped[str | None] = mapped_column(Text, nullable=True)  # verbatim excerpt of `script` for the Shorts cut

@@ -6,3 +6,6 @@ long_form:
   weekdays: [mon, wed, fri]
   hour: 19
 shorts_offset_days: 1
+# Spec 0019: minute_window - each slot's minute varies within 0..this many minutes past the hour
+# (the same day always gets the same minute).
+minute_window: 45

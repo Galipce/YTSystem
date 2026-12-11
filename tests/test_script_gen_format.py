@@ -211,7 +211,8 @@ async def test_passing_script_is_marked(env):
 
 def test_both_channels_use_the_v2_script_prompt():
     # Plan 0017, A-1: Delta Ledger moved to v3 (its sources, spec 0017); its v1 and v2 stay in place.
-    for slug, version in (("mind_patterns", 2), ("delta_ledger", 3)):
+    # Plan 0019, A-4: both moved one version on (the episode structure comes with the request).
+    for slug, version in (("mind_patterns", 3), ("delta_ledger", 4)):
         path = script_gen._prompt_path(slug)
         assert path.name == f"{slug}_v{version}.md"
         assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))

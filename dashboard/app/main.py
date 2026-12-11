@@ -13,9 +13,11 @@ from sqlalchemy import func, select
 from dashboard.app.auth import require_operator
 from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.vidpulse import router as vidpulse_router
-from shared.db import get_session
+from shared.db import get_channel, get_session
 from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 from shared.queue import trigger_idea_gen_if_room
+from shared.youtube_metadata import NOTE_MAX, with_note
+from shared.stored_rules import stored_concept, stored_topic
 from services.uploader.generator import upload_shorts_by_id, upload_video_by_id
 
 logger = logging.getLogger(__name__)
@@ -441,7 +443,8 @@ async def mark_related_video_set(video_id: str):
 
 
 @app.get("/review", response_class=HTMLResponse)
-async def review_page(request: Request, channel: str | None = None):
+async def review_page(request: Request, channel: str | None = None, note_for: str | None = None,
+                      note_error: str | None = None):
     """Human review gate (CLAUDE.md: first 90 days, every video needs a
     one-click approve/reject+reason before it can be uploaded)."""
     async with get_session() as session:
@@ -452,7 +455,8 @@ async def review_page(request: Request, channel: str | None = None):
         rows = result.scalars().all()
         channels = (await session.execute(select(Channel).order_by(Channel.name))).scalars().all()
     return templates.TemplateResponse(
-        request, "review.html", {"videos": rows, "channels": channels, "channel_filter": channel}
+        request, "review.html", {"videos": rows, "channels": channels, "channel_filter": channel,
+                                 "note_for": note_for, "note_error": note_error, "note_max": NOTE_MAX}
     )
 
 
@@ -462,6 +466,11 @@ async def approve_video(video_id: str):
         video = await session.get(Video, uuid.UUID(video_id))
         if video is None or video.state != VideoState.PENDING_REVIEW:
             return RedirectResponse("/review", status_code=303)
+        if (getattr(video, "metadata_validation", None) or {}).get("note_hard"):
+            # Spec 0019, review r1 L-1: the owner's note blocks the upload and only the note can
+            # fix it - approved, the video would sit blocked with its note no longer editable.
+            message = "Not approved: your note blocks the upload. Fix or clear the note first."
+            return RedirectResponse(f"/review?note_for={video_id}&note_error={quote(message)}", status_code=303)
         video.state = VideoState.APPROVED
         session.add(
             StateTransition(
@@ -476,6 +485,36 @@ async def approve_video(video_id: str):
     # Upload is manual-only (the /videos page's "Upload to YouTube"
     # button) - per user direction, approval just clears the review gate,
     # it doesn't trigger a YouTube upload on its own anymore.
+    return RedirectResponse("/review", status_code=303)
+
+
+@app.post("/review/{video_id}/note")
+async def save_owner_note(video_id: str, note: str = Form("")):
+    """Spec 0019, requirement 5: the owner's optional note (at most NOTE_MAX characters) for the
+    long-form description. Over the limit it is refused with the limit named and nothing is saved;
+    otherwise it is saved and checked like every other description line (with_note)."""
+    note = note.strip()
+    if len(note) > NOTE_MAX:
+        message = f"Note not saved: {len(note)} characters, the limit is {NOTE_MAX}."
+        return RedirectResponse(f"/review?note_for={video_id}&note_error={quote(message)}", status_code=303)
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        if video is None or video.state != VideoState.PENDING_REVIEW:
+            return RedirectResponse("/review", status_code=303)
+        slug = (await get_channel(session, video.channel_id)).slug
+        concept, topic = stored_concept(video, slug), stored_topic(video, slug)
+        video.owner_note = note or None
+        video.metadata_validation = with_note(video, concept=concept, topic=topic)
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=video.state,
+                to_state=video.state,
+                reason=f"owner: note {'saved' if note else 'cleared'} (spec 0019)",
+            )
+        )
+        await session.commit()
     return RedirectResponse("/review", status_code=303)
 
 

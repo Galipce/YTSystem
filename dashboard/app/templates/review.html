@@ -81,6 +81,16 @@
         <ul>{% for t in (v.metadata_titles or []) %}<li>{{ t.text }} <span class="hint">({{ t.rationale }})</span></li>{% endfor %}</ul>
         <h3>Description</h3>
         <p style="white-space:pre-wrap;">{{ v.metadata_description }}</p>
+        {# spec 0019: the owner's optional note, added to the long-form description above the sources #}
+        <form method="post" action="/review/{{ v.id }}/note" class="owner-note">
+          <label for="note-{{ v.id }}">Your note (optional, at most {{ note_max }} characters; long-form description only)</label>
+          <textarea id="note-{{ v.id }}" name="note" class="reason" maxlength="{{ note_max }}">{{ v.owner_note or "" }}</textarea>
+          <button type="submit" class="btn">Save note</button>
+          {% if note_error and note_for == v.id|string %}<p class="hint note-error">{{ note_error }}</p>{% endif %}
+          {% if v.owner_note %}<p class="hint">Saved note: {{ v.owner_note }}</p>{% endif %}
+          {% if mv and mv.note_hard %}<ul class="blocked-reasons">{% for h in mv.note_hard %}<li>Blocked by the note: {{ h }}</li>{% endfor %}</ul>{% endif %}
+          {% if mv and mv.note_warnings %}<ul>{% for w in mv.note_warnings %}<li>Warning from the note: {{ w }}</li>{% endfor %}</ul>{% endif %}
+        </form>
         <h3>Tags</h3>
         <p>{% for tag in (v.metadata_tags or []) %}<span class="pill muted">{{ tag }}</span>{% endfor %}</p>
         <h3>Chapters</h3>
@@ -94,7 +104,8 @@
       <div class="actions">
         <form method="post" action="/review/{{ v.id }}/approve">
           <button type="submit" class="btn approve">Approve</button>
-          {% if mv and mv.status == "blocked" %}<p class="hint">Approving will not upload: YouTube would reject this metadata. Reject it with the reason; a fixed version needs a new generation.</p>{% endif %}
+          {% if mv and mv.note_hard %}<p class="hint">Fix or clear the note before approving: the note is what blocks this upload.</p>
+          {% elif mv and mv.status == "blocked" %}<p class="hint">Approving will not upload: YouTube would reject this metadata. Reject it with the reason; a fixed version needs a new generation.</p>{% endif %}
         </form>
         <form method="post" action="/review/{{ v.id }}/reject">
           <textarea name="reason" class="reason" placeholder="Reason for rejection..." required></textarea>

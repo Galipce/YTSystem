@@ -1,0 +1,53 @@
+# Spec 0019 - Delta Ledger's episode structures. See mind_patterns/structures.yaml for how they
+# are used. The rules every script keeps (the first 75 words, the main actor named, no greeting,
+# at least 3 named sources, the length) live in the script prompt and are checked by code.
+structures:
+  - id: concede-and-reverse
+    name: Concede and reverse (CEP-R)
+    outline: |
+      1. Concede (about the first 25 seconds): state the consensus view about the main actor as
+         true, no hedging.
+      2. Seed of doubt: one flat sentence planting the mechanism that will get reversed.
+      3. Evidence ladder: 4-6 named, sourced pieces of counter-evidence, escalating.
+      4. Pivot: the reversal in one flat, short sentence.
+      5. Main open loop: the exact question the rest of the video answers.
+      6. Mechanism: how the thing actually works, grounded in named sources.
+      7. Evidence escalation, the strongest evidence held for the second half.
+      8. Loop resolution: repeat the question near-verbatim, then answer it directly.
+      9. Forward open loop: name the next variable to watch.
+  - id: claim-check
+    name: Claim check
+    outline: |
+      1. Open with one specific public claim by or about the main actor, quoted or closely
+         paraphrased with who said it and when.
+      2. Break it into the two or three checkable parts it rests on.
+      3. Check each part against named sources, one at a time, with a plain verdict per part
+         (holds / partly holds / does not hold).
+      4. The overall verdict on the claim in one sentence, and what the claim leaves out.
+      5. Close with what would have to happen for the verdict to change.
+  - id: timeline
+    name: Timeline
+    outline: |
+      1. Open on today's situation of the main actor in one concrete fact, then jump back to the
+         moment it started.
+      2. Walk forward through 4-6 dated turning points, each with a named source.
+      3. Stop at the one decision that made today's situation likely, and say why.
+      4. Back to today: what the timeline explains that the headlines do not.
+      5. Close with the next date on the calendar that will test it.
+  - id: two-column-ledger
+    name: Two-column ledger
+    outline: |
+      1. Open with the question the video settles about the main actor, framed as a ledger: what
+         it gains, what it pays.
+      2. The gains column: 2-3 entries, each a named, sourced figure or fact.
+      3. The costs column: 2-3 entries, the same way - including the cost nobody prices in.
+      4. Balance the ledger: which column is heavier and by how much, plainly.
+      5. Close with the entry that could flip the balance.
+  - id: one-number
+    name: One number
+    outline: |
+      1. Open with a single figure about the main actor - a cost, a share, a count - and its source.
+      2. Explain what the number measures and what it does not.
+      3. Put it next to two comparison numbers that change how it reads.
+      4. Say what the number means for the people it affects.
+      5. Close with what the number will look like next time it is published, and what to watch.

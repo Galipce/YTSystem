@@ -10,13 +10,14 @@ from datetime import datetime, timedelta, timezone
 
 from services.uploader import generator as uploader
 from shared import calendar as C
+from tests.conftest import on_the_hour
 from tests.test_daily_production import NOW as PRODUCTION_NOW
 from tests.test_daily_production import _scheduled, db, trigger  # noqa: F401 - the fixture
 from tests.test_uploader_calendar import env, et, publish_at  # noqa: F401 - the fixture
 
 assert db and env
 
-DL = C.load_calendar("delta_ledger")
+DL = on_the_hour("delta_ledger")  # plan 0019, R-1: the calendar as it shipped
 ET = C.TIMEZONE
 
 
@@ -25,7 +26,8 @@ def local(y, m, d, h):
 
 
 def test_delta_ledger_calendar_is_the_specs():
-    assert DL == C.Calendar(frozenset({1, 3}), 19, 1)  # Tue, Thu - 19:00 - Short a day later
+    # Plan 0019, R-1: the real file since spec 0019 - 12:00, minutes within 0-45.
+    assert C.load_calendar("delta_ledger") == C.Calendar(frozenset({1, 3}), 12, 1, 45)  # Tue, Thu - 12:00 - Short a day later
 
 
 def test_tue_thu_slots_across_dst():
@@ -40,7 +42,7 @@ def test_tue_thu_slots_across_dst():
     assert C.next_long_form_slot(DL, local(2026, 12, 15, 19), local(2026, 12, 14, 9)) == local(2026, 12, 17, 19)
 
 
-async def test_long_form_uploads_take_tue_thu_slots(env):
+async def test_long_form_uploads_take_tue_thu_slots(env, calendar_on_the_hour):
     # The harness clock: Thursday 10 Dec 2026, 12:00 New York.
     ch = await env.channel("delta_ledger")
     for _ in range(3):
@@ -48,7 +50,7 @@ async def test_long_form_uploads_take_tue_thu_slots(env):
     assert [publish_at(m) for m in env.uploads] == [et(2026, 12, 10, 19), et(2026, 12, 15, 19), et(2026, 12, 17, 19)]
 
 
-async def test_short_next_day(env):
+async def test_short_next_day(env, calendar_on_the_hour):
     ch = await env.channel("delta_ledger")
     video_id = await env.video(ch)
     await uploader.upload_video_by_id(video_id)

@@ -7,6 +7,9 @@ own answers - two read calls (2 quota units), no write, no credential printed:
      sub-niche playlist in config/channels/<slug>/sub_niches.yaml>
 The imported published titles (spec 0007) are measured against YouTube's
 title limit and the channel's title rule (shared/youtube_metadata.py).
+Spec 0019: a cross-channel section compares every pair of audited channels (voice, thumbnail
+system, on-screen style, episode structure, publishing hour) from the database and
+config/channels/ - no extra YouTube call.
 
 Run on the server:
   docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel [slug ...]
@@ -15,12 +18,14 @@ Run on the server:
 import argparse
 import asyncio
 import sys
+from itertools import combinations
 from pathlib import Path
 
 import yaml
 from sqlalchemy import select
 
 from shared.db import get_session
+from shared.look import compare_channels
 from shared.models import Channel, PublishedVideo
 from shared.youtube_metadata import CHANNEL_TITLE_MAX, FORBIDDEN, TITLE_MAX
 
@@ -121,6 +126,25 @@ async def audit(channel, client, titles: list[str]) -> list[tuple[str, str, str]
     return lines
 
 
+def cross_channel(channels, root: Path = ROOT) -> int:
+    """Spec 0019, requirement 6: every pair of audited channels - voice, thumbnail system,
+    on-screen style, structure, publishing hour; a shared element is `attention`. Read from the
+    database row and config/channels/ only: no YouTube call. Returns the attention count."""
+    if len(channels) < 2:
+        return 0
+    print("== cross-channel (spec 0019)")
+    attention = 0
+    for a, b in combinations(channels, 2):
+        try:
+            lines = compare_channels(a, b, root)
+        except Exception as exc:  # a missing look/structures file is named, the audit goes on
+            lines = [("attention", "separation", f"{a.slug} / {b.slug}: failed ({type(exc).__name__}: {exc})")]
+        for status, item, detail in lines:
+            print(f"  {status:<9} {item}: {detail}")
+            attention += status == "attention"
+    return attention
+
+
 def _default_client(channel):
     from shared.youtube_client import YouTubeClient
 
@@ -149,6 +173,7 @@ async def run(argv=None, *, session_factory=get_session, client_factory=_default
             for status, item, detail in lines:
                 print(f"  {status:<9} {item}: {detail}")
                 attention += status == "attention"
+    attention += cross_channel(channels)
     print(f"{attention} item(s) need attention")
     return 0
 

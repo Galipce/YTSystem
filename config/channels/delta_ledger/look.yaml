@@ -1,0 +1,14 @@
+# Spec 0019 - Delta Ledger's look. See mind_patterns/look.yaml for the keys.
+thumbnail:
+  box: "#0B1F3A"
+  text: "#F2B705"
+  font: dejavu-serif-bold
+  layout: top_band
+video:
+  font: dejavu-serif-bold
+  text: "#F2B705"
+  box: "#0B1F3A"
+  box_opacity: 0.85
+  hook_position: upper
+  reminder:
+    clip: cta.mp4  # owner, 2026-12-11: the same animated reminder as Mind Patterns (the audit shows it)

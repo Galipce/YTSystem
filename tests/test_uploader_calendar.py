@@ -125,7 +125,7 @@ def publish_at(metadata):
 # --- AC-1: the long-form takes the calendar slot ---------------------------------------------
 
 
-async def test_long_form_upload_takes_the_calendar_slot(env):
+async def test_long_form_upload_takes_the_calendar_slot(env, calendar_on_the_hour):
     ch = await env.channel()
     first, second = await env.video(ch), await env.video(ch)
     await uploader.upload_video_by_id(first)
@@ -140,7 +140,7 @@ async def test_long_form_upload_takes_the_calendar_slot(env):
 # --- AC-3 / AC-6: the Short follows its long-form and links it ---------------------------------
 
 
-async def test_short_upload_follows_its_long_form(env):
+async def test_short_upload_follows_its_long_form(env, calendar_on_the_hour):
     ch = await env.channel()
     video_id = await env.video(ch)
     await uploader.upload_video_by_id(video_id)  # Friday 19:00 ET
@@ -150,7 +150,7 @@ async def test_short_upload_follows_its_long_form(env):
     assert stored.shorts_youtube_video_id == "yt2" and stored.related_video == "pending"
 
 
-async def test_late_short_takes_the_next_short_day(env):
+async def test_late_short_takes_the_next_short_day(env, calendar_on_the_hour):
     ch = await env.channel()
     video_id = await env.video(ch, youtube_video_id="old1", scheduled_publish_at=et(2026, 12, 7, 19),
                                state=VideoState.UPLOADED)  # Monday's long-form; Tuesday has passed
@@ -213,7 +213,7 @@ async def test_short_after_its_long_form_is_marked_without_a_calendar(env):
 # --- AC-10: nothing already uploaded is touched -------------------------------------------------
 
 
-async def test_migration_leaves_existing_rows_uncovered(env):
+async def test_migration_leaves_existing_rows_uncovered(env, calendar_on_the_hour):
     ch = await env.channel()
     old = await env.video(ch, youtube_video_id="old1", scheduled_publish_at=et(2026, 12, 8, 19),
                           shorts_youtube_video_id="olds", shorts_scheduled_publish_at=et(2026, 12, 9, 19),

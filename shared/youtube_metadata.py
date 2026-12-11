@@ -83,6 +83,10 @@ def long_description(video) -> str:
     description, block = _sources_split(video, video.metadata_description)
     if video.metadata_chapters:
         description = f"{description}\n\n{chapter_lines(video.metadata_chapters)}"
+    note = (getattr(video, "owner_note", None) or "").strip()
+    if note:
+        # Spec 0019: the owner's note, last before the Sources block (long-form only, plan R-3).
+        description = f"{description}\n\n{note}"
     return _with_block(description, block)
 
 
@@ -281,7 +285,8 @@ def channel_warnings(video) -> list[Break]:
     tags = video.metadata_tags or []
     if not TAGS_MIN <= len(tags) <= TAGS_RULE_MAX:
         out.append(Break("tags", f"{len(tags)} tags, expected {TAGS_MIN}-{TAGS_RULE_MAX}"))
-    hashtags = len(_HASHTAG.findall(description))
+    # Spec 0019 (review r1, L-2): the owner's note is part of the description YouTube receives.
+    hashtags = len(_HASHTAG.findall(description)) + len(_HASHTAG.findall(getattr(video, "owner_note", None) or ""))
     if not HASHTAGS_MIN <= hashtags <= HASHTAGS_MAX:
         out.append(Break("description", f"{hashtags} hashtags, expected {HASHTAGS_MIN}-{HASHTAGS_MAX}"))
     return out
@@ -306,3 +311,43 @@ def validate(video, now: datetime | None = None, concept=OFF, topic: Topic | Non
     if topic is not None:
         result["topic"] = MARK_0017
     return result
+
+
+# --- The owner's note (spec 0019) --------------------------------------------
+
+NOTE_MAX = 200
+
+
+def with_note(video, concept=OFF, topic: Topic | None = None, now: datetime | None = None) -> dict | None:
+    """The stored validation once `video.owner_note` is in place (spec 0019, requirement 5).
+
+    The note is checked like every other description line: the breaks it adds (what YouTube
+    would receive with it, minus what it would receive without it) are kept apart as
+    "note_hard"/"note_warnings", so a changed or emptied note replaces its own breaks and never
+    touches what metadata_gen found. A video never validated (before spec 0008) stays unvalidated
+    - the uploader checks its limits on the text it sends, note included."""
+    stored = video.metadata_validation
+    if stored is None:
+        return None
+    note = video.owner_note
+    try:
+        video.owner_note = None
+        before_hard = [str(b) for b in hard_breaks(video, concept=concept, topic=topic)]
+        before_warn = [str(b) for b in channel_warnings(video)]
+    finally:
+        video.owner_note = note
+    note_hard = [b for b in (str(x) for x in hard_breaks(video, concept=concept, topic=topic)) if b not in before_hard]
+    note_warn = [b for b in (str(x) for x in channel_warnings(video)) if b not in before_warn]
+    old_note_hard, old_note_warn = stored.get("note_hard") or [], stored.get("note_warnings") or []
+    hard = [h for h in stored.get("hard") or [] if h not in old_note_hard] + note_hard
+    warnings = [w for w in stored.get("warnings") or [] if w not in old_note_warn] + note_warn
+    out = {**stored, "hard": hard, "warnings": warnings,
+           "status": "blocked" if hard else ("warnings" if warnings else "passed"),
+           "checked_at": (now or datetime.now(timezone.utc)).isoformat()}
+    out.pop("note_hard", None)
+    out.pop("note_warnings", None)
+    if note_hard:
+        out["note_hard"] = note_hard
+    if note_warn:
+        out["note_warnings"] = note_warn
+    return out

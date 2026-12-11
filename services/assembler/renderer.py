@@ -22,11 +22,13 @@ import os
 import shutil
 import textwrap
 import uuid
+from contextvars import ContextVar
 from pathlib import Path
 
 from shared.db import claim_oldest_video, get_session
 from shared.format_rules import first_sentence
-from shared.models import StateTransition, Video, VideoState
+from shared.look import DEFAULT_VIDEO_LOOK, HOOK_POSITIONS, VideoLook, load_look
+from shared.models import Channel, StateTransition, Video, VideoState
 from shared.queue import enqueue_up_to
 
 logger = logging.getLogger(__name__)
@@ -128,6 +130,50 @@ CTA_INTRO_FRACTION = 0.40
 CTA_WIDTH = 640  # -1 height in the scale filter preserves the source's own aspect ratio
 CTA_BOTTOM_MARGIN = 60
 CTA_CLIP_DURATION = CTA_OVERLAY_END - CTA_OVERLAY_START  # reused for the end-of-video window too
+
+# Spec 0019: the channel's on-screen style (config/channels/<slug>/look.yaml) - the hook text and
+# the subscribe reminder. Set once per render (run_assembler, render_shorts_only) and read by the
+# clip and reminder helpers, whose signatures stay as they were; the default is today's look.
+_LOOK: ContextVar[VideoLook] = ContextVar("video_look", default=DEFAULT_VIDEO_LOOK)
+
+
+async def _channel_video_look(session, video) -> VideoLook:
+    """The video's channel's on-screen style; today's look when the video names no channel."""
+    channel_id = getattr(video, "channel_id", None)
+    if channel_id is None:
+        return DEFAULT_VIDEO_LOOK
+    slug = getattr(await session.get(Channel, channel_id), "slug", None)
+    return load_look(slug).video if isinstance(slug, str) else DEFAULT_VIDEO_LOOK
+
+
+def _ffmpeg_colour(hex_colour: str, opacity: float | None = None) -> str:
+    colour = "0x" + hex_colour.lstrip("#")
+    return f"{colour}@{opacity}" if opacity is not None else colour
+
+
+def _hook_drawtext(hook_text: str, width: int) -> str:
+    """The hook overlay in the channel's own font, colours and position."""
+    look = _LOOK.get()
+    escaped = _escape_drawtext(_wrap_hook_text(hook_text))
+    fontsize = max(28, width // 22)
+    return (
+        f",drawtext=fontfile={look.font_path}:text='{escaped}':"
+        f"fontsize={fontsize}:fontcolor={_ffmpeg_colour(look.text)}:line_spacing=6:"
+        f"box=1:boxcolor={_ffmpeg_colour(look.box, look.box_opacity)}:boxborderw=18:"
+        f"x=(w-text_w)/2:y={HOOK_POSITIONS[look.hook_position]}:"
+        f"enable='lt(t,{HOOK_OVERLAY_SECONDS})'"
+    )
+
+
+def _reminder_clip_path() -> Path | None:
+    clip = _LOOK.get().reminder_clip
+    return ROOT / "assets" / clip if clip else None
+
+
+def _reminder_ready() -> bool:
+    """A card is always drawable; a clip only when its file is in the image."""
+    path = _reminder_clip_path()
+    return path.exists() if path is not None else bool(_LOOK.get().reminder_card)
 
 # VidPulse's first real analysis measured this channel's audio at -22.91
 # LUFS integrated - notably quieter than a competitive YouTube loudness
@@ -251,15 +297,7 @@ async def _render_clip(
     filter_complex = f"[0:v]scale={width * 2}:{height * 2},{zoompan}"
 
     if hook_text:
-        escaped = _escape_drawtext(_wrap_hook_text(hook_text))
-        fontsize = max(28, width // 22)
-        filter_complex += (
-            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
-            f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
-            f"box=1:boxcolor=black@0.55:boxborderw=18:"
-            f"x=(w-text_w)/2:y=h*0.72:"
-            f"enable='lt(t,{HOOK_OVERLAY_SECONDS})'"
-        )
+        filter_complex += _hook_drawtext(hook_text, width)
 
     filter_complex += ",format=yuv420p[v]"
 
@@ -305,15 +343,7 @@ async def _render_video_clip(
     )
 
     if hook_text:
-        escaped = _escape_drawtext(_wrap_hook_text(hook_text))
-        fontsize = max(28, width // 22)
-        filter_complex += (
-            f",drawtext=fontfile={FONT_PATH}:text='{escaped}':"
-            f"fontsize={fontsize}:fontcolor=white:line_spacing=6:"
-            f"box=1:boxcolor=black@0.55:boxborderw=18:"
-            f"x=(w-text_w)/2:y=h*0.72:"
-            f"enable='lt(t,{HOOK_OVERLAY_SECONDS})'"
-        )
+        filter_complex += _hook_drawtext(hook_text, width)
 
     filter_complex += ",format=yuv420p[v]"
 
@@ -410,7 +440,32 @@ async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float
     showing as a separate segment. Called once for the fixed intro window
     and, when the video has a cta_line closing beat, again for a window
     near the end (see run_assembler) - never touches audio (`-c:a copy`),
-    so it composes cleanly with either call running first."""
+    so it composes cleanly with either call running first.
+
+    Spec 0019: the reminder is the channel's own - its clip (look `reminder.clip`), or, for a
+    look with `reminder.card`, a line of text in the channel's font and colours drawn over the
+    same window instead of a keyed clip."""
+    look = _LOOK.get()
+    if look.reminder_card:
+        width = LONG_WIDTH
+        fontsize = max(28, width // 40)
+        filter_complex = (
+            f"[0:v]drawtext=fontfile={look.font_path}:text='{_escape_drawtext(look.reminder_card)}':"
+            f"fontsize={fontsize}:fontcolor={_ffmpeg_colour(look.text)}:"
+            f"box=1:boxcolor={_ffmpeg_colour(look.box, look.box_opacity)}:boxborderw=22:"
+            f"x=(w-text_w)/2:y=h-text_h-{CTA_BOTTOM_MARGIN}:enable='between(t,{start},{end})'[v]"
+        )
+        await _run(
+            [
+                *_FFMPEG_HEAD,
+                "-i", str(base_path),
+                "-filter_complex", filter_complex,
+                "-map", "[v]", "-map", "0:a",
+                "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-c:a", "copy",
+                str(out_path),
+            ]
+        )
+        return
     filter_complex = (
         f"[1:v]chromakey={CTA_CHROMA_COLOR}:0.18:0.05,scale={CTA_WIDTH}:-1[cta];"
         f"[0:v][cta]overlay=(W-w)/2:H-h-{CTA_BOTTOM_MARGIN}:enable='between(t,{start},{end})'[v]"
@@ -419,7 +474,7 @@ async def _overlay_cta(base_path: Path, out_path: Path, start: float, end: float
         [
             *_FFMPEG_HEAD,
             "-i", str(base_path),
-            "-itsoffset", str(start), "-i", str(CTA_PATH),
+            "-itsoffset", str(start), "-i", str(_reminder_clip_path() or CTA_PATH),
             "-filter_complex", filter_complex,
             "-map", "[v]", "-map", "0:a",
             "-c:v", "libx264", "-preset", FFMPEG_PRESET, "-c:a", "copy",
@@ -451,6 +506,7 @@ async def run_assembler() -> str | None:
         title = video.title
         shorts_segment = video.shorts_segment
         manifest = video.assets_manifest
+        _LOOK.set(await _channel_video_look(session, video))  # spec 0019: the channel's on-screen style
 
     # No DB session open below - rendering 15-25 scene clips plus concat/
     # CTA/loudnorm/shorts passes is many minutes of ffmpeg subprocesses
@@ -506,7 +562,7 @@ async def run_assembler() -> str | None:
     has_cta_scene = manifest.get("has_cta_scene", False)
 
     final_path_raw = video_dir / "video_raw.mp4"
-    if CTA_PATH.exists():
+    if _reminder_ready():
         concat_path = video_dir / "video_concat.mp4"
         await _concat(clip_paths, concat_path)
         # Intro overlay always runs first, writing straight to final_path_raw
@@ -654,6 +710,7 @@ async def render_shorts_only(video_id) -> bool:
         already = video.shorts_video_path
         title = video.title or ""
         shorts_segment = video.shorts_segment
+        _LOOK.set(await _channel_video_look(session, video))  # spec 0019
 
     if not shorts_scenes or already:
         logger.info(

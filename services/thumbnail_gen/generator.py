@@ -17,6 +17,7 @@ from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
+from shared.look import ThumbnailLook, load_look
 from shared.models import StateTransition, Video, VideoState
 from shared.queue import enqueue_up_to
 
@@ -45,7 +46,7 @@ TEXT_COLOR = "white"
 
 
 def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
-    """channel.thumbnail_accent_color, e.g. "#C41E1E" - locked per channel
+    """A look colour, e.g. "#C41E1E" (config/channels/<slug>/look.yaml since spec 0019) - locked per channel
     (not per-video) per the youtube-strategist audit: same accent color
     across every thumbnail is the single biggest driver of feed
     recognition, every high-performing channel measured used exactly one,
@@ -184,15 +185,15 @@ async def _download(url: str) -> bytes:
     return resp.content
 
 
-def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> ImageFont.FreeTypeFont:
+def _fit_font(draw: ImageDraw.ImageDraw, text: str, max_width: int, font_path: str = FONT_PATH) -> ImageFont.FreeTypeFont:
     size = MAX_FONT_SIZE
     while size > MIN_FONT_SIZE:
-        font = ImageFont.truetype(FONT_PATH, size)
+        font = ImageFont.truetype(font_path, size)
         bbox = draw.textbbox((0, 0), text, font=font)
         if bbox[2] - bbox[0] <= max_width:
             return font
         size -= 10
-    return ImageFont.truetype(FONT_PATH, MIN_FONT_SIZE)
+    return ImageFont.truetype(font_path, MIN_FONT_SIZE)
 
 
 def _text_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFont) -> int:
@@ -200,7 +201,8 @@ def _text_width(draw: ImageDraw.ImageDraw, text: str, font: ImageFont.FreeTypeFo
     return bbox[2] - bbox[0]
 
 
-def _layout_text(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> tuple[str, ImageFont.FreeTypeFont]:
+def _layout_text(draw: ImageDraw.ImageDraw, text: str, max_width: int,
+                 font_path: str = FONT_PATH) -> tuple[str, ImageFont.FreeTypeFont]:
     """One line when it fits at some size down to MIN_FONT_SIZE; otherwise two
     balanced lines. Free models do not always keep thumbnail_text to 2-4
     words, and a single line that overflows at the minimum size pushed the
@@ -208,7 +210,7 @@ def _layout_text(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> tuple[
 
     Limit: text that does not fit even as two lines at MIN_FONT_SIZE (one
     huge word, or roughly 60+ capitals) still overflows - backlog B-9."""
-    font = _fit_font(draw, text, max_width)
+    font = _fit_font(draw, text, max_width, font_path)
     words = text.split()
     if _text_width(draw, text, font) <= max_width or len(words) < 2:
         return text, font
@@ -219,31 +221,48 @@ def _layout_text(draw: ImageDraw.ImageDraw, text: str, max_width: int) -> tuple[
     wrapped = " ".join(words[:split]) + "\n" + " ".join(words[split:])
     # Fit the two-line block itself: its width is its widest line in
     # pixels, which need not be the line with more characters.
-    return wrapped, _fit_font(draw, wrapped, max_width)
+    return wrapped, _fit_font(draw, wrapped, max_width, font_path)
 
 
-def burn_text(image_bytes: bytes, text: str, accent_color: tuple[int, int, int]) -> bytes:
+def burn_text(image_bytes: bytes, text: str, accent_color: tuple[int, int, int] | None = None,
+              look: ThumbnailLook | None = None) -> bytes:
+    """The text in the channel's own thumbnail system (spec 0019): `look` sets the box colour,
+    text colour, font and layout; without it, today's bottom-left box in `accent_color`."""
     img = Image.open(BytesIO(image_bytes)).convert("RGB").resize(THUMBNAIL_SIZE)
     draw = ImageDraw.Draw(img)
+    font_path = look.font_path if look else FONT_PATH
+    box_fill = _hex_to_rgb(look.box) if look else accent_color
+    text_fill = _hex_to_rgb(look.text) if look else TEXT_COLOR
+    layout = look.layout if look else "bottom_left_box"
 
-    text, font = _layout_text(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC) - 2 * BOX_PADDING)
-    bbox = draw.multiline_textbbox((0, 0), text, font=font)
-    text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    if layout == "top_band":
+        # A full-width band along the top edge: nowhere near YouTube's duration badge
+        # (bottom-right), and nothing like the bottom-left box (spec 0019).
+        text, font = _layout_text(draw, text, THUMBNAIL_SIZE[0] - 2 * LEFT_MARGIN, font_path)
+        bbox = draw.multiline_textbbox((0, 0), text, font=font)
+        text_h = bbox[3] - bbox[1]
+        band_bottom = text_h + 2 * BOX_PADDING
+        draw.rectangle([0, 0, THUMBNAIL_SIZE[0], band_bottom], fill=box_fill)
+        draw.multiline_text((LEFT_MARGIN - bbox[0], BOX_PADDING - bbox[1]), text, font=font, fill=text_fill)
+    else:
+        text, font = _layout_text(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC) - 2 * BOX_PADDING, font_path)
+        bbox = draw.multiline_textbbox((0, 0), text, font=font)
+        text_w, text_h = bbox[2] - bbox[0], bbox[3] - bbox[1]
 
-    # Fixed bottom-left anchor, solid accent-color box behind the text
-    # (template T1) - stays clear of YouTube's own duration badge
-    # (bottom-right) for anything that fits in two lines at MIN_FONT_SIZE
-    # (_layout_text; longer text is backlog B-9), and gives every thumbnail
-    # the same instantly-recognizable two-tone treatment.
-    box_left = LEFT_MARGIN
-    box_bottom = THUMBNAIL_SIZE[1] - BOTTOM_MARGIN
-    box_top = box_bottom - text_h - 2 * BOX_PADDING - bbox[1]
-    box_right = box_left + text_w + 2 * BOX_PADDING
-    draw.rectangle([box_left, box_top, box_right, box_bottom], fill=accent_color)
+        # Fixed bottom-left anchor, solid accent-color box behind the text
+        # (template T1) - stays clear of YouTube's own duration badge
+        # (bottom-right) for anything that fits in two lines at MIN_FONT_SIZE
+        # (_layout_text; longer text is backlog B-9), and gives every thumbnail
+        # the same instantly-recognizable two-tone treatment.
+        box_left = LEFT_MARGIN
+        box_bottom = THUMBNAIL_SIZE[1] - BOTTOM_MARGIN
+        box_top = box_bottom - text_h - 2 * BOX_PADDING - bbox[1]
+        box_right = box_left + text_w + 2 * BOX_PADDING
+        draw.rectangle([box_left, box_top, box_right, box_bottom], fill=box_fill)
 
-    text_x = box_left + BOX_PADDING - bbox[0]
-    text_y = box_top + BOX_PADDING - bbox[1]
-    draw.multiline_text((text_x, text_y), text, font=font, fill=TEXT_COLOR)
+        text_x = box_left + BOX_PADDING - bbox[0]
+        text_y = box_top + BOX_PADDING - bbox[1]
+        draw.multiline_text((text_x, text_y), text, font=font, fill=text_fill)
 
     out = BytesIO()
     img.save(out, format="JPEG", quality=92)
@@ -270,7 +289,9 @@ async def run_thumbnail_gen() -> str | None:
 
         video_dir = MEDIA_ROOT / str(video.id)
         image_bytes, source = await _background(concept["image_prompt"], video.assets_manifest, video_dir)
-        final_bytes = burn_text(image_bytes, concept["thumbnail_text"].upper(), _hex_to_rgb(channel.thumbnail_accent_color))
+        # Spec 0019: the channel's own thumbnail system (config/channels/<slug>/look.yaml); the
+        # thumbnail_accent_color column is no longer read.
+        final_bytes = burn_text(image_bytes, concept["thumbnail_text"].upper(), look=load_look(channel.slug).thumbnail)
 
         video_dir.mkdir(parents=True, exist_ok=True)
         (video_dir / "thumbnail.jpg").write_bytes(final_bytes)
