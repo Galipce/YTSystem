@@ -80,6 +80,20 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0018 (import finishes without page reads; dates from the channel feed)** - home
+server, no migration, both channels stay as they are:
+1. `git pull`, then rebuild only the setup image: `docker compose --profile tools build channel_setup`.
+2. Re-run the import: `docker compose --profile tools run --rm channel_setup python -m
+   scripts.bootstrap_channels --import-published`. A kept row with a date is no longer read from
+   its page; missing kinds come from the listing's tab, missing dates from the channel's public
+   feed (`youtube.com/feeds/videos.xml`, ~15 newest uploads), then one page read at most.
+3. Paste the printed lines into the PR (AC-10): for Mind Patterns
+   `mind_patterns: 122 published videos found, … without a date; … kinds filled, … dates filled`,
+   every `<id>: no publish date` line, and a `date feed unavailable - …` line if one appears (a
+   refused feed is a new piece of work, plan 0018 R-3). Then check that all 122 rows have a kind:
+   `docker compose exec postgres psql -U <user> -d <db> -c "select count(*) from published_videos p
+   join channels c on c.id = p.channel_id where c.slug = 'mind_patterns' and p.kind is null"` → 0.
+
 **Deploy note, spec 0017 (Delta Ledger topic discipline, titles, sources and calendar)** - home
 server, Delta Ledger stays placeholder or paused:
 1. `git pull`, then `docker compose build` **before** the migration, then
