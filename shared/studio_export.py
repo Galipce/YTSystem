@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 MAX_BYTES = 5 * 1024 * 1024
+MAX_UNZIPPED_BYTES = 20 * 1024 * 1024  # per file inside the zip (review r1, L-2: a small zip can inflate to GBs)
 
 TABLE_FILES = ("Tablo verileri.csv", "Table data.csv")
 TOTALS_FILES = ("Toplamlar.csv", "Totals.csv")
@@ -97,6 +98,10 @@ def _member(zf: zipfile.ZipFile, names: tuple[str, ...]) -> str | None:
 
 
 def _read_csv(zf: zipfile.ZipFile, member: str) -> list[dict]:
+    if zf.getinfo(member).file_size > MAX_UNZIPPED_BYTES:
+        raise StudioExportError(
+            f"{member} unpacks to more than {MAX_UNZIPPED_BYTES // (1024 * 1024)} MB - not a Studio Content export"
+        )
     text = zf.read(member).decode("utf-8-sig")
     return list(csv.DictReader(io.StringIO(text)))
 

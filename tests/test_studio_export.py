@@ -43,3 +43,12 @@ def test_empty_cells_are_none_not_zero():
 def test_refusals_name_the_reason(name, data, reason):
     with pytest.raises(StudioExportError, match=reason):
         parse(name, data)
+
+
+def test_refuses_a_file_that_unpacks_too_large(monkeypatch):
+    # Review r1, L-2: the cap is on the unpacked size, checked before anything is read.
+    import shared.studio_export as se
+
+    monkeypatch.setattr(se, "MAX_UNZIPPED_BYTES", 100)
+    with pytest.raises(StudioExportError, match="unpacks to more than"):
+        parse(NAME, make_zip([row("v1"), row("v2")]))
