@@ -53,6 +53,7 @@ def upgrade() -> None:
         sa.Column("kind", sa.String(8), nullable=False),
         sa.Column("payload", sa.JSON(), nullable=False),
         sa.Column("text", sa.Text(), nullable=False),
+        sa.Column("delivered", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("sent_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.UniqueConstraint("week", "kind", name="uq_scorecard_sends_week_kind"),
     )

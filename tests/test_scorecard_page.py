@@ -131,3 +131,19 @@ async def test_refused_upload_keeps_data(env, client, channel, name, data, reaso
     assert resp.status_code == 400
     assert "Upload refused" in resp.text and reason in resp.text and 'role="alert"' in resp.text
     assert await env.count(StudioExport) == 1 and await env.count(StudioVideoStat) == 1  # unchanged
+
+
+async def test_undelivered_scorecard_is_on_the_page(env, client):
+    # Review r1, H-1: the page shows the scorecard even when Telegram refused it.
+    async def refuses(text):
+        return False
+
+    async def changes(since, until):
+        return []
+
+    result = await sc.send_if_due(now=datetime(2026, 12, 28, 6, tzinfo=timezone.utc), notify=refuses,
+                                  client_factory=lambda ch: FakeClient(), changes_fetcher=changes,
+                                  session_factory=env.session)
+    assert result == "failed"
+    html = client.get("/scorecard", headers=GOOD).text
+    assert "week 2 of 8" in html and "Not delivered to Telegram yet" in html

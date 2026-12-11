@@ -387,9 +387,9 @@ class StudioVideoStat(Base):
 
 
 class ScorecardSend(Base):
-    """Spec 0021: a weekly scorecard (or the week-8 report) that reached Telegram. The dashboard
-    shows the stored payload, so page and message carry the same numbers. One row per week and
-    kind: a week without a row is sent on the next daily run (AC-8)."""
+    """Spec 0021: a weekly scorecard (or the week-8 report). The dashboard shows the stored
+    payload, so page and message carry the same numbers. One row per week and kind; a week
+    without a delivered row is sent on the next daily run (AC-8)."""
 
     __tablename__ = "scorecard_sends"
     __table_args__ = (UniqueConstraint("week", "kind", name="uq_scorecard_sends_week_kind"),)
@@ -399,4 +399,7 @@ class ScorecardSend(Base):
     kind: Mapped[str] = mapped_column(String(8), nullable=False)  # "weekly" | "final"
     payload: Mapped[dict] = mapped_column(JSON, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Review r1, H-1 / L-1: stored before the send, so the page has it even when Telegram refuses;
+    # a week whose row is not delivered is sent again on the next daily run.
+    delivered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

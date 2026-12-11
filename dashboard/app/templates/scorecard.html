@@ -56,7 +56,8 @@
 
   {% if final %}
   <section class="card" id="final">
-    <h2>Week-8 decision report (sent {{ final.payload.sent_on }})</h2>
+    <h2>Week-8 decision report (built {{ final.payload.sent_on }})</h2>
+    {% if not final.delivered %}<p class="msg error">Not delivered to Telegram yet - tried again on the next daily run.</p>{% endif %}
     <p class="decision">Decision: {{ final.payload.decision | upper }}</p>
     {% set payload = final.payload %}{% include "scorecard_cards.html" %}
   </section>
@@ -64,7 +65,8 @@
 
   {% if weekly %}
   <section class="card" id="weekly">
-    <h2>Latest scorecard — week {{ weekly.week }} of {{ m.WEEKS }} (sent {{ weekly.payload.sent_on }})</h2>
+    <h2>Latest scorecard — week {{ weekly.week }} of {{ m.WEEKS }} (built {{ weekly.payload.sent_on }})</h2>
+    {% if not weekly.delivered %}<p class="msg error">Not delivered to Telegram yet - tried again on the next daily run.</p>{% endif %}
     {% set payload = weekly.payload %}{% include "scorecard_cards.html" %}
   </section>
   {% else %}

@@ -320,14 +320,16 @@ async def test_failed_run_alerts_once_and_retries(env):
     assert len(env.sent) == 1 and env.sent[0].startswith("⚠️ YTSystem scorecard (week 2) failed")
     assert await env.sends() == []
 
-    env.telegram_up = False  # Telegram down: nothing recorded, so the next run sends it
+    env.telegram_up = False  # Telegram down: stored for the page, not delivered, so the next run sends it
     assert await env.run(WEEK2 + timedelta(days=1)) == "failed"
-    assert await env.sends() == []
+    (row,) = await env.sends()
+    assert row.delivered is False and row.week == 2
+    assert env.sent[-1].startswith("⚠️ YTSystem scorecard (week 2) did not reach Telegram")
 
     env.telegram_up = True
     assert await env.run(WEEK2 + timedelta(days=1)) == "sent"  # Tuesday: the retry
     assert await env.run(WEEK2 + timedelta(days=2)) is None  # once per week
-    assert [s.week for s in await env.sends()] == [2]
+    assert [(s.week, s.delivered) for s in await env.sends()] == [(2, True)]  # one row, now delivered
     assert await env.run(datetime(2026, 12, 14, 6, tzinfo=timezone.utc)) is None  # nothing completed yet
 
 
@@ -433,3 +435,48 @@ async def test_weekly_card_names_a_failed_removed_video_check(env):
     env.client = FakeClient(fail=True)
     assert await env.run(WEEK2) == "sent"
     assert "Not available this run: the removed-video check (YouTube Data API)" in env.sent[-1]
+
+
+async def test_long_scorecard_is_split_under_the_telegram_limit(env):
+    # Review r1, H-1: Telegram refuses a message over 4096 characters.
+    ch = await env.channel()
+    await env.long(ch, "L1", date(2026, 12, 15))
+    env.changes = [{"date": "2026-12-22", "title": f"fix(0021): change number {i} " + "x" * 100} for i in range(100)]
+    delivered = []
+
+    async def telegram(text):
+        delivered.append(text)
+        return len(text) <= 4096  # what Telegram does
+
+    result = await sc.send_if_due(now=WEEK2, notify=telegram, client_factory=lambda c: env.client,
+                                  changes_fetcher=env.fetch_changes, session_factory=env.session)
+    assert result == "sent" and len(delivered) > 1
+    assert all(len(part) <= 4096 for part in delivered)
+    assert "\n".join(delivered) == (await env.sends())[0].text  # nothing lost between the parts
+    assert sc.split_message("a" * 9000, limit=4000) == ["a" * 4000, "a" * 4000, "a" * 1000]
+    assert sc.split_message("") == [""]
+
+
+async def test_week8_message_counts_changes_and_the_page_lists_them(env):
+    ch = await env.channel()
+    env.changes = [{"date": "2026-12-22", "title": f"change {i}"} for i in range(300)]
+    assert await env.run(REPORT) == "sent"
+    (send,) = await env.sends()
+    assert "Changes merged to master during the window: 300 - full list on /scorecard" in send.text
+    assert "change 299" not in send.text and len(send.payload["changes"]) == 300
+    assert len(send.text) <= 4096
+
+
+async def test_refused_send_is_on_the_page_and_alerts(env):
+    ch = await env.channel()
+
+    async def refuses_long(text):
+        env.sent.append(text)
+        return not text.startswith("📊")  # Telegram refuses the scorecard itself, takes the short alert
+
+    result = await sc.send_if_due(now=WEEK2, notify=refuses_long, client_factory=lambda c: env.client,
+                                  changes_fetcher=env.fetch_changes, session_factory=env.session)
+    assert result == "failed"
+    assert env.sent[-1].startswith("⚠️ YTSystem scorecard (week 2) did not reach Telegram - it is on /scorecard")
+    (row,) = await env.sends()
+    assert row.delivered is False and row.payload["week"] == 2

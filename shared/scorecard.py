@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 
 SHORT_MAX_S = 180  # a video unknown to the database counts as a Short up to this length
 CHANGES_MAX_PAGES = 10  # 1,000 commits
+TELEGRAM_LIMIT = 4000  # Telegram refuses over 4096 characters; a margin for safety
 ANALYTICS_LAG_DAYS = 2  # YouTube Analytics is a couple of days behind; the scorecard says so
 NO_STUDIO = "no Studio data this week"
 UNAVAILABLE = "unavailable"
@@ -300,10 +301,34 @@ def render_text(payload: dict) -> str:
         out.append("Changes merged to master: change list unavailable")
     elif not changes:
         out.append("Changes merged to master: none")
+    elif final:  # the whole window: a count here, the list on the page (review r1, H-1)
+        out.append(f"Changes merged to master during the window: {len(changes)} - full list on /scorecard")
     else:
         out.append("Changes merged to master (check none touched the format):")
         out.extend(f"- {c['date']} {c['title']}" for c in changes)
     return "\n".join(out)
+
+
+def split_message(text: str, limit: int = TELEGRAM_LIMIT) -> list[str]:
+    """Telegram refuses a message over 4096 characters (and notify_telegram then returns False,
+    it does not raise): split at line breaks, a single overlong line is cut."""
+    parts, current = [], ""
+    for line in text.split("\n"):
+        while len(line) > limit:
+            if current:
+                parts.append(current)
+                current = ""
+            parts.append(line[:limit])
+            line = line[limit:]
+        candidate = f"{current}\n{line}" if current else line
+        if len(candidate) > limit:
+            parts.append(current)
+            current = line
+        else:
+            current = candidate
+    if current or not parts:
+        parts.append(current)
+    return parts
 
 
 # --- Outside sources --------------------------------------------------------------------------
@@ -444,12 +469,15 @@ async def send_if_due(now: datetime | None = None, notify=notify_telegram, clien
     kind = "final" if final else "weekly"
     try:
         async with session_factory() as session:
-            sent = (await session.execute(select(ScorecardSend.week))).scalars().all()
-            if (await session.execute(
+            row = (await session.execute(
                 select(ScorecardSend).where(ScorecardSend.week == week, ScorecardSend.kind == kind)
-            )).scalars().first():
+            )).scalars().first()
+            if row is not None and row.delivered:
                 return None
-            changes_since = m.WINDOW_START + timedelta(weeks=max(sent, default=0))
+            earlier = (await session.execute(
+                select(ScorecardSend.week).where(ScorecardSend.delivered.is_(True))
+            )).scalars().all()
+            changes_since = m.WINDOW_START + timedelta(weeks=max(earlier, default=0))
             payload = await build_payload(session, today, week, final, changes_since, client_factory, changes_fetcher)
             pending = final_pending(payload)
             if pending:
@@ -459,11 +487,28 @@ async def send_if_due(now: datetime | None = None, notify=notify_telegram, clien
                              "Upload / nothing else to do; tried again on the next daily run (09:00).")
                 return "pending"
             text = render_text(payload)
-            if not await notify(text):
-                logger.warning("scorecard: week %s not delivered - tried again on the next daily run", week)
-                return "failed"
-            session.add(ScorecardSend(id=uuid.uuid4(), week=week, kind=kind, payload=payload, text=text))
+            # Review r1, H-1 / L-1: stored before the send - the page shows it whatever Telegram does.
+            if row is None:
+                row = ScorecardSend(id=uuid.uuid4(), week=week, kind=kind, payload=payload, text=text)
+                session.add(row)
+            else:
+                row.payload, row.text = payload, text
             await session.commit()
+            delivered = True
+            for part in split_message(text):
+                if not await notify(part):
+                    delivered = False
+                    break
+            if not delivered:
+                logger.warning("scorecard: week %s not delivered - tried again on the next daily run", week)
+                await notify(f"⚠️ YTSystem scorecard (week {week}) did not reach Telegram - it is on /scorecard; "
+                             "tried again on the next daily run")
+                return "failed"
+            row.delivered = True
+            try:
+                await session.commit()
+            except Exception:  # delivered but not marked: no false alarm, at worst a repeat tomorrow
+                logger.exception("scorecard: week %s delivered but not marked", week)
             return "sent"
     except Exception as exc:
         logger.exception("scorecard: week %s failed", week)
