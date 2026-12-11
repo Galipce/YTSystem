@@ -408,6 +408,10 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
 
+    # Spec 0021: the public repository whose master merges the scorecard lists (GitHub's
+    # unauthenticated commits API - no token, no cost). Empty = the list is not fetched.
+    scorecard_github_repo: str = "Galipce/YTSystem"
+
     @property
     def database_url(self) -> str:
         return (

@@ -563,6 +563,78 @@ class YouTubeClient:
         headers = [h["name"] for h in data.get("columnHeaders", [])]
         return [dict(zip(headers, row)) for row in data.get("rows", [])]
 
+    # --- Spec 0021: read-only reports for the distribution scorecard. Nothing below writes. ---
+
+    async def channel_report_rows(
+        self,
+        metrics: str,
+        start_date: str,
+        end_date: str,
+        dimensions: str | None = None,
+        filters: str | None = None,
+    ) -> list[dict]:
+        """A channel-level Analytics report (ids=channel==MINE): `filters` may narrow it, e.g.
+        `video==id1,id2` (YouTube allows up to 500 IDs) or `creatorContentType==shorts`."""
+        params = {"ids": "channel==MINE", "startDate": start_date, "endDate": end_date, "metrics": metrics}
+        if dimensions:
+            params["dimensions"] = dimensions
+        if filters:
+            params["filters"] = filters
+        data = await self._analytics_get(params)
+        headers = [h["name"] for h in data.get("columnHeaders", [])]
+        return [dict(zip(headers, row)) for row in data.get("rows", [])]
+
+    async def get_traffic_source_views(self, video_ids: list[str], start_date: str, end_date: str) -> dict[str, int]:
+        """{insightTrafficSourceType: views} summed over `video_ids`."""
+        if not video_ids:
+            return {}
+        totals: dict[str, int] = {}
+        for i in range(0, len(video_ids), 500):
+            rows = await self.channel_report_rows(
+                "views", start_date, end_date, dimensions="insightTrafficSourceType",
+                filters="video==" + ",".join(video_ids[i : i + 500]),
+            )
+            for row in rows:
+                source = row.get("insightTrafficSourceType")
+                totals[source] = totals.get(source, 0) + int(row.get("views") or 0)
+        return totals
+
+    async def get_videos_views(self, video_ids: list[str], start_date: str, end_date: str) -> int:
+        """Views summed over `video_ids` only (spec 0021 review r1, M-3)."""
+        total = 0
+        for i in range(0, len(video_ids), 500):
+            rows = await self.channel_report_rows(
+                "views", start_date, end_date, filters="video==" + ",".join(video_ids[i : i + 500])
+            )
+            total += sum(int(row.get("views") or 0) for row in rows)
+        return total
+
+    async def get_content_type_totals(self, start_date: str, end_date: str) -> dict[str, dict]:
+        """{creatorContentType: {"views", "estimatedMinutesWatched"}} - keys as the API sends them,
+        e.g. "shorts", "videoOnDemand" (checked live 2026-12-12, spec 0021 review r1, M-4)."""
+        rows = await self.channel_report_rows(
+            "views,estimatedMinutesWatched", start_date, end_date, dimensions="creatorContentType"
+        )
+        return {row.get("creatorContentType"): row for row in rows}
+
+    async def get_my_subscriber_count(self) -> int | None:
+        data = await self._get("channels", {"part": "statistics", "mine": "true"}, COST_CHANNELS_LIST)
+        items = data.get("items", [])
+        if not items:
+            return None
+        count = items[0].get("statistics", {}).get("subscriberCount")
+        return int(count) if count is not None else None
+
+    async def get_video_privacy(self, video_ids: list[str]) -> dict[str, str]:
+        """{video_id: privacyStatus}; a deleted video is simply absent."""
+        statuses: dict[str, str] = {}
+        for i in range(0, len(video_ids), 50):
+            batch = video_ids[i : i + 50]
+            data = await self._get("videos", {"part": "status", "id": ",".join(batch)}, COST_VIDEOS_LIST)
+            for item in data.get("items", []):
+                statuses[item["id"]] = item.get("status", {}).get("privacyStatus", "")
+        return statuses
+
     async def get_video_analytics(self, video_id: str, start_date: str, end_date: str) -> dict:
         """Real YouTube Analytics API pull for one video over
         [start_date, end_date] (YYYY-MM-DD) - CLAUDE.md section 6's

@@ -21,6 +21,7 @@ from shared.db import get_session
 from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
 from shared.queue import IDEA_CRON_HOURS, enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
+from shared.scorecard import send_if_due as send_scorecard_if_due
 
 logger = logging.getLogger(__name__)
 
@@ -758,6 +759,17 @@ async def remind_related_videos(ctx, now: datetime | None = None) -> int:
     return sent
 
 
+async def send_scorecard(ctx) -> None:
+    """Spec 0021: the distribution scorecard. Daily at 06:00 UTC (09:00 Istanbul) - it sends the
+    last completed window week once, so a Monday that failed goes out the next day (AC-8).
+    shared.scorecard alerts on its own failures; this guard only keeps a surprise from reaching
+    the cron loop - no production stage depends on it."""
+    try:
+        await send_scorecard_if_due()
+    except Exception:
+        logger.exception("scheduler: scorecard run failed - tried again tomorrow")
+
+
 async def trigger_analytics_collector(ctx) -> None:
     await enqueue("collect_analytics", queue_name="analytics_collector")
 
@@ -832,6 +844,7 @@ class WorkerSettings:
         # Daily, and early: a dead token stops uploads and analytics,
         # and the renewal is a manual browser step the owner has to do.
         cron(check_youtube_tokens, hour={7}, minute={0}),
+        cron(send_scorecard, hour={6}, minute={0}),  # spec 0021: 09:00 Istanbul, sends once per week
         cron(trigger_analytics_collector, hour={21}, minute={0}),
         cron(trigger_performance_analyzer, hour={21}, minute={30}),
         # Catch-up sweep for missed/crashed cron ticks - see self_heal_pipeline's

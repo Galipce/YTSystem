@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YTSystem — Distribution scorecard</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
+    nav.top a:hover { text-decoration: underline; }
+    table.sc { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    table.sc th, table.sc td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border, #ddd); vertical-align: top; }
+    .status { font-weight: 600; }
+    .note { font-size: 0.85rem; color: var(--text-secondary); }
+    .msg { padding: 0.6rem 0.9rem; border-radius: 6px; margin-bottom: 1rem; }
+    .msg.error { border: 2px solid var(--status-bad, #b00020); }
+    .msg.ok { border: 2px solid var(--status-good, #1a7f37); }
+    .decision { font-size: 1.2rem; font-weight: 700; }
+    form.upload { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+    .btn { padding: 0.55rem 1.1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.85rem; background: var(--status-good); color: white; }
+    pre.text { white-space: pre-wrap; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/videos">All videos</a><a href="/review">Review queue</a></nav>
+    <h1>Distribution scorecard</h1>
+    <p class="subtitle">Spec 0021 — eight weeks with the format frozen; the decision is judged on Mind Patterns.</p>
+  </header>
+
+  {% if error %}<div class="msg error" role="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div class="msg ok" role="status">Stored — {{ msg }}</div>{% endif %}
+
+  <section class="card" id="window">
+    <h2>Window — {{ state }}</h2>
+    <p>{{ m.WINDOW_START }} to {{ m.WINDOW_END }} (Europe/Istanbul). Weekly scorecard every Monday 09:00
+      {% if not weekly %}— the first one on {{ first_send }}{% endif %}; week-8 decision report on {{ m.REPORT_DAY }}.</p>
+    <p class="note">Fixed before the window and read-only here: a change to the window, a threshold or the rule is a spec change.</p>
+    <table class="sc">
+      <thead><tr><th scope="col">Threshold (Mind Patterns long-form published in weeks 1–{{ m.JUDGED_WEEKS }}, at least {{ m.MIN_JUDGED }} videos)</th><th scope="col">Required</th></tr></thead>
+      <tbody>
+      {% for key, label, rule in m.THRESHOLDS %}<tr><td>{{ label }}</td><td>{{ rule }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    <h3>Decision rule</h3>
+    <ul>{% for line in m.DECISION_RULE %}<li>{{ line }}</li>{% endfor %}</ul>
+  </section>
+
+  {% if (not final or not final.delivered) and today >= m.REPORT_DAY %}
+  <section class="card" id="pending">
+    <h2>Week-8 decision not recorded yet</h2>
+    <p>The daily Telegram line says why (a missing input, or a run that failed). It is tried again every day at 09:00; the decision counts once it is delivered.</p>
+  </section>
+  {% endif %}
+
+  {% if final %}
+  <section class="card" id="final">
+    <h2>Week-8 decision report (built {{ final.payload.sent_on }})</h2>
+    {% if not final.delivered %}<p class="msg error">Not delivered to Telegram yet - tried again on the next daily run.</p>{% endif %}
+    <p class="decision">Decision: {{ final.payload.decision | upper }}{% if not final.delivered %} (provisional - rebuilt with fresh numbers on the next run){% endif %}</p>
+    {% set payload = final.payload %}{% include "scorecard_cards.html" %}
+  </section>
+  {% endif %}
+
+  {% if weekly %}
+  <section class="card" id="weekly">
+    <h2>Latest scorecard — week {{ weekly.week }} of {{ m.WEEKS }} (built {{ weekly.payload.sent_on }})</h2>
+    {% if not weekly.delivered %}<p class="msg error">Not delivered to Telegram yet - tried again on the next daily run.</p>{% endif %}
+    {% set payload = weekly.payload %}{% include "scorecard_cards.html" %}
+  </section>
+  {% else %}
+  <section class="card"><p>No scorecard sent yet.</p></section>
+  {% endif %}
+
+  <section class="card" id="upload">
+    <h2>Upload this week's Studio export</h2>
+    <p class="note">YouTube Studio → Analytics → Content → Advanced mode → pick a range that starts on or before
+      {{ m.WINDOW_START }} and ends at the latest day → Export → .zip. Upload it unchanged (up to {{ max_mb }} MB) —
+      about 2 minutes a week. Impressions and click-through come only from this file.</p>
+    {% for ch in channels %}{% set ex = exports[ch.slug] %}
+    <p>{{ ch.name }}: {% if ex %}latest export {{ ex.range_start }} – {{ ex.range_end }}{% if ex.range_end < stale_before %} — older than a week: the next scorecard shows "{{ sc.NO_STUDIO }}"{% endif %}{% else %}no export uploaded yet{% endif %}</p>
+    {% endfor %}
+    <form class="upload" method="post" action="/scorecard/upload" enctype="multipart/form-data">
+      <label for="channel">Channel</label>
+      <select id="channel" name="channel">{% for ch in channels %}<option value="{{ ch.slug }}">{{ ch.name }}</option>{% endfor %}</select>
+      <label for="file">Studio export (.zip)</label>
+      <input id="file" name="file" type="file" accept=".zip" required>
+      <button class="btn" type="submit">Upload</button>
+    </form>
+  </section>
+</body>
+</html>

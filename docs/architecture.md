@@ -50,6 +50,7 @@ VidPulse (sibling deployment on the same VPS: video quality score), Telegram (op
 | `services/uploader` | Resumable unlisted upload + thumbnail (BR-5, BR-6) | `UPLOADED`, `youtube_video_id` |
 | `services/analytics_collector` | Analytics pulls at +48h / +7d (BR-10) | `video_analytics` |
 | `services/performance_analyzer` | Classifies performance, writes lessons | `performance_lessons`, `ANALYZED` |
+| Distribution measurement (`shared/measurement.py`, `shared/studio_export.py`, `shared/scorecard.py`, spec 0021) | The fixed eight-week window (2026-12-14 to 2027-02-07), thresholds and week-8 decision rule (frozen in code, no edit route); the owner's weekly Studio "Content" export (the only source of thumbnail impressions and click-through - the Analytics API rejects them); the weekly scorecard and the week-8 report: daily at 06:00 UTC the scheduler sends the last completed week once to Telegram, `/scorecard` shows the stored payload and takes the upload. Read-only toward YouTube | `studio_exports`, `studio_video_stats`, `scorecard_sends` |
 | `dashboard/` | Phase 1 views, pipeline view, review gate, manual VidPulse analysis | Review decisions |
 
 Not built: `publisher` (unlisted → public at geo prime time); until then the owner publishes by hand.

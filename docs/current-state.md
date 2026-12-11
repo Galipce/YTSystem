@@ -80,6 +80,23 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0021 (eight-week distribution measurement)** - home server, both channels
+active (they are; checked 2026-12-12):
+1. `git pull`, `docker compose build dashboard scheduler`, then `docker compose run --rm --no-deps
+   dashboard alembic upgrade head` (migration 0037: `studio_exports`, `studio_video_stats`,
+   `scorecard_sends` - new tables only), then `docker compose up -d dashboard scheduler`. Nothing
+   else changes; uploader and competitor_scout stay stopped.
+2. The window is fixed: 2026-12-14 to 2027-02-07 (Europe/Istanbul), week-8 report on 2027-02-08
+   (`shared/measurement.py`; a change is a spec change). The format is frozen for both channels
+   until then - bug, policy and quality fixes only; every merge to master is listed on the next
+   scorecard.
+3. The owner's weekly routine (~2 min, before Monday 09:00 Istanbul): YouTube Studio → Analytics →
+   Content → Advanced mode → a range starting on or before 2026-12-14 → Export → .zip, per channel;
+   upload it unchanged on `/scorecard`. Without it the scorecard says "no Studio data this week"
+   for impressions, click-through and percentage viewed (the Analytics API has no impressions).
+4. The scheduler sends the last completed week once, daily at 06:00 UTC: a failed Monday goes out
+   the next day; a failure sends one Telegram line and never touches production.
+
 **Deploy note, spec 0019 (channel separation: look, structures, publishing hour, owner's note)** -
 home server, both channels stay paused until the owner un-pauses them:
 1. `git pull`, then `docker compose build` **before** the migration (thumbnail_gen, assembler,

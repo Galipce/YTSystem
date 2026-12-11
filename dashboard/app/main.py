@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 
 from dashboard.app.auth import require_operator
 from dashboard.app.diagnosis import router as diagnosis_router
+from dashboard.app.scorecard import router as scorecard_router
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_channel, get_session
 from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
@@ -52,6 +53,7 @@ app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 app.include_router(vidpulse_router)
 app.include_router(diagnosis_router)
+app.include_router(scorecard_router)  # spec 0021
 
 
 @app.get("/health")
