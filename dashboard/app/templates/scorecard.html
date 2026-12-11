@@ -47,10 +47,10 @@
     <ul>{% for line in m.DECISION_RULE %}<li>{{ line }}</li>{% endfor %}</ul>
   </section>
 
-  {% if not final and today >= m.REPORT_DAY %}
+  {% if (not final or not final.delivered) and today >= m.REPORT_DAY %}
   <section class="card" id="pending">
-    <h2>Week-8 decision pending</h2>
-    <p>An input is still missing (a fresh Studio export, the removed-video check or traffic data) - the daily Telegram line names it. The decision is tried again every day at 09:00 and recorded only when complete.</p>
+    <h2>Week-8 decision not recorded yet</h2>
+    <p>The daily Telegram line says why (a missing input, or a run that failed). It is tried again every day at 09:00; the decision counts once it is delivered.</p>
   </section>
   {% endif %}
 
@@ -58,7 +58,7 @@
   <section class="card" id="final">
     <h2>Week-8 decision report (built {{ final.payload.sent_on }})</h2>
     {% if not final.delivered %}<p class="msg error">Not delivered to Telegram yet - tried again on the next daily run.</p>{% endif %}
-    <p class="decision">Decision: {{ final.payload.decision | upper }}</p>
+    <p class="decision">Decision: {{ final.payload.decision | upper }}{% if not final.delivered %} (provisional - rebuilt with fresh numbers on the next run){% endif %}</p>
     {% set payload = final.payload %}{% include "scorecard_cards.html" %}
   </section>
   {% endif %}

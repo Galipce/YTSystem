@@ -5,7 +5,7 @@ import base64
 from html import escape
 import contextlib
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -147,3 +147,20 @@ async def test_undelivered_scorecard_is_on_the_page(env, client):
     assert result == "failed"
     html = client.get("/scorecard", headers=GOOD).text
     assert "week 2 of 8" in html and "Not delivered to Telegram yet" in html
+
+
+async def test_undelivered_final_is_provisional(env, client, monkeypatch):
+    # Review r2, Low-2 / Info-1: an undelivered week-8 report reads provisional, the pending card stays.
+    async with env.factory() as s:
+        s.add(ScorecardSend(id=uuid.uuid4(), week=8, kind="final", delivered=False, text="t",
+                            payload={"kind": "final", "week": 8, "sent_on": "2027-02-08", "analytics_as_of": "2027-02-06",
+                                     "cards": [], "changes": [], "decision": "continue"}))
+        await s.commit()
+    monkeypatch.setattr(sc, "today_local", lambda now=None: m.REPORT_DAY + timedelta(days=1))
+    html = client.get("/scorecard", headers=GOOD).text
+    assert "Decision: CONTINUE (provisional" in html and "Week-8 decision not recorded yet" in html
+    async with env.factory() as s:
+        (await s.execute(select(ScorecardSend))).scalars().one().delivered = True
+        await s.commit()
+    html = client.get("/scorecard", headers=GOOD).text
+    assert "Decision: CONTINUE</p>" in html and "not recorded yet" not in html
