@@ -11,4 +11,4 @@ video:
   box_opacity: 0.85
   hook_position: upper
   reminder:
-    card: "Subscribe for the next entry in the ledger"
+    clip: cta.mp4  # owner, 2026-12-11: the same animated reminder as Mind Patterns (the audit shows it)

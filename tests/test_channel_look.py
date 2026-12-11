@@ -59,8 +59,10 @@ def test_the_two_looks_differ():
     assert MP.thumbnail.box != DL.thumbnail.box
     assert MP.thumbnail.layout != DL.thumbnail.layout
     assert (MP.video.font, MP.video.text) != (DL.video.font, DL.video.text)
-    assert (MP.video.reminder_clip, MP.video.reminder_card) != (DL.video.reminder_clip, DL.video.reminder_card)
-    assert L.shared_look(MP, DL) == []
+    assert MP.video.hook_position != DL.video.hook_position
+    # The owner kept one animated subscribe reminder for both (2026-12-11): the only shared element,
+    # and the audit names it.
+    assert L.shared_look(MP, DL) == [("on-screen style", "same subscribe reminder")]
 
 
 def test_a_look_edit_needs_no_code(tmp_path):
@@ -120,7 +122,8 @@ async def test_card_reminder_draws_text(tmp_path, monkeypatch):
         calls.append(cmd)
 
     monkeypatch.setattr(R, "_run", fake_run)
-    token = R._LOOK.set(DL.video)
+    card = L.VideoLook("dejavu-serif-bold", "#F2B705", "#0B1F3A", 0.85, "upper", None, "Subscribe for the next entry")
+    token = R._LOOK.set(card)
     try:
         assert R._reminder_ready()
         await R._overlay_cta(tmp_path / "in.mp4", tmp_path / "out.mp4", 30.0, 38.0)
@@ -128,7 +131,7 @@ async def test_card_reminder_draws_text(tmp_path, monkeypatch):
         R._LOOK.reset(token)
     cmd = calls[0]
     graph = cmd[cmd.index("-filter_complex") + 1]
-    assert "drawtext" in graph and "Subscribe for the next entry in the ledger" in graph
+    assert "drawtext" in graph and "Subscribe for the next entry" in graph
     assert "between(t,30.0,38.0)" in graph
     assert "chromakey" not in graph and str(R.CTA_PATH) not in cmd  # no keyed clip for a card look
 

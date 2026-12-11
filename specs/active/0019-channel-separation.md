@@ -28,6 +28,8 @@ already published or waiting in review.
    subscribe reminder clip, the end of the video). No two channels share a thumbnail system or an
    on-screen style. A channel's look is set in that channel's own settings, without a code change.
    A Short takes its channel's on-screen style; it has no custom thumbnail (YouTube picks its frame; plan R-2).
+   Exception (owner, 2026-12-11, at the sample review): both channels keep the same animated subscribe
+   reminder clip; the audit reports it as a shared element (plan A-3).
 2. **Look and structures: approved before they go live.** The plan proposes each channel's look and
    structures; before the deploy the owner approves rendered samples — one thumbnail and one short
    clip per channel, one script outline per structure. The approved samples are the design reference.
