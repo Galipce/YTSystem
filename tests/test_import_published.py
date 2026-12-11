@@ -89,11 +89,11 @@ async def test_setup_imports_from_the_public_page_without_the_data_api(monkeypat
     monkeypatch.setattr(setup, "load_channel", load_channel)
     added = []
 
-    async def import_rows(session, channel, rows):
-        added.append((channel.id, rows))
-        return len(rows)
+    async def import_channel(session, channel_id, rows, dates):  # spec 0018 (plan R-1): the new entry point
+        added.append((channel_id, rows))
+        return import_published.ImportReport(listed=len(rows), added=len(rows))
 
-    monkeypatch.setattr(import_published, "import_rows", import_rows)
+    monkeypatch.setattr(import_published, "import_channel", import_channel)
     monkeypatch.setattr(import_published, "_yt_dlp_video", lambda vid: {})
     urls = []
 
