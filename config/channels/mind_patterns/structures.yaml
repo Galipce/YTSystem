@@ -1,0 +1,49 @@
+# Spec 0019 - Mind Patterns' episode structures: how a long-form script opens, develops and
+# closes. script_gen gives each new video one of these, never the one the channel's previous
+# video used (the least recently used first). The rules every script keeps whatever its structure
+# (the first 75 words, the concept named, no greeting, the length) live in the script prompt and
+# are checked by code. An edit here (and a deploy) changes a structure; ids are recorded on videos,
+# so keep an id once it has been used. No structure may be shared with another channel.
+structures:
+  - id: situation-first
+    name: Situation first
+    outline: |
+      1. Open inside one concrete, lived moment from the brief's situation (what someone sees, says
+         to themselves, is about to do) and name the concept within it.
+      2. Freeze the moment: explain the concept in plain language through one committed angle
+         (`unique_angle`), using the moment as the example.
+      3. Show the same mechanism in a second, different setting so the viewer recognises it in
+         their own week.
+      4. Return to the opening moment in one tight sentence with a new detail: what happens if the
+         person notices the pattern.
+      5. Land on one practical line the viewer can use today.
+  - id: myth-vs-research
+    name: Myth versus research
+    outline: |
+      1. Open with the popular belief about this behaviour, stated as most people would say it, and
+         name the concept that contradicts it.
+      2. Say what the research actually found: the study or researcher from the sources list, what
+         they did and the result, in plain numbers.
+      3. Explain why the myth feels true - the part of it that is right - and where it breaks.
+      4. One original, fictional example where acting on the myth goes wrong and acting on the
+         research goes right.
+      5. Close with the corrected rule in one sentence.
+  - id: the-experiment
+    name: The experiment
+    outline: |
+      1. Open in the middle of the classic study or demonstration behind the concept: the setup and
+         the moment the participants did something surprising; name the concept.
+      2. Reveal the result and what it says about the viewer, not just the participants.
+      3. Bring it out of the lab: one original scene from the brief's situation where the same thing
+         happens.
+      4. Name one limit or open question of the study honestly - what it does not prove.
+      5. Close on what the viewer can watch for in themselves.
+  - id: three-scenes
+    name: Three scenes
+    outline: |
+      1. Open with the first of three short, unrelated scenes (work, money, relationships - pick the
+         three that fit the brief) and name the concept by the end of the first scene.
+      2. Second scene: the same mechanism, a different life area; let the viewer spot the pattern.
+      3. Third scene: the costliest version of it.
+      4. Step back and explain the mechanism once, plainly, through the brief's angle.
+      5. Close by showing how the third scene could have gone differently.
