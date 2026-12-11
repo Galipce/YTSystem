@@ -115,6 +115,13 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   `<` ignore the offsets when the tzinfo is shared), so across a daylight-saving change they are off
   by an hour. For elapsed-time rules (lead times, timeouts) convert to UTC before adding or
   comparing; keep local time only for "the same hour every day" — from plan 0016 (review r1, Low-1).
+- Telegram `sendMessage` refuses text over 4096 characters with a 400, and `notify_telegram` returns
+  False instead of raising: split long reports (`shared/scorecard.py::split_message`) and never read
+  False as "Telegram is down" — from plan 0021 (review r1, H-1).
+- The YouTube Analytics `creatorContentType` dimension answers `shorts` / `videoOnDemand` (not the
+  upper-case names in some docs), and a fake that returns what the code expects cannot catch it:
+  probe a new Analytics query once, read-only, on the server before relying on it — from plan 0021
+  (review r1, M-4).
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a
