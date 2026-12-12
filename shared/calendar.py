@@ -9,6 +9,11 @@ Spec 0019: `minute_window` (default 0) lets a slot's minute vary within 0..windo
 so the channel does not publish at :00 sharp every time. The minute is a hash of the channel, the slot's date
 and hour - the same day and hour always give the same minute - so the order of slots, the lead
 time and "after the furthest slot already taken" (compared on the hour) are as before.
+
+Spec 0022: `shorts_hour` (optional) is the Short's own hour; without it the Short keeps the
+long-form hour. A Short takes the minute of its day's long-form slot, so with `shorts_offset_days: 0`
+and `shorts_hour` before `hour` it comes out the same day, exactly `hour - shorts_hour` hours before
+its long-form. A long-form slot is picked only when its Short's slot is far enough ahead too.
 """
 
 import hashlib
@@ -24,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMEZONE = ZoneInfo("America/New_York")
 WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 _SEARCH_DAYS = 15  # two weeks and a day always hold a calendar day
+# Spec 0022 (review r1, L-1): the dashboard button uploads the long-form first and its Short after,
+# so the Short slot that decides the long-form's day keeps this much room for that upload.
+SHORT_UPLOAD_MARGIN = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -33,6 +41,7 @@ class Calendar:
     shorts_offset_days: int
     minute_window: int = 0  # spec 0019: a slot's minute is 0..minute_window past the hour
     slug: str = field(default="", compare=False)  # spec 0019 (review r1, I-2): mixed into the minute, so two channels on one hour differ
+    shorts_hour: int | None = None  # spec 0022: the Short's hour; None = the long-form hour
 
 
 def calendar_path(slug: str, root: Path = ROOT) -> Path:
@@ -58,7 +67,18 @@ def load_calendar(slug: str, root: Path = ROOT) -> Calendar | None:
     window = int(doc.get("minute_window", 0))
     if not 0 <= window <= 59:
         raise ValueError(f"{path}: minute_window must be 0-59 (spec 0019)")
-    return Calendar(days, hour, int(doc.get("shorts_offset_days", 1)), window, slug)
+    offset = int(doc.get("shorts_offset_days", 1))
+    if offset < 0:
+        raise ValueError(f"{path}: shorts_offset_days must be 0 or more (spec 0022)")
+    shorts_hour = doc.get("shorts_hour")
+    if shorts_hour is not None:
+        shorts_hour = int(shorts_hour)
+        if not 0 <= shorts_hour <= 23:
+            raise ValueError(f"{path}: shorts_hour must be 0-23 (spec 0022)")
+    if offset == 0 and (hour if shorts_hour is None else shorts_hour) >= hour:
+        raise ValueError(f"{path}: with shorts_offset_days 0 the shorts_hour must be before the long-form hour "
+                         f"(the Short comes out before its long-form the same day, spec 0022)")
+    return Calendar(days, hour, offset, window, slug, shorts_hour)
 
 
 def slot_minute(day: date, hour: int, window: int, slug: str = "") -> int:
@@ -71,6 +91,13 @@ def slot_minute(day: date, hour: int, window: int, slug: str = "") -> int:
 
 def _at(day: date, cal: Calendar) -> datetime:
     return datetime(day.year, day.month, day.day, cal.hour, slot_minute(day, cal.hour, cal.minute_window, cal.slug),
+                    tzinfo=TIMEZONE)
+
+
+def _short_at(day: date, cal: Calendar) -> datetime:
+    """Spec 0022: the Short slot of `day` - the Short hour, and the minute that day's long-form slot has."""
+    hour = cal.hour if cal.shorts_hour is None else cal.shorts_hour
+    return datetime(day.year, day.month, day.day, hour, slot_minute(day, cal.hour, cal.minute_window, cal.slug),
                     tzinfo=TIMEZONE)
 
 
@@ -88,12 +115,15 @@ def next_long_form_slot(cal: Calendar, latest: datetime | None, now: datetime,
     """Requirement 2: the first calendar day and hour after the furthest slot already taken and
     strictly after now - since spec 0016 at least `lead` after now. A calendar day that passed
     without a video stays empty. Spec 0019: "after the furthest slot" compares the hour, so a
-    slot taken at 19:00 before deploy is not followed by 19:23 the same day."""
+    slot taken at 19:00 before deploy is not followed by 19:23 the same day. Spec 0022: that day's
+    Short slot (the long-form day plus the offset) must be far enough ahead too - the lead plus
+    SHORT_UPLOAD_MARGIN, so the Short still finds that slot after the long-form's upload."""
     floor = max(latest, now) if latest is not None else now
     day = floor.astimezone(TIMEZONE).date()
     for _ in range(_SEARCH_DAYS):
         slot = _at(day, cal)
         if (day.weekday() in cal.weekdays and _far_enough(slot, now, lead)
+                and _far_enough(_short_at(day + timedelta(days=cal.shorts_offset_days), cal), now, lead + SHORT_UPLOAD_MARGIN)
                 and (latest is None or _on_the_hour(slot) > latest)):
             return slot
         day += timedelta(days=1)
@@ -102,15 +132,15 @@ def next_long_form_slot(cal: Calendar, latest: datetime | None, now: datetime,
 
 def short_slot(cal: Calendar, long_form_at: datetime, now: datetime,
                lead: timedelta = timedelta(0)) -> datetime:
-    """Requirement 3: the long-form's day plus the offset, at the calendar hour; if that moment
-    is not far enough ahead (spec 0016: at least `lead` after now), the next Short day (a
-    calendar day plus the offset) that is."""
-    slot = _at(long_form_at.astimezone(TIMEZONE).date() + timedelta(days=cal.shorts_offset_days), cal)
+    """Requirement 3: the long-form's day plus the offset, at the Short hour (spec 0022:
+    `shorts_hour`, else the calendar hour); if that moment is not far enough ahead (spec 0016: at
+    least `lead` after now), the next Short day (a calendar day plus the offset) that is."""
+    slot = _short_at(long_form_at.astimezone(TIMEZONE).date() + timedelta(days=cal.shorts_offset_days), cal)
     if _far_enough(slot, now, lead):
         return slot
     day = now.astimezone(TIMEZONE).date()
     for _ in range(_SEARCH_DAYS):
-        slot = _at(day, cal)
+        slot = _short_at(day, cal)
         if (day - timedelta(days=cal.shorts_offset_days)).weekday() in cal.weekdays and _far_enough(slot, now, lead):
             return slot
         day += timedelta(days=1)

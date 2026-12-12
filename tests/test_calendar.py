@@ -21,10 +21,12 @@ def local(dt):
 
 def test_mind_patterns_calendar_is_the_specs():
     # Plan 0019, R-1: the real files since spec 0019 - 19:00 and 12:00, minutes within 0-45.
-    assert C.load_calendar("mind_patterns") == C.Calendar(frozenset({0, 2, 4}), 19, 1, 45)
-    # Plan 0017, A-3: Delta Ledger has its own calendar since spec 0017 (Tue/Thu 19:00, Short a day
-    # later); a channel without the file keeps the daily rhythm (AC-5, tests/test_uploader_calendar.py).
-    assert C.load_calendar("delta_ledger") == C.Calendar(frozenset({1, 3}), 12, 1, 45)
+    # Spec 0022 (plan R-1): every day, the Short the same day one hour before (18:00 and 11:00).
+    every_day = frozenset(range(7))
+    assert C.load_calendar("mind_patterns") == C.Calendar(every_day, 19, 0, 45, shorts_hour=18)
+    # Plan 0017, A-3: Delta Ledger has its own calendar since spec 0017; a channel without the file
+    # keeps the daily rhythm (AC-5, tests/test_uploader_calendar.py).
+    assert C.load_calendar("delta_ledger") == C.Calendar(every_day, 12, 0, 45, shorts_hour=11)
 
 
 def test_missing_config_folder_raises(tmp_path):

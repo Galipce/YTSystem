@@ -1,7 +1,8 @@
 """Spec 0019, AC-5 and AC-8 — each channel publishes at its own hour (Mind Patterns 19:00, Delta
 Ledger 12:00 New York) and a slot's minute varies within 0-45 past the hour; the days, the Short a
 day after and the lead time hold as before; slots already taken stay as they are and are never
-doubled on the same day. The uploader runs on tests/test_uploader_calendar.py's harness."""
+doubled on the same day. Spec 0022 (plan R-1): the shipped files are daily, each Short the same day
+one hour before its long-form. The uploader runs on tests/test_uploader_calendar.py's harness."""
 
 from datetime import date, datetime, timedelta, timezone
 
@@ -21,12 +22,13 @@ def local(dt):
 
 
 def test_hours_per_channel():
-    assert (MP.hour, MP.minute_window, MP.weekdays) == (19, 45, frozenset({0, 2, 4}))
-    assert (DL.hour, DL.minute_window, DL.weekdays) == (12, 45, frozenset({1, 3}))
+    # Spec 0022 (plan 0022, R-1): every day; the Short one hour before its long-form.
+    assert (MP.hour, MP.shorts_hour, MP.minute_window, MP.weekdays) == (19, 18, 45, frozenset(range(7)))
+    assert (DL.hour, DL.shorts_hour, DL.minute_window, DL.weekdays) == (12, 11, 45, frozenset(range(7)))
     now = datetime(2026, 12, 14, 9, 0, tzinfo=ET)  # Monday morning
     mp, dl = local(C.next_long_form_slot(MP, None, now, LEAD)), local(C.next_long_form_slot(DL, None, now, LEAD))
     assert mp.date() == date(2026, 12, 14) and mp.hour == 19 and 0 <= mp.minute <= 45
-    assert dl.date() == date(2026, 12, 15) and dl.hour == 12 and 0 <= dl.minute <= 45
+    assert dl.date() == date(2026, 12, 14) and dl.hour == 12 and 0 <= dl.minute <= 45  # Monday too, since 0022
 
 
 def test_minute_varies_within_window():
@@ -57,9 +59,10 @@ def test_lead_and_short_offset_hold_with_minutes():
             assert slot >= t + LEAD and local(slot).weekday() in cal.weekdays
             assert local(slot).hour == cal.hour and 0 <= local(slot).minute <= cal.minute_window
             short = C.short_slot(cal, slot, t, LEAD)
-            assert short >= t + LEAD and local(short).hour == cal.hour
-            # Normally the Short comes out the day after its long-form.
+            assert short >= t + LEAD and local(short).hour == cal.shorts_hour  # spec 0022: its own hour
+            # Spec 0022: the Short comes out the same day as its long-form, exactly one hour before it.
             assert local(short).date() == local(slot).date() + timedelta(days=cal.shorts_offset_days)
+            assert slot - short == timedelta(hours=1)
         # Successive slots stay in order, one per calendar day.
         latest, seen = None, []
         for _ in range(8):
@@ -72,7 +75,7 @@ def test_slot_taken_before_deploy_is_not_doubled_the_same_day():
     # Monday 19:00 sharp was taken before deploy; Monday 19:xx must not be given out again.
     monday = datetime(2026, 12, 14, 19, 0, tzinfo=ET)
     slot = C.next_long_form_slot(MP, monday, datetime(2026, 12, 14, 9, 0, tzinfo=ET))
-    assert local(slot).date() == date(2026, 12, 16)  # Wednesday
+    assert local(slot).date() == date(2026, 12, 15)  # Tuesday - the next day since spec 0022
 
 
 async def test_uploads_take_the_new_hours(env):
@@ -82,8 +85,10 @@ async def test_uploads_take_the_new_hours(env):
     await uploader.upload_video_by_id(await env.video(mp))
     await uploader.upload_video_by_id(await env.video(dl))
     mp_at, dl_at = local(publish_at(env.uploads[0])), local(publish_at(env.uploads[1]))
-    assert mp_at.date() == date(2026, 12, 11) and mp_at.hour == 19 and 0 <= mp_at.minute <= 45  # Friday
-    assert dl_at.date() == date(2026, 12, 15) and dl_at.hour == 12 and 0 <= dl_at.minute <= 45  # Tuesday
+    # Spec 0022: every day - Mind Patterns tonight (its Short at 18:xx is still 6 h ahead), Delta
+    # Ledger tomorrow (today's 12:xx is less than the lead time ahead).
+    assert mp_at.date() == date(2026, 12, 10) and mp_at.hour == 19 and 0 <= mp_at.minute <= 45  # Thursday
+    assert dl_at.date() == date(2026, 12, 11) and dl_at.hour == 12 and 0 <= dl_at.minute <= 45  # Friday
 
 
 async def test_taken_slots_unchanged(env):
@@ -94,7 +99,7 @@ async def test_taken_slots_unchanged(env):
     stored = await env.get(old)
     assert stored.scheduled_publish_at.replace(tzinfo=timezone.utc) == et(2026, 12, 11, 19)  # untouched, :00 sharp
     new_at = local(publish_at(env.uploads[0]))
-    assert new_at.date() == date(2026, 12, 14) and new_at.hour == 19  # Monday, after Friday's slot
+    assert new_at.date() == date(2026, 12, 12) and new_at.hour == 19  # Saturday, the day after Friday's slot (0022)
 
 
 async def test_approved_before_deploy_takes_the_new_slot(env):
@@ -104,7 +109,7 @@ async def test_approved_before_deploy_takes_the_new_slot(env):
     approved = await env.video(ch, state=VideoState.APPROVED)
     await uploader.upload_video_by_id(approved)
     at = local(publish_at(env.uploads[0]))
-    assert at.weekday() in (1, 3) and at.hour == 12 and 0 <= at.minute <= 45
+    assert at.date() == date(2026, 12, 11) and at.hour == 12 and 0 <= at.minute <= 45  # every day since 0022
     stored = await env.get(approved)
     assert local(stored.scheduled_publish_at.replace(tzinfo=timezone.utc)) == at
 

@@ -24,30 +24,39 @@ def delta_ledger_without_calendar(monkeypatch):
 # shipped calendar tests (spec 0015, 0016, 0017) keep every assert word for word and run on the
 # calendars as they shipped: on the hour, both channels at 19:00. The real files are tested by
 # tests/test_calendar_minutes.py.
+# Plan 0022, R-1: spec 0022 made both files daily with a same-day Short, so the calendars as they
+# shipped in specs 0015/0017 are pinned here instead of derived from today's files - the shipped
+# tests keep proving the mechanism word for word. Today's files: tests/test_daily_cadence.py.
 SHIPPED_HOUR = 19
+SHIPPED_WEEKDAYS = {"mind_patterns": frozenset({0, 2, 4}), "delta_ledger": frozenset({1, 3})}  # Mon/Wed/Fri, Tue/Thu
+
+
+def _as_shipped(slug, real):
+    from dataclasses import replace
+
+    if real is None:
+        return None
+    if slug in SHIPPED_WEEKDAYS:  # the Short a day later at the long-form hour, as in 0015/0017
+        return replace(real, weekdays=SHIPPED_WEEKDAYS[slug], hour=SHIPPED_HOUR, shorts_offset_days=1,
+                       minute_window=0, shorts_hour=None)
+    return replace(real, hour=SHIPPED_HOUR, minute_window=0)
 
 
 def on_the_hour(slug):
-    """The channel's real calendar file, read as it shipped before spec 0019."""
-    from dataclasses import replace
-
+    """The channel's calendar as it shipped before spec 0019 (and before spec 0022)."""
     from shared import calendar as calendar_module
 
-    real = calendar_module.load_calendar(slug)
-    return None if real is None else replace(real, hour=SHIPPED_HOUR, minute_window=0)
+    return _as_shipped(slug, calendar_module.load_calendar(slug))
 
 
 @pytest.fixture
 def calendar_on_the_hour(monkeypatch):
     """The uploader reads every channel's calendar as it shipped before spec 0019 (on_the_hour)."""
-    from dataclasses import replace
-
     from services.uploader import generator as uploader
 
     real = uploader.load_calendar
 
     def load_calendar(slug, *args, **kwargs):
-        cal = real(slug, *args, **kwargs)
-        return None if cal is None else replace(cal, hour=SHIPPED_HOUR, minute_window=0)
+        return _as_shipped(slug, real(slug, *args, **kwargs))
 
     monkeypatch.setattr(uploader, "load_calendar", load_calendar)

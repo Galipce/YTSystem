@@ -80,6 +80,24 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0022 (daily cadence: one long-form and one Short a day)** - home server, **before
+2026-12-14 00:00 Europe/Istanbul** (spec 0021's window freezes cadence and publishing hours):
+1. Config and code only, no migration: `git pull`, `docker compose build` (the dashboard's upload
+   button, the uploader and `shared/queue.py` in every worker read `config/channels/<slug>/calendar.yaml`),
+   `docker compose up -d`, then `docker compose stop uploader competitor_scout` (upload stays the
+   dashboard button). Deployed
+   together with 0019 and 0021 when those are still pending: one build, migration to 0037, `up -d`.
+2. What changes: every day Mind Patterns publishes a Short at 18:MM and its long-form at 19:MM,
+   Delta Ledger at 11:MM and 12:MM New York (MM 0-45, the same minute for both). Slots already on
+   YouTube keep their times; the next upload takes the first daily slot after the furthest one
+   taken. A long-form whose same-day Short slot is less than `PUBLISH_LEAD_MINUTES` plus 15 minutes
+   ahead (room for the button's long-form upload) goes to the next day. After the first real
+   button upload, check the gap between the long-form's and the Short's "uploader:
+   youtube_video_id=" history lines - if it nears 15 minutes, raise `SHORT_UPLOAD_MARGIN`
+   (spec 0022, review r2, I-3). `SCHEDULED_AHEAD_LIMIT` 3 now means three days of slots.
+3. Changing an hour later is a `calendar.yaml` edit and a deploy (`shorts_hour` before `hour` when
+   `shorts_offset_days` is 0) - but not during the measurement window (spec 0021, requirement 4).
+
 **Deploy note, spec 0021 (eight-week distribution measurement)** - home server, both channels
 active (they are; checked 2026-12-12):
 1. `git pull`, `docker compose build dashboard scheduler`, then `docker compose run --rm --no-deps
