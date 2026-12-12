@@ -1,6 +1,6 @@
 # Spec 0022 — Daily cadence: one long-form and one Short a day per channel (mini)
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0022-plan.md`
 - Self-critique: done
