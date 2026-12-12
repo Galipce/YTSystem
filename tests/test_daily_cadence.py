@@ -192,19 +192,56 @@ def test_long_form_day_waits_for_its_short():
     day = date(2026, 12, 14)
     mm = minute(MP, day)
     short_today = et(2026, 12, 14, 18, mm)
-    # Exactly the lead time before today's Short: today (the long-form is two hours ahead).
-    assert local(C.next_long_form_slot(MP, None, short_today - LEAD, LEAD)).date() == day
-    # 45 minutes before today's Short (the long-form still 1 h 45 ahead): tomorrow.
-    slot = local(C.next_long_form_slot(MP, None, short_today - timedelta(minutes=45), LEAD))
-    assert slot.date() == day + timedelta(days=1)
-    # Every pick over two weeks leaves its own same-day Short far enough ahead and before it.
+    room = LEAD + timedelta(minutes=15)  # review r1, L-1: the lead plus the upload margin
+    assert C.SHORT_UPLOAD_MARGIN == timedelta(minutes=15)
+    # Exactly lead + 15 minutes before today's Short: today (the long-form is 2 h 15 ahead).
+    assert local(C.next_long_form_slot(MP, None, short_today - room, LEAD)).date() == day
+    # One second later, or 45 minutes before today's Short: tomorrow.
+    for before in (room - timedelta(seconds=1), LEAD, timedelta(minutes=45)):
+        slot = local(C.next_long_form_slot(MP, None, short_today - before, LEAD))
+        assert slot.date() == day + timedelta(days=1)
+    # Every pick over two weeks leaves its own same-day Short far enough ahead and before it - also
+    # when the Short is picked up to 15 minutes after its long-form (the button's second upload).
     for cal in (MP, DL):
         start = et(2026, 12, 14, 0)
         for step in range(0, 14 * 24 * 4):
             t = start + timedelta(minutes=15 * step)
             long_at = C.next_long_form_slot(cal, None, t, LEAD)
-            short = C.short_slot(cal, long_at, t, LEAD)
-            assert short >= t + LEAD and long_at - short == timedelta(hours=1)
+            for later in (timedelta(0), timedelta(minutes=2), timedelta(minutes=15)):
+                short = C.short_slot(cal, long_at, t + later, LEAD)
+                assert short >= t + later + LEAD and long_at - short == timedelta(hours=1)
+
+
+@pytest.mark.parametrize("before_short, upload_takes, expected_day", [
+    (timedelta(minutes=75), timedelta(minutes=15), date(2026, 12, 10)),  # exactly lead + margin: today
+    (timedelta(minutes=61), timedelta(minutes=2), date(2026, 12, 11)),   # inside the margin: tomorrow
+])
+async def test_button_near_the_boundary_keeps_the_short_before_its_long_form(
+        env, monkeypatch, before_short, upload_takes, expected_day):
+    # Review r1, L-1: the button uploads the long-form, then the Short - minutes later. Without the
+    # margin, a click 61 minutes before today's Short slot gave the long-form today and pushed its
+    # Short to tomorrow, after it. Now both land on one day, the Short an hour before.
+    day = date(2026, 12, 10)
+    short_today = et(2026, 12, 10, 11, minute(DL, day))
+    click = short_today - before_short
+
+    def at(moment):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                utc = moment.astimezone(timezone.utc)
+                return utc.astimezone(tz) if tz else utc.replace(tzinfo=None)
+        monkeypatch.setattr(uploader, "datetime", Clock)
+
+    ch = await env.channel("delta_ledger")
+    video_id = await env.video(ch)
+    at(click)
+    await uploader.upload_video_by_id(video_id)
+    at(click + upload_takes)  # the long-form upload took this long
+    await uploader.upload_shorts_by_id(video_id)
+    long_at, short_at = (local(publish_at(m)) for m in env.uploads)
+    assert long_at.date() == short_at.date() == expected_day
+    assert long_at - short_at == timedelta(hours=1)
 
 
 # --- PB-4: the reminder waits for the long-form ------------------------------------------------------

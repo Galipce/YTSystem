@@ -155,7 +155,10 @@ better place, one spec at a time.
   0-45 (spec 0019) shared by the Short and its long-form, so the Short comes out the same day
   exactly one hour before its long-form):** a long-form upload takes the first calendar slot after
   the furthest one already taken and after now - a missed day stays empty - and only a day whose
-  Short slot is also far enough ahead (spec 0022), so a Short never falls after its own long-form.
+  Short slot is at least the lead time plus 15 minutes ahead (spec 0022), so the Short, uploaded
+  right after its long-form by the dashboard button, still lands on the same day before it. For that
+  hour the Short's "Full video" link opens a still-private long-form; the owner accepted this as the
+  cost of the Short-first order (spec 0022, review r1, M-1).
   The Short's hour is `shorts_hour` (default: the long-form hour) on the long-form's day plus
   `shorts_offset_days`; a late Short takes the next Short day far enough ahead. A Short is never
   sent to YouTube before its own long-form is uploaded. Nothing new starts while 3 long-form

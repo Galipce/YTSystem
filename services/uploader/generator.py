@@ -276,8 +276,10 @@ class ShortWithoutLongForm(Exception):
 
 
 async def _shorts_publish_at(session, channel: Channel, video: Video) -> datetime:
-    """Requirement 3: on a calendar channel, the day after the Short's own
-    long-form (or the next Short day when that moment has passed); a channel
+    """Requirement 3: on a calendar channel, the Short's own long-form day plus
+    the calendar's Short offset, at its Short hour (spec 0022: the same day, one
+    hour before, on both channels) - or the next Short day when that moment has
+    passed; a channel
     without a calendar keeps its daily Shorts queue. Raises
     ShortWithoutLongForm after recording why - the video's state and
     metadata are left as they are, so its long-form can still go out."""

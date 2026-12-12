@@ -44,10 +44,12 @@ apart.
   that moment is not at least `PUBLISH_LEAD_MINUTES` ahead when the Short is uploaded (a late
   retry), it takes the next day's Short slot (18:MM of that day) that is.
 - [ ] CB-4 — **The Short's slot decides the long-form's day.** A long-form slot is picked only if
-  its same-day Short slot is also at least `PUBLISH_LEAD_MINUTES` ahead. Example, lead 60, Mind
-  Patterns, no slot taken: picked at 16:30 ET with today's MM = 30 → today (Short 18:30 is 2 h
-  ahead); picked at 17:45 ET with today's MM = 30 → tomorrow (today's Short 18:30 is only 45 min
-  ahead), so a Short never lands after its own long-form.
+  its same-day Short slot is at least `PUBLISH_LEAD_MINUTES` **plus 15 minutes** ahead (review r1,
+  L-1: the dashboard button uploads the long-form first, so the Short's own check runs minutes
+  later). Example, lead 60, Mind Patterns, no slot taken, today's MM = 30: picked at 16:30 ET →
+  today (Short 18:30 is 2 h ahead); picked at 17:15 ET → today (exactly 75 min); picked at 17:16 or
+  17:45 ET → tomorrow. A long-form upload that ends within those 15 minutes still leaves its Short
+  on the same day, before the long-form.
 - [ ] CB-5 — `docs/domain.md` BR-23 states the daily calendars, the same-day Short one hour before
   its long-form and the CB-4 rule; `docs/current-state.md` carries the deploy note.
 
@@ -77,6 +79,9 @@ apart.
 - Re-scheduling videos already on YouTube; more than one long-form or Short a day; other timezones.
 - The Claude allowance: one video a day per channel was already the BR-20 production pace.
 - Making the uploader automatic (upload stays the owner's dashboard button).
+- The Short's "Full video" link during its first hour (review r1, M-1): the Short is public an hour
+  before its long-form, so for that hour the link opens a still-private video. Accepted by the
+  owner (2026-12-12) as the cost of the Short-first order the owner asked for; written down in BR-23.
 
 ## Definition of Done
 - [ ] `scripts/check` green

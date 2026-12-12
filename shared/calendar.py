@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 TIMEZONE = ZoneInfo("America/New_York")
 WEEKDAYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
 _SEARCH_DAYS = 15  # two weeks and a day always hold a calendar day
+# Spec 0022 (review r1, L-1): the dashboard button uploads the long-form first and its Short after,
+# so the Short slot that decides the long-form's day keeps this much room for that upload.
+SHORT_UPLOAD_MARGIN = timedelta(minutes=15)
 
 
 @dataclass(frozen=True)
@@ -113,14 +116,14 @@ def next_long_form_slot(cal: Calendar, latest: datetime | None, now: datetime,
     strictly after now - since spec 0016 at least `lead` after now. A calendar day that passed
     without a video stays empty. Spec 0019: "after the furthest slot" compares the hour, so a
     slot taken at 19:00 before deploy is not followed by 19:23 the same day. Spec 0022: that day's
-    Short slot (the long-form day plus the offset) must be far enough ahead too, so a same-day
-    Short never has to fall after its own long-form."""
+    Short slot (the long-form day plus the offset) must be far enough ahead too - the lead plus
+    SHORT_UPLOAD_MARGIN, so the Short still finds that slot after the long-form's upload."""
     floor = max(latest, now) if latest is not None else now
     day = floor.astimezone(TIMEZONE).date()
     for _ in range(_SEARCH_DAYS):
         slot = _at(day, cal)
         if (day.weekday() in cal.weekdays and _far_enough(slot, now, lead)
-                and _far_enough(_short_at(day + timedelta(days=cal.shorts_offset_days), cal), now, lead)
+                and _far_enough(_short_at(day + timedelta(days=cal.shorts_offset_days), cal), now, lead + SHORT_UPLOAD_MARGIN)
                 and (latest is None or _on_the_hour(slot) > latest)):
             return slot
         day += timedelta(days=1)
