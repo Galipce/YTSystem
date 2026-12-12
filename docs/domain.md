@@ -74,7 +74,8 @@ better place, one spec at a time.
   (reject requires a reason). Automation is increased gradually once metrics and policy confidence settle.
 - **BR-5 Private, scheduled upload:** `uploader` uploads `privacyStatus: private` with a scheduled
   `publishAt` (YouTube makes it public at that time) - a channel with a publishing calendar takes
-  its calendar slots (BR-23), any other channel one long-form and one Short a day. Every video passes
+  its calendar slots (BR-23; since spec 0022 both channels' calendars are daily), any other channel
+  one long-form and one Short a day. Every video passes
   human review first (BR-4).
   Each channel has its own Google Cloud OAuth client with the consent screen **In production**
   (unverified, personal use — spec 0007, 2026-12-07), so its access does not expire weekly; the daily
@@ -149,15 +150,20 @@ better place, one spec at a time.
   first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
   the mark (`videos.format_rules`) are checked.
 - **BR-23 Publishing calendar (spec 0015), for a channel with `config/channels/<slug>/calendar.yaml`
-  (Mind Patterns: long-form Monday, Wednesday, Friday 19:00 New York time; Delta Ledger: Tuesday and
-  Thursday 19:00, spec 0017; each Short the day after its long-form):** a long-form upload takes the first calendar slot after the furthest one already
-  taken and after now - a missed day stays empty; a Short follows its own long-form and is never
-  sent before it. Nothing new starts while 3 long-form videos are on YouTube with a publish time
-  still ahead (`SCHEDULED_AHEAD_LIMIT`). Every slot, on a calendar channel or a daily one, is at
+  (since spec 0022, owner 2026-12-12: every day one long-form and one Short; Mind Patterns' Short
+  18:MM and long-form 19:MM, Delta Ledger's 11:MM and 12:MM New York time, MM the day's minute
+  0-45 (spec 0019) shared by the Short and its long-form, so the Short comes out the same day
+  exactly one hour before its long-form):** a long-form upload takes the first calendar slot after
+  the furthest one already taken and after now - a missed day stays empty - and only a day whose
+  Short slot is also far enough ahead (spec 0022), so a Short never falls after its own long-form.
+  The Short's hour is `shorts_hour` (default: the long-form hour) on the long-form's day plus
+  `shorts_offset_days`; a late Short takes the next Short day far enough ahead. A Short is never
+  sent to YouTube before its own long-form is uploaded. Nothing new starts while 3 long-form
+  videos are on YouTube with a publish time still ahead (`SCHEDULED_AHEAD_LIMIT`). Every slot, on a calendar channel or a daily one, is at
   least `PUBLISH_LEAD_MINUTES` (60, range 0-1440) after the moment it is picked (spec 0016), so an
   upload never lands on a slot so close that YouTube publishes it at once. YouTube's "Related
   video" on a Short cannot be set through the API: every Short uploaded since deploy gets one
-  Telegram reminder once it is public and stays on the dashboard's `/related-videos` list until
+  Telegram reminder once it and its long-form are both public and stays on the dashboard's `/related-videos` list until
   the owner marks it set. The Short's description still ends with "Full video: <long-form
   address>" (on Delta Ledger followed by its "Sources:" block, BR-24).
 - **BR-24 Delta Ledger topic discipline (spec 0017), for a channel with
