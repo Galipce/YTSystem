@@ -27,7 +27,8 @@ def local(y, m, d, h):
 
 def test_delta_ledger_calendar_is_the_specs():
     # Plan 0019, R-1: the real file since spec 0019 - 12:00, minutes within 0-45.
-    assert C.load_calendar("delta_ledger") == C.Calendar(frozenset({1, 3}), 12, 1, 45)  # Tue, Thu - 12:00 - Short a day later
+    # Spec 0022 (plan R-1): every day at 12:00, the Short the same day at 11:00.
+    assert C.load_calendar("delta_ledger") == C.Calendar(frozenset(range(7)), 12, 0, 45, shorts_hour=11)
 
 
 def test_tue_thu_slots_across_dst():

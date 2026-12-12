@@ -1,11 +1,14 @@
-# Spec 0015 - Mind Patterns' publishing calendar (channel diagnosis 2026-12-09: 3 long-form a week).
+# Spec 0015 - Mind Patterns' publishing calendar; spec 0022 (owner, 2026-12-12): every day, one
+# long-form and one Short, the Short the same day one hour before its long-form.
 # Times are New York local time. The owner changes these here (a deploy, no code change).
 # long_form: the weekdays and hour a long-form video comes out; shorts_offset_days: a Short comes
-# out this many days after its own long-form, at the same hour.
+# out this many days after its own long-form; shorts_hour: the Short's hour (spec 0022; with
+# shorts_offset_days 0 it must be before the long-form hour).
 long_form:
-  weekdays: [mon, wed, fri]
+  weekdays: [mon, tue, wed, thu, fri, sat, sun]
   hour: 19
-shorts_offset_days: 1
+shorts_offset_days: 0
+shorts_hour: 18
 # Spec 0019: minute_window - each slot's minute varies within 0..this many minutes past the hour
-# (the same day always gets the same minute).
+# (the same day always gets the same minute; a Short takes its long-form's minute).
 minute_window: 45
