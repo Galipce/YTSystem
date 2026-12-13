@@ -169,3 +169,49 @@ async def test_the_drawtext_filters_are_valid_ffmpeg(tmp_path):
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         _, err = await proc.communicate()
         assert proc.returncode == 0, err.decode()
+
+
+# --- Spec 0023, AC-5: each channel its own thumbnail style -----------------------------------
+
+def test_each_channel_has_its_own_thumbnail_styles():
+    assert MP.thumbnail.styles == ("symbolic-figure", "symbolic-object", "symbolic-scene")
+    assert DL.thumbnail.styles == ("editorial-subject", "big-number", "rise-fall-chart", "claim-vs-reality")
+    assert not set(MP.thumbnail.styles) & set(DL.thumbnail.styles)
+    assert "non-photographic" in MP.thumbnail.image_style
+    assert "never a photograph" in DL.thumbnail.image_style
+    assert not set(MP.thumbnail.layouts) & set(DL.thumbnail.layouts)
+    assert len(MP.thumbnail.layouts) == len(DL.thumbnail.layouts) == 3
+    assert MP.thumbnail.accent != DL.thumbnail.accent and MP.thumbnail.hook_font != DL.thumbnail.hook_font
+
+
+def test_the_audit_flags_a_shared_thumbnail_style(tmp_path):
+    for slug in ("mind_patterns", "delta_ledger"):
+        target = tmp_path / "config" / "channels" / slug
+        target.mkdir(parents=True)
+        shutil.copy(Path(L.ROOT) / "config" / "channels" / slug / "look.yaml", target / "look.yaml")
+    path = tmp_path / "config" / "channels" / "delta_ledger" / "look.yaml"
+    text = path.read_text(encoding="utf-8").replace("styles: [editorial-subject,", "styles: [symbolic-scene,", 1)
+    path.write_text(text, encoding="utf-8")
+    shared = L.shared_look(L.load_look("mind_patterns", tmp_path), L.load_look("delta_ledger", tmp_path))
+    assert ("thumbnail system", "same thumbnail style symbolic-scene") in shared
+
+    mp_style = MP.thumbnail.image_style
+    text = path.read_text(encoding="utf-8")
+    start = text.index("  image_style: >-")
+    end = text.index("video:")
+    path.write_text(text[:start] + f"  image_style: \"{mp_style}\"\n" + text[end:], encoding="utf-8")
+    shared = L.shared_look(L.load_look("mind_patterns", tmp_path), L.load_look("delta_ledger", tmp_path))
+    assert ("thumbnail system", "same focal-image style") in shared
+
+
+def test_a_look_without_the_thumbnail_system_is_refused(tmp_path):
+    (tmp_path / "config" / "channels" / "x").mkdir(parents=True)
+    src = (Path(L.ROOT) / "config" / "channels" / "mind_patterns" / "look.yaml").read_text(encoding="utf-8")
+    for old, new, match in (("styles: [symbolic-figure, symbolic-object, symbolic-scene]", "styles: []", "styles"),
+                            ("layouts: [left_stack, right_stack, center_low]", "layouts: [left_stack, left_stack, center_low]", "layouts"),
+                            ("layouts: [left_stack, right_stack, center_low]", "layouts: [left_stack, center_low]", "layouts"),
+                            ("\n  hook_font: archivo-black\n", "\n  hook_font: impact\n", "font"),
+                            ('accent: "#FFC23D"', 'accent: "gold"', "colour")):
+        (tmp_path / "config" / "channels" / "x" / "look.yaml").write_text(src.replace(old, new, 1), encoding="utf-8")
+        with pytest.raises(ValueError, match=match):
+            L.load_look("x", tmp_path)
