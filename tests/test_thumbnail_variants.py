@@ -282,3 +282,41 @@ async def test_a_misconfigured_image_service_never_stops_production(wired, monke
     await thumb.run_thumbnail_gen()
     assert all(x["image_source"] == "fallback:no-image-service" for x in wired.video.thumbnail_variants)
     assert wired.calls["enqueue"] == ["generate_metadata"]
+
+
+# --- plan step 8: the samples script makes its concept under idea_gen's rules ---------------------
+
+async def test_the_samples_script_asks_again_for_an_unusable_concept():
+    from scripts import thumbnail_samples as S
+
+    class ConceptLLM:
+        def __init__(self):
+            self.answers = [{"focal_subject": "a chip", "hook": "Why Qualcomm Lost", "accent_word": "Lost",
+                             "style": "editorial-subject"},
+                            {"focal_subject": "a cracked chip", "hook": "Half GONE", "accent_word": "GONE",
+                             "style": "editorial-subject"}]
+            self.prompts = []
+
+        async def generate_json(self, prompt, schema, **kwargs):
+            self.prompts.append(prompt)
+            return self.answers.pop(0)
+
+    llm = ConceptLLM()
+    styles = ("editorial-subject", "big-number", "rise-fall-chart", "claim-vs-reality")
+    concept = await S._concept(llm, video(), styles)
+    assert concept["hook"] == "Half GONE"
+    assert "repeats the title" in llm.prompts[1]
+
+
+async def test_the_samples_budget_stops_buying_images():
+    from decimal import Decimal
+
+    from scripts.thumbnail_samples import BudgetLedger
+
+    ledger = BudgetLedger(Decimal("0.10"))
+    await ledger.reserve(Decimal("0.0356"))
+    await ledger.reserve(Decimal("0.0356"))
+    with pytest.raises(ImageCapReached):
+        await ledger.reserve(Decimal("0.0356"))
+    await ledger.refund(Decimal("0.0356"))
+    assert ledger.total == Decimal("0.0356")

@@ -45,8 +45,9 @@ quality check.
   Google Developer Program premium with Google Cloud credits (owner, 2026-12-14): attached to the
   billing account of the key's project they may cover this spend; the owner confirms in the
   billing console that the credits apply to the Gemini API. The cap holds either way. Google
-  Flow and the AI Studio web limits are interactive tools with no API the pipeline can call. Image spend is shown next to the Anthropic
-  spend on the dashboard home page and alerts at 70 % like it.
+  Flow and the AI Studio web limits are interactive tools with no API the pipeline can call; the
+  Antigravity CLI is a coding agent, not an image API (owner asked, 2026-12-14). Image spend is
+  shown next to the Anthropic spend on the dashboard home page and alerts at 70 % like it.
 - The OpenAI path stays in the adapter, priced and tested, switched off: changing provider is a
   config change plus a key, not code.
 - The image model never draws text, a real person or a logo (prompt guard, spec 0023 R-9); type is

@@ -15,14 +15,15 @@ independent retries per stage without a heavier orchestrator.
 
 External dependencies, all behind adapters in `shared/`: YouTube Data + Analytics API, build.nvidia.com
 (free NIM text/vision models + Magpie TTS), a free-claude-code proxy (Anthropic-compatible API to
-free models), ElevenLabs (fallback TTS), Kie.ai (paid image generation), Pixabay (free stock),
+free models), ElevenLabs (fallback TTS), Kie.ai (paid image generation), the Gemini API (paid thumbnail
+focal images, ADR 0024), Wikimedia Commons (licensed photos), Pixabay (free stock),
 VidPulse (sibling deployment on the same VPS: video quality score), Telegram (ops alerts).
 
 ## Modules / components and ownership
 
 | Module | Single responsibility | Owns |
 |---|---|---|
-| `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client` + `llm_spend` (monthly Anthropic spend, `llm_spend_months`) + `llm_allowance` (daily Claude subscription requests and usage-limit pause, `llm_usage_days`, `llm_pauses`), `tts_client`, `kokoro_tts` (self-hosted Kokoro narration, spec 0004), `nvidia_client`, `nvidia_tts`, `kie_client`, `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
+| `shared/` | Config, DB session + ORM models, queues, quota, every external adapter (`llm_client` + `llm_spend` (monthly Anthropic spend, `llm_spend_months`) + `llm_allowance` (daily Claude subscription requests and usage-limit pause, `llm_usage_days`, `llm_pauses`), `tts_client`, `kokoro_tts` (self-hosted Kokoro narration, spec 0004), `nvidia_client`, `nvidia_tts`, `kie_client`, `image_client` + `image_spend` (thumbnail focal images on Gemini, US$10 monthly cap, `image_spend_months`, spec 0023, ADR 0024), `commons_client` (licensed Wikimedia Commons photos of real people), `pixabay_client`, `youtube_client`, `vidpulse_client`, `notify`, `job_alert`) | The schema (with `alembic/`) and all outbound calls |
 | `services/claude_text` | The only place the Claude Code CLI runs, on the owner's subscription (spec 0003, ADR 0023): one run at a time, daily allowance, usage-limit pause; internal HTTP, no published port | `CLAUDE_CODE_OAUTH_TOKEN` |
 | Metadata validation (`shared/youtube_metadata.py`, spec 0008) | YouTube's hard limits (titles ≤ 100, no `<` `>`, descriptions ≤ 5000 bytes as sent, tags ≤ 500 as YouTube counts) block; the channel prompt's rules warn. metadata_gen stores the result in `videos.metadata_validation` and sends a break back once; a result still blocked rejects the video (spec 0011) - warnings reach the review card; the uploader re-checks before any call and never uploads a blocked video | metadata_gen, uploader, dashboard |
 | `scripts/audit_channel.py` (run in `channel_setup`) | Read-only channel checklist (spec 0008): 2 read calls — channel settings, the configured playlists — plus the imported titles measured against the limits | Nothing — run by hand |
@@ -44,7 +45,7 @@ VidPulse (sibling deployment on the same VPS: video quality score), Telegram (op
 | `services/originality_gate` | Embedding similarity gate (BR-2) | `ORIGINALITY_PASSED` / originality score |
 | `services/asset_gen` | Scene split, stock/AI visuals, TTS narration | `ASSETS_READY`, the manifest |
 | `services/assembler` | ffmpeg assembly, hook text, CTA overlay, Shorts cut | `ASSEMBLED`, rendered files |
-| `services/thumbnail_gen` | Thumbnail image + burned text | thumbnail |
+| `services/thumbnail_gen` | Spec 0023: three variants per long-form video from the idea's thumbnail concept (`shared/thumbnail_concept.py` rules + honesty check, `shared/thumbnail_render.py` composition in the channel's `look.yaml` style, fallback compositions); a video without a concept keeps one thumbnail | `thumbnail_variants`, `thumbnail_selected`, `thumbnail_path` |
 | `services/quality_gate` | VidPulse score + edit coherence (BR-3) | quality fields, `REJECTED` |
 | `services/metadata_gen` | Titles (A/B), description, tags, chapters, localizations | `PENDING_REVIEW` |
 | `services/uploader` | Resumable unlisted upload + thumbnail (BR-5, BR-6) | `UPLOADED`, `youtube_video_id` |
