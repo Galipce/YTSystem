@@ -87,7 +87,22 @@ def long_description(video) -> str:
     if note:
         # Spec 0019: the owner's note, last before the Sources block (long-form only, plan R-3).
         description = f"{description}\n\n{note}"
+    credits = thumbnail_credits(video)
+    if credits:
+        # Spec 0023, requirement 5 (plan R-5): the credit of every variant that uses a licensed
+        # photo - the owner may load variants 2-3 in Studio's Test & Compare.
+        description = f"{description}\n\n" + "\n".join(credits)
     return _with_block(description, block)
+
+
+def thumbnail_credits(video) -> list[str]:
+    """One credit line per licensed photo on the video's thumbnail variants, without repeats."""
+    lines = []
+    for variant in getattr(video, "thumbnail_variants", None) or []:
+        credit = ((variant or {}).get("credit") or "").strip()
+        if credit and credit not in lines:
+            lines.append(credit)
+    return lines
 
 
 def short_title(video) -> str:

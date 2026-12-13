@@ -176,3 +176,137 @@ def test_build_shorts_metadata_uses_shorts_title_and_description_when_present():
     assert metadata["snippet"]["title"] != video.metadata_titles[0]["text"]
     assert metadata["snippet"]["description"].startswith(video.shorts_description)
     assert video.shorts_segment not in metadata["snippet"]["description"]
+
+
+# --- Spec 0023: the selected thumbnail variant (AC-9) and photo credits (AC-4) ------------------
+
+import contextlib as _contextlib
+import uuid as _uuid
+from datetime import datetime as _dt, timezone as _tz
+
+import pytest as _pytest
+from types import SimpleNamespace
+
+from services.uploader import generator as _uploader
+from shared import youtube_metadata as _ym
+from shared.models import VideoState as _VideoState
+from tests.test_youtube_metadata import video as _valid_video
+
+_CREDIT = "Thumbnail photo: Jane Doe / Wikimedia Commons, CC BY-SA 4.0 - https://commons.wikimedia.org/wiki/File:X.jpg"
+
+
+def _variants():
+    return [
+        {"path": "v/thumbnail-1.jpg", "hook": "Half GONE", "layout": "top_banner", "fallback": False,
+         "image_source": "gemini", "credit": None},
+        {"path": "v/thumbnail-2.jpg", "hook": "Jane DOE", "layout": "left_block", "fallback": False,
+         "image_source": "commons", "credit": _CREDIT},
+        {"path": "v/thumbnail-3.jpg", "hook": "$4B GONE", "layout": "split", "fallback": True,
+         "image_source": "fallback:number", "credit": None},
+    ]
+
+
+@_pytest.fixture
+def youtube(monkeypatch, tmp_path):
+    media = tmp_path / "media"
+    (media / "v").mkdir(parents=True)
+    for n in (1, 2, 3):
+        (media / "v" / f"thumbnail-{n}.jpg").write_bytes(f"variant-{n}".encode())
+    (media / "v" / "video.mp4").write_bytes(b"long")
+    (media / "v" / "short.mp4").write_bytes(b"short")
+    monkeypatch.setattr(_uploader, "MEDIA_ROOT", media)
+    calls = {"uploads": [], "thumbnails": []}
+
+    class FakeYouTube:
+        def __init__(self, channel):
+            pass
+
+        async def upload_video(self, data, metadata):
+            calls["uploads"].append(metadata)
+            return "yt" + str(len(calls["uploads"]))
+
+        async def set_video_thumbnail(self, video_id, data):
+            calls["thumbnails"].append((video_id, data))
+
+        async def update_video_localizations(self, *a, **k):
+            pass
+
+    async def nothing(*a, **k):
+        return None
+
+    async def channel(session, channel_id):
+        return SimpleNamespace(id=channel_id, slug="delta_ledger", youtube_category_id="27",
+                               youtube_playlist_id=None, shorts_playlist_id=None)
+
+    async def at(*a, **k):
+        return _dt(2026, 12, 20, 17, 0, tzinfo=_tz.utc)
+
+    monkeypatch.setattr(_uploader, "YouTubeClient", FakeYouTube)
+    async def off(*a, **k):
+        return _uploader.OFF  # no topic rules for this video
+
+    monkeypatch.setattr(_uploader, "_topic_concept", off)
+    monkeypatch.setattr(_uploader, "_actor_topic", nothing)
+    monkeypatch.setattr(_uploader, "_add_to_playlist", nothing)
+    monkeypatch.setattr(_uploader, "get_channel", channel)
+    monkeypatch.setattr(_uploader, "_next_publish_at", at)
+    monkeypatch.setattr(_uploader, "_shorts_publish_at", at)
+    return calls
+
+
+def _wire(monkeypatch, video):
+    class Session:
+        async def get(self, model, key):
+            return video
+
+        def add(self, row):
+            pass
+
+        async def commit(self):
+            pass
+
+    @_contextlib.asynccontextmanager
+    async def get_session():
+        yield Session()
+
+    monkeypatch.setattr(_uploader, "get_session", get_session)
+
+
+def _approved_with_variants(selected):
+    v = _valid_video(thumbnail_variants=_variants(), thumbnail_selected=selected,
+                     thumbnail_path=f"v/thumbnail-{selected + 1}.jpg", video_path="v/video.mp4",
+                     shorts_video_path="v/short.mp4", owner_note=None, sources=None, main_actor=None)
+    v.id, v.channel_id, v.state, v.claimed_at = _uuid.uuid4(), _uuid.uuid4(), _VideoState.APPROVED, None
+    v.sub_niche, v.uploaded_at, v.scheduled_publish_at = "x", None, None
+    v.metadata_validation = {"status": "passed", "hard": [], "warnings": []}
+    return v
+
+
+async def test_the_upload_sets_the_selected_variant(youtube, monkeypatch):
+    v = _approved_with_variants(selected=2)
+    _wire(monkeypatch, v)
+    await _uploader.upload_video_by_id(v.id)
+    assert youtube["thumbnails"] == [("yt1", b"variant-3")]
+
+
+async def test_a_short_gets_no_custom_thumbnail(youtube, monkeypatch):
+    v = _approved_with_variants(selected=1)
+    _wire(monkeypatch, v)
+    await _uploader.upload_shorts_by_id(v.id)
+    assert len(youtube["uploads"]) == 1 and youtube["thumbnails"] == []
+
+
+async def test_the_uploaded_description_carries_every_photo_credit(youtube, monkeypatch):
+    v = _approved_with_variants(selected=0)  # the photo is on variant 2, not the selected one (R-5)
+    _wire(monkeypatch, v)
+    await _uploader.upload_video_by_id(v.id)
+    description = youtube["uploads"][0]["snippet"]["description"]
+    assert _CREDIT in description
+    assert description.count("Thumbnail photo:") == 1
+    assert _ym.hard_breaks(v) == []
+
+
+def test_a_video_without_variants_has_no_credit_line():
+    v = _valid_video()
+    assert "Thumbnail photo:" not in _ym.long_description(v)
+    assert _ym.thumbnail_credits(_valid_video(thumbnail_variants=None)) == []
