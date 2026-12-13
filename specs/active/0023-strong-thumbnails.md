@@ -1,6 +1,6 @@
 # Spec 0023 — Strong thumbnails: a focal image, a short hook, three variants per long-form video
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0023-plan.md`
 - Self-critique: done
