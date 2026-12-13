@@ -26,6 +26,13 @@
     .filter-pills a.pill.active { border-color: currentColor; }
     .filter-pills a.pill:hover { filter: brightness(1.1); }
     .validation .blocked-reasons { color: var(--status-bad); }
+    .thumb-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.6rem; margin-top: 0.6rem; }
+    .thumb-variant { margin: 0; font-size: 0.78rem; color: var(--text-secondary); }
+    .thumb-pick { padding: 0; border: 3px solid transparent; border-radius: 8px; background: none; cursor: pointer; width: 100%; display: block; }
+    .thumb-pick img { width: 100%; border-radius: 5px; display: block; }
+    .thumb-variant.selected .thumb-pick { border-color: var(--status-good); }
+    .thumb-pick:focus-visible { outline: 3px solid var(--series-1); outline-offset: 2px; }
+    .thumb-variant figcaption { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.3rem; }
   </style>
 </head>
 <body>
@@ -52,6 +59,30 @@
       <div class="review-meta">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
         {% if v.contains_synthetic_media %}<span class="pill muted">AI-generated content</span>{% endif %}
       </div>
+      {# spec 0023: three thumbnail variants side by side; the selected one is uploaded #}
+      {% if v.thumbnail_variants %}
+      {% set count = v.thumbnail_variants|length %}
+      <div class="thumb-variants" role="group" aria-label="Thumbnail variants" id="video-{{ v.id }}">
+        {% for t in v.thumbnail_variants %}
+        {% set selected = (v.thumbnail_selected or 0) == loop.index0 %}
+        <figure class="thumb-variant{{ ' selected' if selected else '' }}">
+          <form method="post" action="/review/{{ v.id }}/thumbnail/{{ loop.index }}">
+            <button type="submit" class="thumb-pick" aria-pressed="{{ 'true' if selected else 'false' }}"
+                    aria-label="Variant {{ loop.index }} of {{ count }}{{ ', selected' if selected else '' }}{{ ', fallback' if t.fallback else '' }}">
+              <img src="/media/{{ t.path }}" alt="{{ t.hook }}">
+            </button>
+          </form>
+          <figcaption>
+            Variant {{ loop.index }} of {{ count }}
+            {% if selected %}<span class="pill good">selected</span>{% endif %}
+            {% if t.fallback %}<span class="pill muted">fallback</span>{% endif %}
+            <a href="/media/{{ t.path }}" download>Download full size</a>
+            {% if t.credit %}<span class="hint">{{ t.credit }}</span>{% endif %}
+          </figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+      {% endif %}
       {# spec 0008: the metadata check, as text - never colour only #}
       {% set mv = v.metadata_validation %}
       <div class="review-meta validation" data-status="{{ mv.status if mv else 'not-validated' }}">
@@ -72,7 +103,7 @@
       {% if v.video_path %}
       <video controls preload="metadata" src="/media/{{ v.video_path }}"></video>
       {% endif %}
-      {% if v.thumbnail_path %}
+      {% if v.thumbnail_path and not v.thumbnail_variants %}
       <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail"></div>
       {% endif %}
 

@@ -15,7 +15,8 @@ from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.scorecard import router as scorecard_router
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_channel, get_session
-from shared.models import Channel, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
+from shared.config import settings
+from shared.models import Channel, ImageSpendMonth, LlmSpendMonth, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 from shared.queue import trigger_idea_gen_if_room
 from shared.youtube_metadata import NOTE_MAX, with_note
 from shared.stored_rules import stored_concept, stored_topic
@@ -258,9 +259,27 @@ async def videos(limit: int = 20, channel: str | None = None):
     ]
 
 
+async def _spend_this_month() -> dict | None:
+    """Spec 0023 (plan R-7): this UTC month's Anthropic and image-model spend, next to each other.
+    None when the database cannot be read - the home page still renders."""
+    month = datetime.now(timezone.utc).strftime("%Y-%m")
+    try:
+        async with get_session() as session:
+            text = await session.scalar(select(LlmSpendMonth.total_usd).where(LlmSpendMonth.month == month))
+            images = await session.scalar(select(ImageSpendMonth.total_usd).where(ImageSpendMonth.month == month))
+    except Exception as exc:
+        logger.warning("dashboard: spend figures unavailable: %r", exc)
+        return None
+    return {
+        "month": month,
+        "anthropic": float(text or 0), "anthropic_cap": settings.anthropic_monthly_cap_usd,
+        "images": float(images or 0), "images_cap": settings.image_monthly_cap_usd,
+    }
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    return templates.TemplateResponse(request, "index.html", {})
+    return templates.TemplateResponse(request, "index.html", {"spend": await _spend_this_month()})
 
 
 PAGE_SIZE = 25
@@ -488,6 +507,30 @@ async def approve_video(video_id: str):
     # button) - per user direction, approval just clears the review gate,
     # it doesn't trigger a YouTube upload on its own anymore.
     return RedirectResponse("/review", status_code=303)
+
+
+@app.post("/review/{video_id}/thumbnail/{n}")
+async def select_thumbnail(video_id: str, n: int):
+    """Spec 0023, requirement 8: the owner picks one of the three variants (n = 1..3); the upload
+    sends the selected one (thumbnail_path follows it). Only while the video waits in review."""
+    async with get_session() as session:
+        video = await session.get(Video, uuid.UUID(video_id))
+        variants = (getattr(video, "thumbnail_variants", None) or []) if video is not None else []
+        if video is None or video.state != VideoState.PENDING_REVIEW or not 1 <= n <= len(variants):
+            return RedirectResponse("/review", status_code=303)
+        video.thumbnail_selected = n - 1
+        video.thumbnail_path = variants[n - 1]["path"]
+        session.add(
+            StateTransition(
+                id=uuid.uuid4(),
+                video_id=video.id,
+                from_state=video.state,
+                to_state=video.state,
+                reason=f"owner: thumbnail variant {n} selected (spec 0023)",
+            )
+        )
+        await session.commit()
+    return RedirectResponse(f"/review#video-{video_id}", status_code=303)
 
 
 @app.post("/review/{video_id}/note")
