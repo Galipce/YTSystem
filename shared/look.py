@@ -2,7 +2,8 @@
 
 config/channels/<slug>/look.yaml sets the channel's thumbnail system and on-screen style, so two
 channels never look like one template and a look changes with an edit, not a code change. Only
-fonts from `fonts-dejavu-core` (already in the assembler and thumbnail_gen images) can be named.
+fonts from `fonts-dejavu-core` (already in the assembler and thumbnail_gen images) or the OFL
+fonts in assets/fonts/ (spec 0023; copied into the thumbnail_gen image) can be named.
 """
 
 from dataclasses import dataclass
@@ -16,8 +17,13 @@ FONTS = {
     "dejavu-sans-bold": f"{FONT_DIR}/DejaVuSans-Bold.ttf",
     "dejavu-serif-bold": f"{FONT_DIR}/DejaVuSerif-Bold.ttf",
     "dejavu-sans-mono-bold": f"{FONT_DIR}/DejaVuSansMono-Bold.ttf",
+    # Spec 0023, plan R-6: display faces that read at phone size (SIL OFL 1.1, licences beside them).
+    "archivo-black": str(ROOT / "assets" / "fonts" / "ArchivoBlack-Regular.ttf"),
+    "alfa-slab-one": str(ROOT / "assets" / "fonts" / "AlfaSlabOne-Regular.ttf"),
 }
 LAYOUTS = ("bottom_left_box", "top_band")
+# Spec 0023: the variant layouts shared/thumbnail_render.py draws; a channel names three of its own.
+VARIANT_LAYOUTS = ("left_stack", "right_stack", "center_low", "top_banner", "left_block", "split")
 HOOK_POSITIONS = {"lower": "h*0.72", "upper": "h*0.12"}
 
 
@@ -27,10 +33,23 @@ class ThumbnailLook:
     text: str  # "#RRGGBB"
     font: str  # a key of FONTS
     layout: str  # one of LAYOUTS
+    # Spec 0023 - the strong-thumbnail system (three variants per long-form video).
+    styles: tuple[str, ...] = ()  # the thumbnail styles an idea's concept may pick
+    accent: str = "#FFFFFF"  # "#RRGGBB" for the hook's accent word
+    background: str = "#000000"  # palette: canvas behind / around the focal image
+    ink: str = "#FFFFFF"  # palette: the hook's other words
+    shape: str = "#808080"  # palette: fallback shapes, chart lines, panels
+    image_style: str = ""  # preamble of every focal-image prompt
+    layouts: tuple[str, ...] = ()  # three of VARIANT_LAYOUTS, one per variant
+    hook_font: str = "dejavu-sans-bold"  # a key of FONTS
 
     @property
     def font_path(self) -> str:
         return FONTS[self.font]
+
+    @property
+    def hook_font_path(self) -> str:
+        return FONTS[self.hook_font]
 
 
 @dataclass(frozen=True)
@@ -96,8 +115,28 @@ def load_look(slug: str, root: Path = ROOT) -> Look:
     opacity = float(v["box_opacity"])
     if not 0 <= opacity <= 1:
         raise ValueError(f"{path}: box_opacity must be 0-1")
+    styles = tuple(str(s).strip() for s in t.get("styles") or ())
+    if not styles or any(not s for s in styles) or len(set(styles)) != len(styles):
+        raise ValueError(f"{path}: thumbnail styles must be a list of distinct names (spec 0023)")
+    layouts = tuple(t.get("layouts") or ())
+    if len(layouts) != 3 or len(set(layouts)) != 3 or any(x not in VARIANT_LAYOUTS for x in layouts):
+        raise ValueError(f"{path}: thumbnail layouts must be three distinct of {VARIANT_LAYOUTS} (spec 0023)")
+    image_style = " ".join(str(t.get("image_style") or "").split())
+    if not image_style:
+        raise ValueError(f"{path}: thumbnail image_style is required (spec 0023)")
+    palette = t.get("palette") or {}
     return Look(
-        ThumbnailLook(_colour(t["box"], path), _colour(t["text"], path), _font(t["font"], path), t["layout"]),
+        ThumbnailLook(
+            _colour(t["box"], path), _colour(t["text"], path), _font(t["font"], path), t["layout"],
+            styles=styles,
+            accent=_colour(t.get("accent"), path),
+            background=_colour(palette.get("background"), path),
+            ink=_colour(palette.get("ink"), path),
+            shape=_colour(palette.get("shape"), path),
+            image_style=image_style,
+            layouts=layouts,
+            hook_font=_font(t.get("hook_font"), path),
+        ),
         VideoLook(_font(v["font"], path), _colour(v["text"], path), _colour(v["box"], path), opacity,
                   v["hook_position"], clip, (str(card).strip() or None) if card else None),
     )
@@ -110,6 +149,11 @@ def shared_look(a: Look, b: Look) -> list[tuple[str, str]]:
         out.append(("thumbnail system", f"same box colour {a.thumbnail.box}"))
     if a.thumbnail.layout == b.thumbnail.layout:
         out.append(("thumbnail system", f"same layout {a.thumbnail.layout}"))
+    # Spec 0023, requirement 3: no two channels share a thumbnail style.
+    for style in sorted(set(a.thumbnail.styles) & set(b.thumbnail.styles)):
+        out.append(("thumbnail system", f"same thumbnail style {style}"))
+    if a.thumbnail.image_style.casefold() == b.thumbnail.image_style.casefold():
+        out.append(("thumbnail system", "same focal-image style"))
     if (a.video.font, a.video.text) == (b.video.font, b.video.text):
         out.append(("on-screen style", f"same hook text font and colour ({a.video.font}, {a.video.text})"))
     if (a.video.reminder_clip or a.video.reminder_card) == (b.video.reminder_clip or b.video.reminder_card):

@@ -24,9 +24,14 @@ NOW = datetime(2026, 12, 15, 14, 10, tzinfo=timezone.utc)
 NEXT_SLOT = datetime(2026, 12, 15, 18, 0, tzinfo=timezone.utc)
 
 
-def brief(concept, sub_niche):
+# Spec 0023: every idea carries a usable thumbnail concept (shared/thumbnail_concept.py).
+MP_THUMB = {"focal_subject": "a heavy key in front of an open door", "hook": "Already OPEN",
+            "accent_word": "OPEN", "style": "symbolic-object"}
+
+
+def brief(concept, sub_niche, thumbnail=MP_THUMB):
     return {"sub_niche": sub_niche, "concept_anchor": concept, "concept_source": "made up by the model",
-            "angle": "a", "title": "t", "hook_direction": "h", "not_a_repeat_reason": "r"}
+            "angle": "a", "title": "t", "hook_direction": "h", "not_a_repeat_reason": "r", "thumbnail": thumbnail}
 
 
 class FakeClaude:
@@ -189,12 +194,57 @@ def test_next_idea_slot():
 
 
 def test_mind_patterns_uses_the_v2_idea_prompt():
-    """Review round 1, L-4: the spec 0013 prompt is a new version; v1 is untouched."""
-    assert idea_gen._prompt_path("mind_patterns").name == "mind_patterns_v2.md"
+    """Review round 1, L-4: the spec 0013 prompt is a new version; v1 is untouched.
+    Spec 0023: Mind Patterns moved to v3, Delta Ledger to v4 (thumbnail concept); older versions stay."""
+    assert idea_gen._prompt_path("mind_patterns").name == "mind_patterns_v3.md"
+    assert (idea_gen._prompt_path("mind_patterns").parent / "mind_patterns_v2.md").exists()
     # Spec 0014 (plan A-1): Delta Ledger's idea prompt is v2 (main actor); its v1 stays in place.
     # Spec 0017 (plan 0017 A-1): Delta Ledger moved to v3 (no recent main actor); v2 stays in place.
-    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v3.md"
+    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v4.md"
+    assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v3.md").exists()
     assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v2.md").exists()
     assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v1.md").exists()
     text = idea_gen._prompt_path("mind_patterns").read_text(encoding="utf-8")
     assert "Concepts\n   you may choose from" in text and "Never pitch a clinical topic" in text
+
+
+# --- Spec 0023, AC-1: the thumbnail concept is born with the idea -------------------------------
+
+async def test_the_idea_carries_its_thumbnail_concept(env, monkeypatch):
+    result, claude = await _run(env, monkeypatch, [brief("Sunk Cost Fallacy", "decision_psychology")])
+    schema = claude.calls[0]["schema"]
+    assert "thumbnail" in schema["required"]
+    assert schema["properties"]["thumbnail"]["properties"]["style"]["enum"] == [
+        "symbolic-figure", "symbolic-object", "symbolic-scene"]
+    [video] = await _videos(env)
+    assert video.thumbnail_concept == MP_THUMB
+
+
+async def test_an_idea_without_a_usable_concept_is_refused_and_the_next_tried(env, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING)
+    one_shared = dict(MP_THUMB, hook="T OPEN", accent_word="OPEN")  # usable: shares one word with the title "t"
+    too_long = dict(MP_THUMB, hook="Door Is Already OPEN")
+    result, claude = await _run(env, monkeypatch, [brief("Sunk Cost Fallacy", "decision_psychology", too_long),
+                                                   brief("Mental Accounting", "money_psychology", one_shared)])
+    assert len(claude.calls) == 2
+    assert "thumbnail hook has 4 words" in claude.calls[1]["prompt"]
+    assert "thumbnail hook has 4 words" in caplog.text
+    [video] = await _videos(env)
+    assert video.concept_anchor == "Mental Accounting"
+    assert video.thumbnail_concept["hook"] == "T OPEN"
+
+
+async def test_two_ideas_without_a_concept_wait_for_the_next_slot(env, monkeypatch):
+    result, claude = await _run(env, monkeypatch, [brief("Sunk Cost Fallacy", "decision_psychology", None),
+                                                   brief("Mental Accounting", "money_psychology", dict(MP_THUMB, style="photo"))])
+    assert result is None and await _videos(env) == [] and env.scripts == []
+    async with env.factory() as s:
+        channel = await s.get(Channel, env.channel_id)
+    assert channel.idea_refused_until.replace(tzinfo=timezone.utc) == NEXT_SLOT
+
+
+def test_v3_prompt_asks_for_the_thumbnail_concept():
+    text = idea_gen._prompt_path("mind_patterns").read_text(encoding="utf-8")
+    assert "**Thumbnail concept** (`thumbnail`)" in text and "at most 3 words" in text
+    v2 = (idea_gen._prompt_path("mind_patterns").parent / "mind_patterns_v2.md").read_text(encoding="utf-8")
+    assert "Thumbnail concept" not in v2  # v2 untouched (spec 0013, L-4)
