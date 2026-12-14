@@ -107,9 +107,12 @@ def draw_hook(draw, hook: str, accent_word: str, look: ThumbnailLook, box: Box, 
     accent = accent_word.upper().strip(".,!?;:\"'")
     lines = _lines(words, stacked)
     font, gap, width, height, widths = _fit(draw, lines, look.hook_font_path, box)
-    if not stacked and len(words) > 1 and font.size < 110:
-        lines = [words[: (len(words) + 1) // 2], words[(len(words) + 1) // 2:]]
-        font, gap, width, height, widths = _fit(draw, lines, look.hook_font_path, box)
+    if not stacked and len(words) > 1:
+        # Two lines only when they set the hook bigger than one line does (sample run, fix-3).
+        two = [words[: (len(words) + 1) // 2], words[(len(words) + 1) // 2:]]
+        fit2 = _fit(draw, two, look.hook_font_path, box)
+        if fit2[0].size > font.size:
+            lines, (font, gap, width, height, widths) = two, fit2
     x0, y0, x1, y1 = box
     ink_rgb = _rgb(ink or look.ink)
     accent_rgb = _rgb(look.accent)
@@ -193,9 +196,9 @@ def _fallback_art(draw, fb: Fallback, area: Box, look: ThumbnailLook, boxes: lis
 LAYOUT_GEOMETRY: dict[str, dict] = {
     "left_stack": {"focal": (500, 0, W, H), "hook": (MARGIN, 70, 470, H - 70), "stacked": True, "align": "left"},
     "right_stack": {"focal": (0, 0, 760, H), "hook": (800, 60, W - MARGIN, 560), "stacked": True, "align": "right"},
-    "center_low": {"focal": (0, 0, W, H), "hook": (MARGIN, 420, W - MARGIN, 585), "stacked": False, "align": "center"},
-    "top_banner": {"focal": (0, 210, W, H), "hook": (MARGIN, 24, W - MARGIN, 186), "stacked": False, "align": "left",
-                   "panel": (0, 0, W, 210)},
+    "center_low": {"focal": (0, 0, W, H), "hook": (MARGIN, 360, W - MARGIN, 585), "stacked": False, "align": "center"},
+    "top_banner": {"focal": (0, 250, W, H), "hook": (MARGIN, 22, W - MARGIN, 228), "stacked": False, "align": "left",
+                   "panel": (0, 0, W, 250)},
     "left_block": {"focal": (560, 0, W, H), "hook": (MARGIN, 80, 500, H - 80), "stacked": True, "align": "left",
                    "panel": (0, 0, 560, H)},
     "split": {"focal": (0, 0, 640, H), "hook": (680, 60, W - MARGIN, 560), "stacked": True, "align": "left",

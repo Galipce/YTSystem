@@ -4,7 +4,7 @@ each channel's own look; requirement 4: the hook is set by the system, accent wo
 from io import BytesIO
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from shared import look as L
 from shared import thumbnail_render as R
@@ -111,3 +111,23 @@ def test_the_thumbnail_image_carries_the_fonts():
 
     dockerfile = (Path(L.ROOT) / "services" / "thumbnail_gen" / "Dockerfile").read_text(encoding="utf-8")
     assert "COPY assets/fonts/ ./assets/fonts/" in dockerfile
+
+
+def _hook_bounds(layout: str, hook: str, accent: str):
+    """The hook's drawn bounds in its layout."""
+    look = L.load_look("mind_patterns" if layout == "center_low" else "delta_ledger").thumbnail
+    g = R.LAYOUT_GEOMETRY[layout]
+    img = Image.new("RGB", R.SIZE)
+    box = R.draw_hook(ImageDraw.Draw(img), hook, accent, look, g["hook"], stacked=g["stacked"], align=g["align"])
+    return box
+
+
+def test_the_wide_layouts_set_the_hook_big_enough_to_read_on_a_phone():
+    """Owner at the AC-11 samples (fix-3): the centre and banner hooks were too small (font 70 and
+    52 before; 94 and 100 now)."""
+    x0, y0, x1, y1 = _hook_bounds("center_low", "Three Honest Questions", "Honest")
+    assert y1 - y0 >= 150  # two big lines, not one squeezed line
+    x0, y0, x1, y1 = _hook_bounds("top_banner", "Hired Back Again", "Back")
+    box = R.LAYOUT_GEOMETRY["top_banner"]["hook"]
+    assert x1 - x0 >= 0.9 * (box[2] - box[0])  # one line across the banner, not two short ones
+
