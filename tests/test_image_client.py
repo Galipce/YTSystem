@@ -19,7 +19,17 @@ from shared.image_client import (
     price_usd,
 )
 
-PNG = b"\x89PNG\r\n\x1a\nfake"
+def _png() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGB", (16, 9), "navy").save(buf, "PNG")
+    return buf.getvalue()
+
+
+PNG = _png()  # a real image: the client decodes what it returns (review r1, M-1)
 
 
 class Ledger:
@@ -148,6 +158,26 @@ async def test_cap_reached_sends_nothing():
 async def test_failures_and_refusals_refund_the_reservation(provider, response, error):
     ledger = Ledger()
     with pytest.raises(error):
+        await client(provider, lambda request: response, ledger).generate("x")
+    assert ledger.reserved == ledger.refunded and len(ledger.refunded) == 1
+
+
+@pytest.mark.parametrize(
+    "provider,response",
+    [
+        ("gemini", httpx.Response(200, text="<html>not json</html>")),
+        ("gemini", httpx.Response(200, json=["not", "a", "dict"])),
+        ("gemini", httpx.Response(200, json={"steps": [{"type": "model_output", "content": [{"type": "image", "data": "!!not base64!!"}]}]})),
+        ("gemini", httpx.Response(200, json={"steps": [{"type": "model_output", "content": [{"type": "image", "data": base64.b64encode(b"no image here").decode()}]}]})),
+        ("openai", httpx.Response(200, text="not json")),
+        ("openai", httpx.Response(200, json={"data": [{"b64_json": base64.b64encode(PNG[:20]).decode()}]})),
+    ],
+)
+async def test_a_garbled_answer_is_a_failure_and_is_refunded(provider, response):
+    """Review r1, M-1: an answer with no usable image is ImageFailed (a fallback), never another
+    error that would stop the video's production."""
+    ledger = Ledger()
+    with pytest.raises(ImageFailed):
         await client(provider, lambda request: response, ledger).generate("x")
     assert ledger.reserved == ledger.refunded and len(ledger.refunded) == 1
 

@@ -196,6 +196,19 @@ async def test_no_licensed_photo_means_the_person_is_not_shown(tmp_path):
     assert len(images.prompts) == 2 and not any("amon" in p.lower() for p in images.prompts)
 
 
+async def test_a_commons_download_that_is_no_image_means_no_photo(tmp_path):
+    """Review r1, M-1: bytes that do not decode never reach the renderer."""
+    class BrokenCommons(Commons):
+        async def fetch(self, photo):
+            return b"<html>rate limited</html>"
+
+    variants = await make(video(), LLM([spec(person="Cristiano Amon", names=["Cristiano Amon"]), spec(), spec()]),
+                          images=Images(), commons=BrokenCommons(PHOTO), tmp_path=tmp_path)
+    assert variants[0]["fallback"] is True and variants[0]["image_source"] == "fallback:photo-fetch-failed"
+    assert variants[0]["credit"] is None
+    assert _img(tmp_path, 1).size == (1280, 720)
+
+
 async def test_mind_patterns_never_looks_for_a_person(tmp_path):
     v = video(script="You hold the key to a door that is already open.", main_actor=None,
               thumbnail_concept={"focal_subject": "a key", "hook": "Already OPEN", "accent_word": "OPEN",

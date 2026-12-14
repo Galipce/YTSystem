@@ -90,6 +90,16 @@ def _looks_refused(text: str) -> bool:
     return any(marker in lowered for marker in _REFUSAL_MARKERS)
 
 
+def _check_decodes(data: bytes) -> None:
+    """Raises when `data` is not a complete image Pillow can read (review r1, M-1)."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    with Image.open(BytesIO(data)) as img:
+        img.load()
+
+
 def _default_ledger():
     from shared.image_spend import ImageSpendLedger
 
@@ -135,11 +145,22 @@ class ImageClient:
         try:
             async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_S, transport=self._transport) as client:
                 if self.provider == "gemini":
-                    return await self._gemini(client, prompt)
-                return await self._openai(client, prompt)
+                    data = await self._gemini(client, prompt)
+                else:
+                    data = await self._openai(client, prompt)
+            _check_decodes(data)
+            return data
+        except ImageUnavailable:
+            await self.ledger.refund(self.price)
+            raise
         except httpx.HTTPError as exc:
             await self.ledger.refund(self.price)
             raise ImageFailed(f"{self.provider} image request failed: {exc!r}") from exc
+        except Exception as exc:
+            # A garbled answer (not JSON, not a dict, bad base64, bytes that are no image) is a
+            # failed image like any other, never an error that stops production (review r1, M-1).
+            await self.ledger.refund(self.price)
+            raise ImageFailed(f"{self.provider} answered with no usable image: {exc!r}") from exc
         except BaseException:
             await self.ledger.refund(self.price)
             raise

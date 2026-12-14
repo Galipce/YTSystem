@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from shared.commons_client import CommonsClient
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
-from shared.image_client import ImageClient, ImageUnavailable
+from shared.image_client import ImageClient, ImageUnavailable, _check_decodes
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
 from shared.look import ThumbnailLook, load_look
@@ -445,7 +445,9 @@ async def _focal(spec: dict, look, video: Video, images: ImageClient | None, com
         if photo is None:
             return None, "fallback:no-licensed-photo", None  # the person is not shown
         try:
-            return await commons.fetch(photo), "commons", photo.record()
+            data = await commons.fetch(photo)
+            _check_decodes(data)  # a download that is no image is "no photo" (review r1, M-1)
+            return data, "commons", photo.record()
         except Exception as exc:
             logger.warning("thumbnail_gen: commons photo fetch failed for %s: %r", video.id, exc)
             return None, "fallback:photo-fetch-failed", None
