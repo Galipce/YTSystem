@@ -369,3 +369,20 @@ def test_the_samples_query_names_no_column_migration_0038_adds():
     for column in ("thumbnail_concept", "thumbnail_variants", "thumbnail_selected"):
         assert column not in sql
     assert "videos.script" in sql and "videos.title" in sql
+
+
+def test_no_count_or_length_constraint_is_sent_to_claude():
+    """Review r3, M-1 (A-8): the CLI drops an answer that breaks a schema constraint; the variant
+    count is enforced in code."""
+    import json
+
+    text = json.dumps(thumb.VARIANTS_SCHEMA)
+    assert "minItems" not in text and "maxItems" not in text and "maxLength" not in text
+
+
+async def test_a_remake_with_too_few_variants_is_a_fallback(tmp_path):
+    llm = LLM([spec(), spec(), spec(hook="$9B GONE")], [spec()])  # the remake answers one variant
+    variants = await make(video(), llm, images=Images(), tmp_path=tmp_path)
+    assert len(variants) == 3 and len(llm.calls) == 2
+    assert variants[2]["fallback"] is True and variants[2]["image_source"] == "fallback:refused-twice"
+

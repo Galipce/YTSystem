@@ -301,9 +301,7 @@ VARIANTS_SCHEMA = {
     "type": "object",
     "properties": {
         "variants": {
-            "type": "array",
-            "minItems": VARIANT_COUNT,
-            "maxItems": VARIANT_COUNT,
+            "type": "array",  # no minItems/maxItems: the count is enforced in code (A-8, review r3 M-1)
             "items": {
                 "type": "object",
                 "properties": {
@@ -430,7 +428,8 @@ async def _variant_specs(llm, video: Video, slug: str, look) -> list[dict | None
                                                          f"Return three variants; only variant {n} is used."),
                     schema=VARIANTS_SCHEMA, system=_variants_prompt_path(slug).read_text(encoding="utf-8"),
                     max_tokens=4096)
-                spec = ((redo or {}).get("variants") or [None] * VARIANT_COUNT)[n - 1]
+                remade = list((redo or {}).get("variants") or [])
+                spec = remade[n - 1] if len(remade) >= n else None  # a short answer is no spec
                 problems = _spec_problems(spec, video, slug) if isinstance(spec, dict) else ["no spec"]
             except Exception as exc:
                 problems = [f"remake failed: {exc!r}"]
