@@ -217,21 +217,25 @@ async def test_a_commons_download_that_is_no_image_means_no_photo(tmp_path):
     assert _img(tmp_path, 1).size == (1280, 720)
 
 
-async def test_mind_patterns_ignores_a_person_the_model_sends(tmp_path):
-    """VERIFY r1, F-1 (A-10): a Mind Patterns spec that names a person still gets no photograph,
-    and the name never reaches the image model."""
+async def test_mind_patterns_refuses_a_person_the_model_sends(tmp_path):
+    """VERIFY r1 F-1, review r5 Low-1/Low-2 (A-10): a Mind Patterns spec that names a person is
+    refused - never a photograph, and no part of the name reaches the image model."""
     v = video(script="Daniel Kahneman showed that a loss hurts more than a gain pleases.", main_actor=None,
               thumbnail_concept={"focal_subject": "a scale", "hook": "Losses WEIGH", "accent_word": "WEIGH",
                                  "style": "symbolic-object"})
+    person = spec(hook="Losses WEIGH", accent="WEIGH", prompt="Kahneman beside a tilted scale",
+                  person="Daniel Kahneman", names=[], fallback={"kind": "shape"})
+    clean = spec(hook="Losses WEIGH", accent="WEIGH", prompt="a tilted brass scale", fallback={"kind": "shape"})
     images, commons = Images(), Commons(PHOTO)
-    person = spec(hook="Losses WEIGH", accent="WEIGH", prompt="Daniel Kahneman beside a tilted scale",
-                  person="Daniel Kahneman", names=["Daniel Kahneman"], fallback={"kind": "shape"})
-    variants = await make(v, LLM([person, person, person]), images=images, commons=commons,
-                          slug="mind_patterns", tmp_path=tmp_path)
+    llm = LLM([person, clean, person], [clean, clean, clean], [person, person, person])
+    variants = await make(v, llm, images=images, commons=commons, slug="mind_patterns", tmp_path=tmp_path)
+    assert "name no person" in llm.calls[1]["prompt"]
     assert commons.searched == []
-    assert [x["image_source"].split(":")[0] for x in variants] == ["gemini"] * 3
-    assert all(x["photo"] is None and x["credit"] is None for x in variants)
-    assert len(images.prompts) == 3 and not any("kahneman" in p.lower() for p in images.prompts)
+    assert variants[0]["image_source"].startswith("gemini") and variants[0]["photo"] is None  # remade clean
+    assert variants[1]["image_source"].startswith("gemini")
+    assert variants[2]["fallback"] is True and variants[2]["image_source"] == "fallback:refused-twice"
+    assert all(x["credit"] is None for x in variants)
+    assert len(images.prompts) == 2 and not any("kahneman" in p.lower() for p in images.prompts)
 
 
 async def test_mind_patterns_never_looks_for_a_person(tmp_path):

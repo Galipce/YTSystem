@@ -385,6 +385,10 @@ def _spec_problems(spec: dict, video: Video, slug: str) -> list[str]:
     accent = words(spec.get("accent_word") or "")
     if len(accent) != 1 or accent[0] not in hook_words:
         problems.append("accent_word must be one word of the hook")
+    if slug == "mind_patterns" and (spec.get("person") or "").strip():
+        # Mind Patterns is never a photograph and names no person (AC-5, A-10): refused, so nothing
+        # about the person reaches Commons or the image model (review r5, Low-1).
+        problems.append("Mind Patterns variants name no person: person must be empty")
     names = list(spec.get("names") or []) + ([spec["person"]] if (spec.get("person") or "").strip() else [])
     texts = [spec.get("hook") or ""] + _fallback_from(spec.get("fallback"), slug).texts()
     problems += honesty_problems(texts, names, video.script or "")
@@ -492,10 +496,6 @@ async def make_variants(video: Video, slug: str, llm=None, images: ImageClient |
             fb = _fallback_from(None, slug)
             framing = "fallback composition"
         else:
-            if slug == "mind_patterns" and (spec.get("person") or "").strip():
-                # Mind Patterns is never a photograph (AC-5, A-10): the person is not looked up, and
-                # the name joins the names stripped from the image prompt.
-                spec = {**spec, "names": list(spec.get("names") or []) + [spec["person"]], "person": ""}
             hook, accent = spec["hook"], spec["accent_word"]
             focal, source, credit = await _focal(spec, look, video, images, commons)
             fb = _fallback_from(spec.get("fallback"), slug)
