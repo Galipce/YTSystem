@@ -35,10 +35,10 @@ Box = tuple[int, int, int, int]
 class Fallback:
     """What a variant without a generated image shows (requirement 7)."""
 
-    kind: str  # "shape" | "number" | "chart" | "split"
+    kind: str  # "shape" | "number" | "chart" | "split" | "word"
     number: str = ""  # kind=number: the figure, e.g. "$4B" (must be in the script)
     direction: str = "down"  # kind=chart: "up" | "down"
-    left: str = ""  # kind=split: the claim (short, in type)
+    left: str = ""  # kind=split: the claim (short, in type); kind=word: the hook's accent word
     right: str = ""  # kind=split: the reality
 
     def texts(self) -> list[str]:
@@ -171,6 +171,12 @@ def _fallback_art(draw, fb: Fallback, area: Box, look: ThumbnailLook, boxes: lis
         tip = pts[-1]
         draw.ellipse((tip[0] - 26, tip[1] - 26, tip[0] + 26, tip[1] + 26), fill=accent)
         boxes.append((left, top - 26, right + 26, bottom + 4))
+    elif fb.kind == "word" and fb.left:
+        # Mind Patterns without an image: the accent word, huge, on the channel's colour panel - a
+        # different picture for every hook instead of one shape on every card (sample run, fix-3).
+        _panel(draw, (x0, y0, x1, y1), look.shape, boxes)
+        draw_hook(draw, fb.left, "", look, (x0 + 40, y0 + 40, x1 - 40, y1 - 40), stacked=False,
+                  align="center", ink="#FFFFFF", boxes=boxes)
     elif fb.kind == "split":
         mid = (x0 + x1) // 2
         _panel(draw, (x0, y0, mid - 6, y1), look.shape, boxes)

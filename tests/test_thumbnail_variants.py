@@ -386,3 +386,20 @@ async def test_a_remake_with_too_few_variants_is_a_fallback(tmp_path):
     assert len(variants) == 3 and len(llm.calls) == 2
     assert variants[2]["fallback"] is True and variants[2]["image_source"] == "fallback:refused-twice"
 
+
+async def test_mind_patterns_without_an_image_shows_its_accent_word_not_one_shape(tmp_path):
+    """Owner at the AC-11 samples (fix-3): every Mind Patterns fallback showed the same rings."""
+    v = video(script="You hold the key to a door that is already open. The label decides.", main_actor=None,
+              thumbnail_concept={"focal_subject": "a key", "hook": "Already OPEN", "accent_word": "OPEN",
+                                 "style": "symbolic-object"})
+    variants = await make(v, LLM([spec(hook="Already OPEN", accent="OPEN", fallback={"kind": "shape"}),
+                                  spec(hook="The LABEL Decides", accent="LABEL", fallback={"kind": "shape"}),
+                                  spec(hook="Already OPEN", accent="OPEN", fallback={"kind": "shape"})]),
+                          images=Images([ImageFailed("402")] * 3), slug="mind_patterns", tmp_path=tmp_path)
+    assert all(x["fallback"] for x in variants)
+    first, second = _img(tmp_path, 1), _img(tmp_path, 2)
+    # the focal area is the channel's colour panel, and two hooks give two different pictures
+    look = thumb.load_look("mind_patterns").thumbnail
+    shape = tuple(int(look.shape.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    assert first.getpixel((1220, 40)) == pytest.approx(shape, abs=12)
+    assert list(first.crop((560, 60, 1220, 560)).getdata()) != list(second.crop((60, 60, 700, 560)).getdata())

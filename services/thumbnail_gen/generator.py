@@ -496,6 +496,8 @@ async def make_variants(video: Video, slug: str, llm=None, images: ImageClient |
             focal, source, credit = await _focal(spec, look, video, images, commons)
             fb = _fallback_from(spec.get("fallback"), slug)
             framing = spec.get("framing") or ""
+        if slug == "mind_patterns" and fb.kind == "shape":
+            fb = Fallback("word", left=accent)  # the hook's own accent word, not one shape on every card
         rendered = await asyncio.to_thread(render_variant, look, layout, hook, accent, focal, fb)
         path = out_dir / f"thumbnail-{n}.jpg"
         path.write_bytes(rendered.data)

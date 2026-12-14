@@ -16,6 +16,7 @@ FALLBACKS = [
     R.Fallback("chart", direction="up"),
     R.Fallback("chart", direction="down"),
     R.Fallback("split", left="AI SAVES", right="JOBS GONE"),
+    R.Fallback("word", left="LABEL"),
 ]
 
 
