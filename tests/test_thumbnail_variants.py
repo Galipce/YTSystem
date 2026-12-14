@@ -320,3 +320,14 @@ async def test_the_samples_budget_stops_buying_images():
         await ledger.reserve(Decimal("0.0356"))
     await ledger.refund(Decimal("0.0356"))
     assert ledger.total == Decimal("0.0356")
+
+
+def test_the_samples_query_names_no_column_migration_0038_adds():
+    """Review r1, H-1: the samples run before migration 0038, so the query must not select the
+    columns it adds (select(Video) would)."""
+    from scripts.thumbnail_samples import _topics_query
+
+    sql = str(_topics_query(1, 3).compile())
+    for column in ("thumbnail_concept", "thumbnail_variants", "thumbnail_selected"):
+        assert column not in sql
+    assert "videos.script" in sql and "videos.title" in sql

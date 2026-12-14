@@ -122,6 +122,9 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   upper-case names in some docs), and a fake that returns what the code expects cannot catch it:
   probe a new Analytics query once, read-only, on the server before relying on it — from plan 0021
   (review r1, M-4).
+- A script that runs against a database before its migration must not `select(<Entity>)` — every
+  new mapped column is in the SELECT and Postgres refuses the query; select named columns — from
+  plan 0023 (review r1, H-1).
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a

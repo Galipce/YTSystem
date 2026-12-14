@@ -69,13 +69,20 @@ class BudgetLedger:
         self.total -= price
 
 
+def _topics_query(channel_id, limit: int):
+    """Named columns only: the script runs before migration 0038, and select(Video) would put every
+    column the branch maps (thumbnail_concept, ...) into the SELECT (review r1, H-1)."""
+    return (
+        select(Video.id, Video.title, Video.concept_anchor, Video.script, Video.main_actor)
+        .where(Video.channel_id == channel_id, Video.script.is_not(None))
+        .order_by(Video.created_at.desc()).limit(limit)
+    )
+
+
 async def _topics(slug: str, limit: int):
     async with get_session() as session:
-        channel = (await session.execute(select(Channel).where(Channel.slug == slug))).scalar_one()
-        rows = (await session.execute(
-            select(Video).where(Video.channel_id == channel.id, Video.script.is_not(None))
-            .order_by(Video.created_at.desc()).limit(limit)
-        )).scalars().all()
+        channel_id = (await session.execute(select(Channel.id).where(Channel.slug == slug))).scalar_one()
+        rows = (await session.execute(_topics_query(channel_id, limit))).all()
     return rows
 
 
