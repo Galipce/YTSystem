@@ -492,6 +492,10 @@ async def make_variants(video: Video, slug: str, llm=None, images: ImageClient |
             fb = _fallback_from(None, slug)
             framing = "fallback composition"
         else:
+            if slug == "mind_patterns" and (spec.get("person") or "").strip():
+                # Mind Patterns is never a photograph (AC-5, A-10): the person is not looked up, and
+                # the name joins the names stripped from the image prompt.
+                spec = {**spec, "names": list(spec.get("names") or []) + [spec["person"]], "person": ""}
             hook, accent = spec["hook"], spec["accent_word"]
             focal, source, credit = await _focal(spec, look, video, images, commons)
             fb = _fallback_from(spec.get("fallback"), slug)

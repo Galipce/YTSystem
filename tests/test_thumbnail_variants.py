@@ -217,6 +217,23 @@ async def test_a_commons_download_that_is_no_image_means_no_photo(tmp_path):
     assert _img(tmp_path, 1).size == (1280, 720)
 
 
+async def test_mind_patterns_ignores_a_person_the_model_sends(tmp_path):
+    """VERIFY r1, F-1 (A-10): a Mind Patterns spec that names a person still gets no photograph,
+    and the name never reaches the image model."""
+    v = video(script="Daniel Kahneman showed that a loss hurts more than a gain pleases.", main_actor=None,
+              thumbnail_concept={"focal_subject": "a scale", "hook": "Losses WEIGH", "accent_word": "WEIGH",
+                                 "style": "symbolic-object"})
+    images, commons = Images(), Commons(PHOTO)
+    person = spec(hook="Losses WEIGH", accent="WEIGH", prompt="Daniel Kahneman beside a tilted scale",
+                  person="Daniel Kahneman", names=["Daniel Kahneman"], fallback={"kind": "shape"})
+    variants = await make(v, LLM([person, person, person]), images=images, commons=commons,
+                          slug="mind_patterns", tmp_path=tmp_path)
+    assert commons.searched == []
+    assert [x["image_source"].split(":")[0] for x in variants] == ["gemini"] * 3
+    assert all(x["photo"] is None and x["credit"] is None for x in variants)
+    assert len(images.prompts) == 3 and not any("kahneman" in p.lower() for p in images.prompts)
+
+
 async def test_mind_patterns_never_looks_for_a_person(tmp_path):
     v = video(script="You hold the key to a door that is already open.", main_actor=None,
               thumbnail_concept={"focal_subject": "a key", "hook": "Already OPEN", "accent_word": "OPEN",
