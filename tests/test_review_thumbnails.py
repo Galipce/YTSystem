@@ -73,12 +73,13 @@ def _buttons(html):
 def test_three_variants_side_by_side_with_the_first_selected():
     html = card(with_variants())
     assert _buttons(html) == [
-        ("true", "Variant 1 of 3, selected"),
-        ("false", "Variant 2 of 3, fallback"),
-        ("false", "Variant 3 of 3"),
+        ("true", "Variant 1 of 3, selected: Half GONE"),
+        ("false", "Variant 2 of 3, fallback: $4B GONE"),
+        ("false", "Variant 3 of 3: Amon&#39;s BET"),
     ]
     assert html.count('<figure class="thumb-variant') == 3 and html.count('<figure class="thumb-variant selected"') == 1
-    # the hook is each variant's alternative text; each downloads at full size
+    # the hook is each variant's alt text and in its button's accessible name (review r1, L-1);
+    # each downloads at full size
     for hook in ("Half GONE", "$4B GONE", "Amon&#39;s BET"):
         assert f'alt="{hook}"' in html
     vid = re.search(r'id="video-([0-9a-f-]+)"', html).group(1)
@@ -95,8 +96,8 @@ def test_selecting_another_moves_the_mark_and_survives_a_reload(dash):
     assert dash.session.commits == 1 and "thumbnail variant 3 selected" in dash.session.added[-1].reason
     assert r.headers["location"] == f"/review#video-{v.id}"
     # a reload renders from the stored row
-    assert _buttons(card(v))[2] == ("true", "Variant 3 of 3, selected")
-    assert _buttons(card(v))[0] == ("false", "Variant 1 of 3")
+    assert _buttons(card(v))[2] == ("true", "Variant 3 of 3, selected: Amon&#39;s BET")
+    assert _buttons(card(v))[0] == ("false", "Variant 1 of 3: Half GONE")
 
 
 @pytest.mark.parametrize("n", [0, 4, 99])
