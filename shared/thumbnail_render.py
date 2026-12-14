@@ -225,7 +225,12 @@ def render_variant(look: ThumbnailLook, layout: str, hook: str, accent_word: str
     if focal is not None:
         _paste_cover(img, focal, g["focal"])
     else:
-        _fallback_art(draw, fallback or Fallback("shape"), g["focal"], look, boxes)
+        fb = fallback or Fallback("shape")
+        area = g["focal"]
+        hx0, hy0, hx1, hy1 = g["hook"]
+        if fb.kind == "word" and area[1] < hy0 < area[3] and hx0 < area[2] and hx1 > area[0]:
+            area = (area[0], area[1], area[2], hy0 - 20)  # the word stays clear of a hook set below it
+        _fallback_art(draw, fb, area, look, boxes)
     if "panel" in g:
         colour = look.shape if layout == "left_block" else look.background
         if layout == "top_banner":

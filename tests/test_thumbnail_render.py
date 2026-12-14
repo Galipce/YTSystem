@@ -132,3 +132,14 @@ def test_the_wide_layouts_set_the_hook_big_enough_to_read_on_a_phone():
     box = R.LAYOUT_GEOMETRY["top_banner"]["hook"]
     assert x1 - x0 >= 0.9 * (box[2] - box[0])  # one line across the banner, not two short ones
 
+
+
+@pytest.mark.parametrize("layout", L.load_look("mind_patterns").thumbnail.layouts)
+def test_the_word_fallback_never_touches_the_hook(layout):
+    """fix-3 preview: in center_low the word was set over the hook (the word fallback is
+    Mind Patterns' only; its layouts have no panel under the hook)."""
+    look = L.load_look("mind_patterns").thumbnail
+    r = R.render_variant(look, layout, "Three HONEST Questions", "HONEST", None, R.Fallback("word", left="HONEST"))
+    *art, hook = r.boxes
+    for box in art:
+        assert not (box[0] < hook[2] and box[2] > hook[0] and box[1] < hook[3] and box[3] > hook[1]), (layout, box, hook)
