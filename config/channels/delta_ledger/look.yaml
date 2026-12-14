@@ -4,6 +4,19 @@ thumbnail:
   text: "#F2B705"
   font: dejavu-serif-bold
   layout: top_band
+  # Spec 0023 - see mind_patterns/look.yaml for the keys.
+  hook_font: alfa-slab-one
+  accent: "#E3262B"
+  palette:
+    background: "#F4EFE6"
+    ink: "#111111"
+    shape: "#0B1F3A"
+  styles: [editorial-subject, big-number, rise-fall-chart, claim-vs-reality]
+  layouts: [top_banner, left_block, split]
+  image_style: >-
+    Editorial news illustration in a bold magazine-cover style: cream paper, black ink and
+    signal red, one object, product or place that tells the business story, high contrast,
+    graphic shapes, clearly an illustration and never a photograph.
 video:
   font: dejavu-serif-bold
   text: "#F2B705"

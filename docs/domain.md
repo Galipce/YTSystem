@@ -31,8 +31,9 @@ they replace or join pipeline stages, is decided per spec (cost principle below 
 
 **Cost principle (owner, 2026-12-06):** every component looks for the zero-cost option first — free
 tiers, local/open-source models, free stock. A paid component is allowed only with an ADR stating
-why no free option is good enough and a monthly cap. Paid today: Kie.ai images/thumbnails (credits)
-and the VPS. Cost never justifies weakening a policy guardrail or a quality gate (invariants below).
+why no free option is good enough and a monthly cap. Paid today: thumbnail focal images on Gemini
+(ADR 0024, US$10/month cap, `image_spend_months`), Kie.ai images (credits; key empty by the owner's
+choice since spec 0009) and the VPS. Cost never justifies weakening a policy guardrail or a quality gate (invariants below).
 
 The current system is the **base**, not the end state: it is to be learned first, then moved to a
 better place, one spec at a time.

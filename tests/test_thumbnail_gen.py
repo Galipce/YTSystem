@@ -122,3 +122,26 @@ def test_a_wrapped_layout_is_sized_by_its_widest_line_not_its_longest():
     assert "\n" in text
     bbox = draw.multiline_textbbox((0, 0), text, font=font)
     assert bbox[2] - bbox[0] <= max_width
+
+
+# --- Spec 0023, AC-10: a video made before the deploy keeps its one thumbnail -------------------
+
+from tests.test_thumbnail_frame_fallback import _clip, needs_ffmpeg, wired  # noqa: E402,F401 - the fixture
+
+
+@needs_ffmpeg
+async def test_a_video_without_a_thumbnail_concept_gets_one_thumbnail(wired, monkeypatch):
+    from services.thumbnail_gen import generator as thumb
+    from shared.config import settings
+
+    monkeypatch.setattr(settings, "kie_api_key", "")
+    wired.video.thumbnail_concept = None
+    _clip(wired.dir / "scene_0.mp4")
+
+    async def no_variants(*a, **k):
+        raise AssertionError("a video without a concept never gets variants")
+
+    monkeypatch.setattr(thumb, "make_variants", no_variants)
+    await thumb.run_thumbnail_gen()
+    assert wired.video.thumbnail_path == f"{wired.video.id}/thumbnail.jpg"
+    assert getattr(wired.video, "thumbnail_variants", None) is None

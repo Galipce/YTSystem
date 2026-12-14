@@ -81,6 +81,16 @@ class Settings(BaseSettings):
     # Hard monthly ceiling for the anthropic text path, in USD (UTC month).
     # Telegram alert at 70%; at the ceiling new text requests are refused.
     anthropic_monthly_cap_usd: float = 15.0
+    # Thumbnail focal images (spec 0023, ADR 0024): one paid image model behind
+    # shared/image_client.py. IMAGE_QUALITY applies to openai (low|medium|high);
+    # gemini always asks for a 1K image. Hard monthly ceiling in USD (UTC month):
+    # past it a variant is made as a fallback composition, never a stop.
+    image_provider: str = "gemini"
+    image_model: str = "gemini-3.1-flash-lite-image"
+    image_quality: str = "medium"
+    gemini_api_key: str = ""
+    openai_api_key: str = ""
+    image_monthly_cap_usd: float = 10.0
     # Routes text-only LLM calls (generate/generate_json - idea_gen,
     # script_gen, metadata_gen, asset_gen's breakdown, thumbnail_gen,
     # performance_analyzer, platform_watcher) through a self-hosted

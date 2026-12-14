@@ -27,6 +27,16 @@
       &nbsp;&middot;&nbsp;
       <a href="/channels/delta_ledger/diagnosis" style="color:var(--series-1)">Delta Ledger teşhis &rarr;</a>
     </p>
+    {# spec 0023 (plan R-7): both paid components' spend this UTC month, next to each other #}
+    <p class="spend" id="spend-this-month">
+      {% if spend %}
+      Spend this month ({{ spend.month }}, UTC):
+      Anthropic ${{ "%.2f"|format(spend.anthropic) }} of ${{ "%.2f"|format(spend.anthropic_cap) }}
+      &middot; Images ${{ "%.2f"|format(spend.images) }} of ${{ "%.2f"|format(spend.images_cap) }}
+      {% else %}
+      Spend this month: unavailable (database not reachable)
+      {% endif %}
+    </p>
   </header>
 
   <main class="grid wide">

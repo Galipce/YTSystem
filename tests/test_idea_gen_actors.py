@@ -19,10 +19,15 @@ from tests.test_idea_gen_concepts import NEXT_SLOT, NOW, FakeClaude, env  # noqa
 assert env
 
 
-def dl_brief(actor, title="Why It Matters"):
+# Spec 0023: every idea carries a usable thumbnail concept (shared/thumbnail_concept.py).
+DL_THUMB = {"focal_subject": "a cracked smartphone chip", "hook": "Half GONE",
+            "accent_word": "GONE", "style": "editorial-subject"}
+
+
+def dl_brief(actor, title="Why It Matters", thumbnail=DL_THUMB):
     return {"sub_niche": "kanitlar_ai_economy", "concept_anchor": f"{actor} claim vs reality",
             "concept_source": f"{actor} 10-K", "angle": "a", "title": title, "hook_direction": "h",
-            "not_a_repeat_reason": "r", "main_actor": actor}
+            "not_a_repeat_reason": "r", "main_actor": actor, "thumbnail": thumbnail}
 
 
 async def _delta_ledger(env):
@@ -113,9 +118,25 @@ async def test_owner_group_counts_as_the_same_actor(env, monkeypatch):
 
 async def test_v3_prompt_drops_the_quietly_shape():
     text = idea_gen._prompt_path("delta_ledger").read_text(encoding="utf-8")
-    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v3.md"
+    # Spec 0023: v4 is v3 plus the thumbnail concept; v3 stays in place.
+    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v4.md"
+    assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v3.md").exists()
     assert "Quietly Rehiring" not in text and "within its first 4 words" in text
     assert "Recent main actors" in text
     v2 = (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v2.md").read_text(encoding="utf-8")
     assert "Quietly Rehiring" in v2  # v2 untouched (spec 0013, L-4)
     assert "'quietly' framing" not in (idea_gen._sources_path("delta_ledger")).read_text(encoding="utf-8")
+
+
+async def test_a_delta_ledger_idea_without_a_usable_concept_is_refused(env, monkeypatch, caplog):
+    # Spec 0023, AC-1: the thumbnail refusal joins the actor refusal loop.
+    await _delta_ledger(env)
+    caplog.set_level(logging.WARNING)
+    repeats = dict(DL_THUMB, hook="Microsoft MATTERS", accent_word="MATTERS")  # title "Why It Matters" + 0
+    bad = dict(DL_THUMB, hook="Why It MATTERS", accent_word="MATTERS")  # shares "why", "it", "matters"
+    result, claude = await _run(env, monkeypatch, [dl_brief("Nvidia", thumbnail=bad), dl_brief("Microsoft", thumbnail=repeats)])
+    assert "repeats the title" in claude.calls[1]["prompt"]
+    assert claude.calls[0]["schema"]["properties"]["thumbnail"]["properties"]["style"]["enum"] == [
+        "editorial-subject", "big-number", "rise-fall-chart", "claim-vs-reality"]
+    [video] = await _videos(env)
+    assert video.main_actor == "Microsoft" and video.thumbnail_concept["hook"] == "Microsoft MATTERS"

@@ -8,6 +8,22 @@ thumbnail:
   text: "#FFFFFF"
   font: dejavu-sans-bold
   layout: bottom_left_box
+  # Spec 0023 - the strong-thumbnail system: three variants per long-form video. styles: what an
+  # idea's thumbnail concept may pick (no two channels share one); layouts: three of left_stack |
+  # right_stack | center_low | top_banner | left_block | split; image_style: preamble of every
+  # focal-image prompt; hook_font: archivo-black | alfa-slab-one | a dejavu font.
+  hook_font: archivo-black
+  accent: "#FFC23D"
+  palette:
+    background: "#1B1446"
+    ink: "#FFFFFF"
+    shape: "#6C4BD8"
+  styles: [symbolic-figure, symbolic-object, symbolic-scene]
+  layouts: [left_stack, right_stack, center_low]
+  image_style: >-
+    Symbolic, non-photographic editorial illustration: flat shapes with soft grain, deep indigo
+    and warm amber light, one central figure, object or scene that stands for a psychological
+    idea, strong silhouette, calm empty space around it.
 video:
   font: dejavu-sans-bold
   text: "#FFFFFF"

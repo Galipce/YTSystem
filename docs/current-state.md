@@ -80,6 +80,22 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0023 (strong thumbnails: three variants per long-form video)** - home server:
+1. Before the deploy (AC-11): the owner puts `GEMINI_API_KEY` (an AI Studio key on a billing-enabled
+   project; Developer Program Cloud credits may cover it, ADR 0024) and `IMAGE_MONTHLY_CAP_USD=10`
+   into the server env, then renders the samples from a checkout of the branch mounted over the
+   running thumbnail_gen image, with `--no-ledger` (no migration yet; the run counts its own
+   spend, budget US$1.5) - exact commands in `scripts/thumbnail_samples.py`'s docstring, output in
+   `data/thumbnail_samples/` (about 18 images). The approval line goes into plan 0023's Build evidence.
+2. `git pull`, `docker compose build` (idea_gen, thumbnail_gen, dashboard, uploader and every image
+   that reads `shared/`), migration to **0038** (`videos.thumbnail_concept`, `thumbnail_variants`,
+   `thumbnail_selected`; table `image_spend_months`), `docker compose up -d`, then
+   `docker compose stop uploader competitor_scout`.
+3. What changes: ideas made after the deploy carry a thumbnail concept (refused without a usable
+   one); their long-form videos get three variants, the review card shows them with a picker and
+   download links; the home page shows this month's Anthropic and image spend. Videos already in
+   production, review, scheduled or published keep their one thumbnail; Shorts keep none.
+
 **Deploy note, spec 0022 (daily cadence: one long-form and one Short a day)** - home server, **before
 2026-12-14 00:00 Europe/Istanbul** (spec 0021's window freezes cadence and publishing hours):
 1. Config and code only, no migration: `git pull`, `docker compose build` (the dashboard's upload
@@ -278,7 +294,8 @@ no engagement — three weeks after 2026-08-05.
 | Text (idea, script, metadata, summaries) | **`TEXT_PROVIDER=anthropic` (spec 0002, ADR 0022):** Claude Haiku 5.5 direct, `$15/month` cap in `llm_spend_months`, Telegram at 70%. `legacy`: build.nvidia.com direct `nvidia/nemotron-3-super-120b-a12b` first, then the free-claude-code proxy chain (`TEXT_FALLBACK_MODELS`: deepseek-v4-flash via OpenRouter, gpt-oss-20b via NIM, qwen3-235b via OpenRouter) | ~$2–4/month (anthropic) · free (legacy, not allowed in production) |
 | Vision (stock relevance, edit coherence) | `nvidia_vision_models` list + proxy `VISION_FALLBACK_MODELS`; free models are unreliable — see `shared/config.py` comments | free |
 | Narration | NVIDIA Magpie TTS (`Magpie-Multilingual.EN-US.Jason`), ElevenLabs only as fallback | free |
-| Images, thumbnails | Kie.ai `nano-banana-2` | **paid** (credits) |
+| Images | Kie.ai `nano-banana-2` (key empty since spec 0009) | **paid** (credits) |
+| Thumbnail focal images (spec 0023) | Gemini `gemini-3.1-flash-lite-image` (ADR 0024), Commons photos for real people | **paid**, US$10/month cap |
 | Stock footage | Pixabay | free |
 | Quality score | VidPulse (sibling deployment, same VPS) | VPS |
 | Hosting | one VPS, Dokploy, 20 containers | **paid** |

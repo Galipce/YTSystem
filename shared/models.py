@@ -105,6 +105,9 @@ class Video(Base):
     ai_visual_ratio: Mapped[float | None] = mapped_column(Float, nullable=True)  # assembler: fraction of runtime that's unedited AI-generated (non-stock) visuals, see docs/decisions/0019
     edit_coherence_passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # quality_gate: vision-LLM check that the cut hangs together, see docs/decisions/0019
     thumbnail_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # thumbnail_gen output, relative to data/media/
+    thumbnail_concept: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0023: idea_gen {focal_subject, hook, accent_word, style}; NULL = made before 0023 (one thumbnail, no selector)
+    thumbnail_variants: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0023: thumbnail_gen [{path, hook, accent_word, layout, framing, fallback, image_source, credit}], three for a long-form video
+    thumbnail_selected: Mapped[int | None] = mapped_column(Integer, nullable=True)  # spec 0023: index into thumbnail_variants the owner picked at review (0 = first, the default); thumbnail_path follows it
     metadata_titles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{text, rationale}] A/B title variants
     metadata_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen output
     metadata_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: search tags
@@ -226,6 +229,21 @@ class LlmSpendMonth(Base):
     total_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal("0"))
     alert_70_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     alert_cap_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ImageSpendMonth(Base):
+    """Running image-model spend for one UTC calendar month (spec 0023, ADR 0024).
+
+    Written only by shared/image_spend.py with single-row statements: a reservation is one
+    conditional UPDATE (total + price <= cap), so the cap holds across workers without a lock.
+    cap_alert_day holds the UTC day ("YYYY-MM-DD") the cap message was last claimed - one a day."""
+
+    __tablename__ = "image_spend_months"
+
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)  # "YYYY-MM", UTC
+    total_usd: Mapped[Decimal] = mapped_column(Numeric(12, 6), nullable=False, default=Decimal("0"))
+    alert_70_sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cap_alert_day: Mapped[str | None] = mapped_column(String(10), nullable=True)
 
 
 class LlmUsageDay(Base):

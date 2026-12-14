@@ -12,6 +12,8 @@ RUN pip install --no-cache-dir -r requirements-common.txt -r thumbnail_gen-requi
 COPY shared/ ./shared/
 COPY config/ ./config/
 COPY prompts/ ./prompts/
+# Spec 0023: the OFL display faces the thumbnail hook is set in (shared/look.py FONTS).
+COPY assets/fonts/ ./assets/fonts/
 COPY services/__init__.py ./services/__init__.py
 COPY services/thumbnail_gen/ ./services/thumbnail_gen/
 

@@ -18,8 +18,11 @@ from shared.concepts import find as find_concept
 from shared.actors import WINDOW as ACTOR_WINDOW
 from shared.actors import load_actor_rules, recent_long_form, repeated_actor
 from shared.db import get_channel, get_session
+from shared.look import load_look
 from shared.llm_client import LLMClient
 from shared.queue import enqueue_up_to, next_idea_slot, production_hold
+from shared.thumbnail_concept import concept_refusal
+from shared.thumbnail_concept import normalize as normalize_concept
 from shared.models import (
     CompetitorInsight,
     PerformanceLesson,
@@ -62,7 +65,30 @@ def _sub_niche_names(slug: str) -> list[str]:
     return [entry["name"] for entry in doc["sub_niches"]]
 
 
-def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_names: list[str] | None = None) -> dict:
+def _thumbnail_schema(styles: list[str]) -> dict:
+    """Spec 0023, requirement 1: the thumbnail concept is born with the idea. No `maxLength`:
+    the CLI returns an answer that overshoots one as empty output, so lengths are checked in
+    concept_refusal, which asks again with the reason (sample run finding S-1, A-8)."""
+    return {
+        "type": "object",
+        "properties": {
+            "focal_subject": {"type": "string", "description": "One sentence: the one figure, object, scene, number or chart the image shows - no real person's face, no logo, no text."},
+            "hook": {"type": "string", "description": "At most 3 words set in big type; shares at most one word with the title (articles and prepositions not counted)."},
+            "accent_word": {"type": "string", "description": "Exactly one word of the hook, drawn in the accent colour."},
+            "style": {"type": "string", "enum": styles, "description": "One of the channel's thumbnail styles."},
+        },
+        "required": ["focal_subject", "hook", "accent_word", "style"],
+        "additionalProperties": False,
+    }
+
+
+def _thumbnail_refusal(brief: dict, styles) -> str | None:
+    """Why this idea is refused for its thumbnail concept (spec 0023, requirement 1)."""
+    return concept_refusal(brief.get("thumbnail"), brief.get("title") or "", styles)
+
+
+def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_names: list[str] | None = None,
+                  styles: list[str] | None = None) -> dict:
     """`concept_names` / `sub_niche_names` narrow the choice for a channel with a concept
     list (spec 0013): only its unused concepts and its non-retired sub-niches. The enum only
     helps - _refusal checks the answer, since the CLI path does not enforce enums (plan R-5)."""
@@ -96,6 +122,7 @@ def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_n
             "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
             "hook_direction": {"type": "string", "description": "How the first 15 seconds opens the loop"},
             "not_a_repeat_reason": {"type": "string", "description": "How this differs in substance from recent briefs"},
+            "thumbnail": _thumbnail_schema(styles if styles is not None else list(load_look(slug).thumbnail.styles)),
             **extra,
         },
         "required": [
@@ -106,6 +133,7 @@ def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_n
             "title",
             "hook_direction",
             "not_a_repeat_reason",
+            "thumbnail",
             *extra,
         ],
         "additionalProperties": False,
@@ -298,6 +326,8 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
         # Spec 0017: a channel with actor rules may not repeat a recent main actor.
         actor_rules = load_actor_rules(channel.slug) if concepts is None else None
         recent = await recent_long_form(session, channel_id, ACTOR_WINDOW, now) if actor_rules is not None else None
+        # Spec 0023: the channel's thumbnail styles (look.yaml) - an idea's thumbnail concept picks one.
+        styles = list(load_look(channel.slug).thumbnail.styles)
 
     trend_context = await _recent_trend_context(channel.niche)
     policy_context = await _recent_policy_context()
@@ -320,22 +350,22 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
     concept = None
     if concepts is None and actor_rules is None:
         brief = await client.generate_json(
-            prompt=user_prompt, schema=_brief_schema(channel.slug), system=_system_prompt(channel.slug)
+            prompt=user_prompt, schema=_brief_schema(channel.slug, styles=styles), system=_system_prompt(channel.slug)
         )
         concept_source = brief["concept_source"]
     elif concepts is None:
-        schema = _brief_schema(channel.slug)
+        schema = _brief_schema(channel.slug, styles=styles)
         prompt = _recent_actors_context(recent) + user_prompt
         for attempt in (1, 2):
             brief = await client.generate_json(prompt=prompt, schema=schema, system=_system_prompt(channel.slug))
-            reason = _actor_refusal(brief, recent, actor_rules)
+            reason = _actor_refusal(brief, recent, actor_rules) or _thumbnail_refusal(brief, styles)
             if reason is None:
                 break
             logger.warning(
                 "idea_gen: channel %s idea refused (attempt %d of 2): main_actor=%r - %s",
                 channel.slug, attempt, brief.get("main_actor"), reason,
             )
-            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose a different main actor."
+            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose a different main actor or fix the thumbnail concept."
         else:
             # Requirement 2: at most one retry per trigger; the channel then waits for its next
             # scheduled idea slot (as spec 0013). Logged only - no Telegram message.
@@ -349,18 +379,18 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
         concept_source = brief["concept_source"]
     else:
         sub_niches = active_sub_niches(channel.slug)
-        schema = _brief_schema(channel.slug, [c.name for c in unused], [s["name"] for s in sub_niches])
+        schema = _brief_schema(channel.slug, [c.name for c in unused], [s["name"] for s in sub_niches], styles)
         prompt = _offer_context(unused, sub_niches) + user_prompt
         for attempt in (1, 2):
             brief = await client.generate_json(prompt=prompt, schema=schema, system=_system_prompt(channel.slug))
-            reason = _refusal(brief, concepts, unused, sub_niches)
+            reason = _refusal(brief, concepts, unused, sub_niches) or _thumbnail_refusal(brief, styles)
             if reason is None:
                 break
             logger.warning(
                 "idea_gen: channel %s idea refused (attempt %d of 2): concept=%r sub_niche=%r - %s",
                 channel.slug, attempt, brief.get("concept_anchor"), brief.get("sub_niche"), reason,
             )
-            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose again from the offered lists only."
+            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose again from the offered lists only, with a usable thumbnail concept."
         else:
             # Requirement 3: at most one retry per trigger; the channel then waits for the
             # next scheduled idea slot instead of starting a replacement at once. Logged only.
@@ -397,6 +427,9 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
                 concept_anchor=brief["concept_anchor"][:255],  # DB column cap - schema's maxLength=150 should keep this well clear, this is just a backstop
                 main_actor=((brief.get("main_actor") or "").strip()[:120] or None) if concept is None else None,
                 brief=brief_text,
+                # Spec 0023: NULL only for a channel without refusal rules whose answer had no usable
+                # concept - that video keeps the one-thumbnail path.
+                thumbnail_concept=normalize_concept(brief.get("thumbnail")) if _thumbnail_refusal(brief, styles) is None else None,
             )
         )
         session.add(
