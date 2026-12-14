@@ -141,7 +141,8 @@ class ImageClient:
         if not self._api_key:
             raise ImageFailed(f"no API key for IMAGE_PROVIDER={self.provider}")
         # Reserved before the request (raises ImageCapReached), given back when no image comes.
-        await self.ledger.reserve(self.price)
+        month = self.ledger.current_month()  # a refund goes back to the month it was booked to
+        await self.ledger.reserve(self.price, month)
         try:
             async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT_S, transport=self._transport) as client:
                 if self.provider == "gemini":
@@ -151,18 +152,18 @@ class ImageClient:
             _check_decodes(data)
             return data
         except ImageUnavailable:
-            await self.ledger.refund(self.price)
+            await self.ledger.refund(self.price, month)
             raise
         except httpx.HTTPError as exc:
-            await self.ledger.refund(self.price)
+            await self.ledger.refund(self.price, month)
             raise ImageFailed(f"{self.provider} image request failed: {exc!r}") from exc
         except Exception as exc:
             # A garbled answer (not JSON, not a dict, bad base64, bytes that are no image) is a
             # failed image like any other, never an error that stops production (review r1, M-1).
-            await self.ledger.refund(self.price)
+            await self.ledger.refund(self.price, month)
             raise ImageFailed(f"{self.provider} answered with no usable image: {exc!r}") from exc
         except BaseException:
-            await self.ledger.refund(self.price)
+            await self.ledger.refund(self.price, month)
             raise
 
     async def _gemini(self, client: httpx.AsyncClient, prompt: str) -> bytes:

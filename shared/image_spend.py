@@ -70,6 +70,11 @@ class ImageSpendLedger:
     def _month(self) -> str:
         return self._now().astimezone(timezone.utc).strftime("%Y-%m")
 
+    def current_month(self) -> str:
+        """The month a reservation made now is booked to; the caller hands it to `reserve` and
+        `refund` so a refund after midnight UTC gives back to the month it was taken from."""
+        return self._month()
+
     def _day(self) -> str:
         return self._now().astimezone(timezone.utc).strftime("%Y-%m-%d")
 
@@ -85,10 +90,10 @@ class ImageSpendLedger:
             )
         return Decimal(str(value)) if value is not None else Decimal("0")
 
-    async def reserve(self, price: Decimal) -> Decimal:
-        """Book `price` against this month, or raise ImageCapReached when it would pass the cap.
-        Returns the month's new total."""
-        month, cap, price = self._month(), self.cap(), _round_up(price)
+    async def reserve(self, price: Decimal, month: str | None = None) -> Decimal:
+        """Book `price` against `month` (default: this month), or raise ImageCapReached when it
+        would pass the cap. Returns the month's new total."""
+        month, cap, price = month or self._month(), self.cap(), _round_up(price)
         total = await self._reserve(month, price, cap)
         if total is None:
             spent = await self.total()
@@ -102,11 +107,12 @@ class ImageSpendLedger:
             await self._alert_70(month, total, cap)
         return total
 
-    async def refund(self, price: Decimal) -> None:
-        """Give back a reservation whose request brought no image."""
+    async def refund(self, price: Decimal, month: str | None = None) -> None:
+        """Give back a reservation whose request brought no image, to the month it was booked to
+        (review r1, Info-3a: a refund after midnight UTC must not lower the new month)."""
         stmt = (
             update(ImageSpendMonth)
-            .where(ImageSpendMonth.month == self._month())
+            .where(ImageSpendMonth.month == (month or self._month()))
             .values(total_usd=ImageSpendMonth.total_usd - _round_up(price))
         )
         async with self._session_factory() as session:

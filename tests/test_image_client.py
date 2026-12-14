@@ -38,13 +38,18 @@ class Ledger:
         self.reserved: list[Decimal] = []
         self.refunded: list[Decimal] = []
 
-    async def reserve(self, price):
+    def current_month(self):
+        return "2026-12"
+
+    async def reserve(self, price, month=None):
         if self.refuse:
             raise ImageCapReached("cap")
+        assert month == "2026-12"
         self.reserved.append(price)
         return price
 
-    async def refund(self, price):
+    async def refund(self, price, month=None):
+        assert month == "2026-12"  # back to the month it was booked to (review r1, Info-3a)
         self.refunded.append(price)
 
 

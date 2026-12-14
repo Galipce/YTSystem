@@ -115,6 +115,21 @@ async def test_refund_gives_a_reservation_back(session_factory, cap):
     assert await ledger.total() == Decimal("0.04")
 
 
+async def test_a_refund_after_midnight_goes_back_to_the_month_it_was_booked_to(session_factory, cap):
+    """Review r1, Info-3a: reserved at 23:59 UTC on the last day, refunded after midnight."""
+    clock = Clock(month=11, day=30, hour=23)
+    ledger = ImageSpendLedger(session_factory=session_factory, notify=Telegram(), now=clock)
+    month = ledger.current_month()
+    await ledger.reserve(Decimal("0.04"), month)
+    await ledger.reserve(Decimal("0.04"), month)
+    clock.now = datetime(2026, 12, 1, 0, 1, tzinfo=timezone.utc)
+    await ledger.reserve(Decimal("0.04"))  # the new month's first image
+    await ledger.refund(Decimal("0.04"), month)
+    assert await ledger.total() == Decimal("0.04")  # the new month keeps its own image
+    clock.now = datetime(2026, 11, 30, 23, 30, tzinfo=timezone.utc)
+    assert await ledger.total() == Decimal("0.04")  # November gave one back
+
+
 async def test_a_reached_cap_sends_one_message_a_day(session_factory, cap):
     # Verify: AC-6 — many refused images on one day, one message; the next day one more.
     cap(0.10)

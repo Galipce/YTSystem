@@ -59,13 +59,16 @@ class BudgetLedger:
     def __init__(self, budget: Decimal):
         self.budget, self.total = budget, Decimal("0")
 
-    async def reserve(self, price):
+    def current_month(self) -> str:
+        return "budget"  # one run, one budget
+
+    async def reserve(self, price, month=None):
         if self.total + price > self.budget:
             raise ImageCapReached(f"--budget ${self.budget} reached")
         self.total += price
         return self.total
 
-    async def refund(self, price):
+    async def refund(self, price, month=None):
         self.total -= price
 
 
