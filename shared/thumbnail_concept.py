@@ -14,6 +14,8 @@ owner's call at review.
 import re
 
 MAX_HOOK_WORDS = 3
+# Checked here, never as a schema maxLength: the CLI drops an answer that overshoots one (S-1).
+MAX_FOCAL_CHARS = 400
 MAX_SHARED_TITLE_WORDS = 1
 
 # Not counted when comparing the hook with the title (requirement 1).
@@ -64,6 +66,8 @@ def concept_refusal(concept, title: str, styles) -> str | None:
         return "no thumbnail concept (focal_subject, hook, accent_word, style)"
     if len(c["focal_subject"]) < 3:
         return "thumbnail concept has no focal subject"
+    if len(c["focal_subject"]) > MAX_FOCAL_CHARS:
+        return f"thumbnail focal subject is {len(c['focal_subject'])} characters (at most {MAX_FOCAL_CHARS}, one sentence)"
     hook_words = words(c["hook"])
     if not hook_words:
         return "thumbnail hook is empty"

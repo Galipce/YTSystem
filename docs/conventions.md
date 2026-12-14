@@ -125,6 +125,10 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - A script that runs against a database before its migration must not `select(<Entity>)` — every
   new mapped column is in the SELECT and Postgres refuses the query; select named columns — from
   plan 0023 (review r1, H-1).
+- The Claude CLI's `--json-schema` returns an answer that breaks a schema constraint (e.g. a
+  `maxLength` the model overshoots) as empty output ("no output", claude_text 503), not as an error
+  naming the field, and tests fake the CLI so they never see it: keep such limits out of the schema,
+  check them in code and ask again with the reason — from plan 0023 (sample run, S-1).
 
 ## Enforced by tooling
 - `scripts/check`: the whole pytest suite in Docker, with networking disabled (no test can call a

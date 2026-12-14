@@ -25,6 +25,7 @@ def test_a_usable_concept_passes():
         ("a string", "no thumbnail concept"),
         ({"hook": "x"}, "no thumbnail concept"),
         (concept(focal_subject=" "), "no focal subject"),
+        (concept(focal_subject="a" * 401), "401 characters"),
         (concept(hook=""), "hook is empty"),
         (concept(hook="Your Clock Is LYING", accent_word="LYING"), "4 words"),
         (concept(accent_word="TRUTH"), "not in the hook"),
@@ -73,3 +74,24 @@ def test_a_number_inside_a_longer_number_does_not_count():
     # "4" on the thumbnail is not proven by "$4B" or "2024" in the script
     assert honesty_problems(["4 REASONS"], [], "They lost $4B in 2024.") == ["number '4' is not in the script"]
     assert honesty_problems(["4 REASONS"], [], "There are 4 reasons.") == []
+
+
+def test_a_long_but_usable_focal_subject_passes():
+    """S-1: a ~250-character description (what Claude writes) is fine; only a runaway one is refused."""
+    long = "A single glossy silicon chip tilted toward the viewer, a steep downward price curve cutting " \
+           "across its surface, a cracked price tag beside it and a cool blue glow on a dark background " \
+           "behind it, lit from the left."
+    assert 200 < len(long) <= 400
+    assert concept_refusal(concept(focal_subject=long), "Why Stress Bends Your Sense of Time", STYLES) is None
+
+
+def test_the_concept_schema_sent_to_claude_has_no_length_constraint():
+    """S-1 (sample run, A-8): the Claude CLI returns an answer that overshoots a schema maxLength as
+    empty output; lengths are checked in concept_refusal instead, nested in the idea brief too."""
+    import json
+
+    from services.idea_gen.generator import _brief_schema, _thumbnail_schema
+
+    assert "maxLength" not in json.dumps(_thumbnail_schema(list(STYLES)))
+    thumbnail = _brief_schema("mind_patterns", styles=list(STYLES))["properties"]["thumbnail"]
+    assert "maxLength" not in json.dumps(thumbnail)

@@ -66,13 +66,15 @@ def _sub_niche_names(slug: str) -> list[str]:
 
 
 def _thumbnail_schema(styles: list[str]) -> dict:
-    """Spec 0023, requirement 1: the thumbnail concept is born with the idea."""
+    """Spec 0023, requirement 1: the thumbnail concept is born with the idea. No `maxLength`:
+    the CLI returns an answer that overshoots one as empty output, so lengths are checked in
+    concept_refusal, which asks again with the reason (sample run finding S-1, A-8)."""
     return {
         "type": "object",
         "properties": {
-            "focal_subject": {"type": "string", "maxLength": 200, "description": "The one figure, object, scene, number or chart the image shows - no real person's face, no logo, no text."},
-            "hook": {"type": "string", "maxLength": 40, "description": "At most 3 words set in big type; shares at most one word with the title (articles and prepositions not counted)."},
-            "accent_word": {"type": "string", "maxLength": 20, "description": "Exactly one word of the hook, drawn in the accent colour."},
+            "focal_subject": {"type": "string", "description": "One sentence: the one figure, object, scene, number or chart the image shows - no real person's face, no logo, no text."},
+            "hook": {"type": "string", "description": "At most 3 words set in big type; shares at most one word with the title (articles and prepositions not counted)."},
+            "accent_word": {"type": "string", "description": "Exactly one word of the hook, drawn in the accent colour."},
             "style": {"type": "string", "enum": styles, "description": "One of the channel's thumbnail styles."},
         },
         "required": ["focal_subject", "hook", "accent_word", "style"],
