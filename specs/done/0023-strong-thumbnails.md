@@ -1,6 +1,6 @@
 # Spec 0023 — Strong thumbnails: a focal image, a short hook, three variants per long-form video
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0023-plan.md`
 - Self-critique: done
@@ -97,30 +97,30 @@ picks the frame), running the A/B test automatically, and changing videos alread
 - Volume: about 2 long-form videos a day across both channels → about 6 variants a day.
 
 ## Acceptance criteria
-- [ ] AC-1 — A long-form idea made after the deploy carries a focal subject, a hook of at most 3 words with one accent word, and a style; the hook shares at most one word with the title; an idea without a usable concept is refused and the next idea is tried.
-- [ ] AC-2 — A new long-form video has three 1280×720 variants that differ in focal image or framing and in hook or layout; nothing is drawn in the bottom-right duration area.
-- [ ] AC-3 — Every number and proper name on an offered variant appears verbatim in the video's script; a variant that fails is made again once, then replaced by a fallback, and the card still shows three.
-- [ ] AC-4 — A real person appears only in a licensed photo whose source and credit are recorded with the video and whose credit line is in the uploaded description; with no licensed photo the variant does not show the person; no variant contains a generated likeness of a real person or a company logo.
-- [ ] AC-5 — Mind Patterns variants are non-photographic illustration and Delta Ledger variants follow the editorial look, each matching the owner-approved samples; the channel audit shows no shared thumbnail style.
-- [ ] AC-6 — When the image service fails, refuses or the cap is reached, the variant is made as a fallback, marked "fallback" on the review card, and the video's production continues; a reached cap sends one owner message per day.
-- [ ] AC-7 — Image-model spend stops at the US$10 monthly cap and appears with the existing spend figures.
-- [ ] AC-8 — The review card shows the three variants with the first selected; selecting another moves the mark and survives a reload; each variant downloads at full size; the controls work by keyboard and carry the labels in User experience.
-- [ ] AC-9 — The upload sets the selected variant as the long-form video's thumbnail; a Short gets no custom thumbnail.
-- [ ] AC-10 — A video published, scheduled, approved or in review at the deploy keeps its thumbnail and shows its one thumbnail without a selector.
-- [ ] AC-11 — The owner's approval of the rendered samples (three topics × three variants per channel) is recorded before the deploy.
+- [x] AC-1 — A long-form idea made after the deploy carries a focal subject, a hook of at most 3 words with one accent word, and a style; the hook shares at most one word with the title; an idea without a usable concept is refused and the next idea is tried.
+- [x] AC-2 — A new long-form video has three 1280×720 variants that differ in focal image or framing and in hook or layout; nothing is drawn in the bottom-right duration area.
+- [x] AC-3 — Every number and proper name on an offered variant appears verbatim in the video's script; a variant that fails is made again once, then replaced by a fallback, and the card still shows three.
+- [x] AC-4 — A real person appears only in a licensed photo whose source and credit are recorded with the video and whose credit line is in the uploaded description; with no licensed photo the variant does not show the person; no variant contains a generated likeness of a real person or a company logo.
+- [x] AC-5 — Mind Patterns variants are non-photographic illustration and Delta Ledger variants follow the editorial look, each matching the owner-approved samples; the channel audit shows no shared thumbnail style.
+- [x] AC-6 — When the image service fails, refuses or the cap is reached, the variant is made as a fallback, marked "fallback" on the review card, and the video's production continues; a reached cap sends one owner message per day.
+- [x] AC-7 — Image-model spend stops at the US$10 monthly cap and appears with the existing spend figures.
+- [x] AC-8 — The review card shows the three variants with the first selected; selecting another moves the mark and survives a reload; each variant downloads at full size; the controls work by keyboard and carry the labels in User experience.
+- [x] AC-9 — The upload sets the selected variant as the long-form video's thumbnail; a Short gets no custom thumbnail.
+- [x] AC-10 — A video published, scheduled, approved or in review at the deploy keeps its thumbnail and shows its one thumbnail without a selector.
+- [x] AC-11 — The owner's approval of the rendered samples (three topics × three variants per channel) is recorded before the deploy.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
 |---|---|
-| Spec revisions | |
-| Fix rounds | |
-| Review findings: real / noise / deferred | |
-| Regressions introduced | |
-| Bugs escaped to production | |
+| Spec revisions | 0 after approval (changes went through plan amendments A-1..A-10) |
+| Fix rounds | 5 (fix-4 and fix-5 after R-06 analyses; root cause: channel rules held by prompt or schema, not code - A-8, A-10) |
+| Review findings: real / noise / deferred | 13 / 5 / 6 (review r1-r6, sample run S-1, VERIFY r1-r2; plus 2 owner sample-feedback changes, A-9; deferred B-35..B-40) |
+| Regressions introduced | 0 known (VERIFY r2 regression run 133 passed) |
+| Bugs escaped to production | 0 at ship (not yet deployed) |
