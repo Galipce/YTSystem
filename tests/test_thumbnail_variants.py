@@ -231,6 +231,23 @@ async def test_no_image_makes_a_fallback_and_the_rest_carry_on(tmp_path, error):
     assert _img(tmp_path, 2).size == (1280, 720)
 
 
+@pytest.mark.parametrize("fallback", [
+    None, {"kind": "shape"}, {"kind": "chart"}, {"kind": "chart", "direction": "sideways"},
+    {"kind": "number"}, {"kind": "split", "left": "Claim"},
+])
+def test_a_fallback_without_a_declared_direction_draws_no_trend(fallback):
+    """Review r1, M-2: a rise or fall chart only with the direction the variant spec declared."""
+    fb = thumb._fallback_from(fallback, "delta_ledger")
+    assert fb.kind == "shape"
+
+
+@pytest.mark.parametrize("direction", ["up", "down"])
+def test_a_declared_direction_is_drawn_as_declared(direction):
+    assert thumb._fallback_from({"kind": "chart", "direction": direction}, "delta_ledger").direction == direction
+    fb = thumb._fallback_from({"kind": "number", "direction": direction}, "delta_ledger")
+    assert (fb.kind, fb.direction) == ("chart", direction)
+
+
 async def test_a_failed_claude_request_still_gives_three_fallbacks(tmp_path):
     images = Images()
     variants = await make(video(), LLM(RuntimeError("claude down")), images=images, tmp_path=tmp_path)

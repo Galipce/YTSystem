@@ -361,15 +361,18 @@ def _guarded_prompt(look, image_prompt: str, names) -> str:
 
 
 def _fallback_from(spec: dict | None, slug: str) -> Fallback:
+    """A rise or fall chart only with the direction the checked variant spec declared; anything
+    else is the channel's neutral shape - a fallback never tells a trend the story may not
+    (review r1, M-2)."""
     spec = spec or {}
     kind = spec.get("kind") if spec.get("kind") in FALLBACK_KINDS else "shape"
+    direction = spec.get("direction") if spec.get("direction") in ("up", "down") else None
     if slug == "mind_patterns" or kind == "shape":
-        return Fallback("shape") if slug == "mind_patterns" else Fallback("chart", direction="down")
-    fb = Fallback(kind, number=str(spec.get("number") or "").strip(),
-                  direction="up" if spec.get("direction") == "up" else "down",
+        return Fallback("shape")
+    fb = Fallback(kind, number=str(spec.get("number") or "").strip(), direction=direction or "down",
                   left=str(spec.get("left") or "").strip(), right=str(spec.get("right") or "").strip())
-    if (kind == "number" and not fb.number) or (kind == "split" and not (fb.left and fb.right)):
-        return Fallback("chart", direction=fb.direction)
+    if kind == "chart" or (kind == "number" and not fb.number) or (kind == "split" and not (fb.left and fb.right)):
+        return Fallback("chart", direction=direction) if direction else Fallback("shape")
     return fb
 
 
