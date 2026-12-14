@@ -355,7 +355,8 @@ def _guarded_prompt(look, image_prompt: str, names) -> str:
     every declared name removed (no likeness, no logo - AC-4), and the guard."""
     text = " ".join((image_prompt or "").split())
     for name in sorted({n.strip() for n in names if n and n.strip()}, key=len, reverse=True):
-        text = re.sub(re.escape(name), "", text, flags=re.IGNORECASE)
+        # whole words only: a declared "Apple" never turns "pineapple" into "pine" (review r1, Info-3b)
+        text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", "", text, flags=re.IGNORECASE)
     text = " ".join(text.split())
     return f"{look.image_style} Subject: {text} {IMAGE_GUARD}"
 

@@ -165,6 +165,14 @@ async def test_a_concept_hook_with_an_unspoken_number_never_reaches_a_fallback(t
 
 # --- AC-4 -------------------------------------------------------------------------------------
 
+def test_a_declared_name_is_removed_as_a_whole_word_only():
+    """Review r1, Info-3b: "Apple" leaves "pineapple" whole; "Qualcomm's" still loses the name."""
+    look = SimpleNamespace(image_style="Style.")
+    sent = thumb._guarded_prompt(look, "Apple and Qualcomm's chip beside a pineapple", ["Apple", "Qualcomm"])
+    assert "pineapple" in sent
+    assert "Apple" not in sent and "Qualcomm" not in sent
+
+
 async def test_the_image_prompt_carries_the_guard_and_no_names(tmp_path):
     images = Images()
     await make(video(), LLM([spec(prompt="Qualcomm's modem chip next to an Apple phone", names=["Qualcomm", "Apple"]),
