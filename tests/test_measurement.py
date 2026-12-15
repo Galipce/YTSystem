@@ -1,6 +1,6 @@
 """Spec 0021 - the fixed window, thresholds and decision rule (AC-1, AC-5)."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
@@ -69,3 +69,35 @@ def test_statuses_and_median():
     s = m.statuses(_metrics(ctr=None))
     assert s["ctr"] == m.NO_DATA and s["impressions"] == m.MET
     assert all(v == m.NO_DATA for v in m.statuses(_metrics(count=0)).values())
+
+
+# --- Spec 0024 (Requirement 1): the window restarts on the first Monday after the deploy ------
+
+
+@pytest.mark.parametrize(
+    "deploy_day, start",
+    [
+        (date(2026, 12, 21), date(2026, 12, 28)),  # a Monday deploy: 00:00 is past, so the next Monday
+        (date(2026, 12, 16), date(2026, 12, 21)),  # a Wednesday deploy
+        (date(2026, 12, 20), date(2026, 12, 21)),  # a Sunday deploy: the very next day
+    ],
+)
+def test_the_window_restarts_on_the_first_monday_after_the_deploy(deploy_day, start):
+    assert m.restart_start(deploy_day) == start and start.weekday() == 0
+    w = m.Window(start=start, restarted_from=m.WINDOW_START, reason=m.RESTART_REASON, recorded_on=deploy_day)
+    assert w.end == start + timedelta(weeks=8) - timedelta(days=1) and w.end.weekday() == 6
+    assert w.report_day == w.end + timedelta(days=1)
+    assert w.week_of(start - timedelta(days=1)) == 0 and w.week_of(start) == 1 and w.week_of(w.end) == 8
+    assert not w.in_window(deploy_day)  # published before the restart: not judged
+    assert w.in_judged_weeks(start) and not w.in_judged_weeks(start + timedelta(weeks=6))
+    assert w.completed_weeks(start + timedelta(weeks=1)) == 1
+    assert "Window restarted" in w.restart_note() and m.RESTART_REASON in w.restart_note()
+
+
+def test_a_restart_moves_only_the_dates():
+    # Thresholds, the decision rule and the judged-video definition stay as spec 0021 wrote them.
+    test_window_constants_match_spec()
+    assert len(m.THRESHOLDS) == 4 and len(m.DECISION_RULE) == 4
+    assert m.ORIGINAL.start == m.WINDOW_START and m.ORIGINAL.end == m.WINDOW_END
+    assert m.ORIGINAL.report_day == m.REPORT_DAY and m.ORIGINAL.restart_note() is None
+    assert m.week_of(date(2026, 12, 21)) == m.ORIGINAL.week_of(date(2026, 12, 21)) == 2

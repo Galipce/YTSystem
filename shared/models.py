@@ -108,6 +108,8 @@ class Video(Base):
     thumbnail_concept: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0023: idea_gen {focal_subject, hook, accent_word, style}; NULL = made before 0023 (one thumbnail, no selector)
     thumbnail_variants: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0023: thumbnail_gen [{path, hook, accent_word, layout, framing, fallback, image_source, credit}], three for a long-form video
     thumbnail_selected: Mapped[int | None] = mapped_column(Integer, nullable=True)  # spec 0023: index into thumbnail_variants the owner picked at review (0 = first, the default); thumbnail_path follows it
+    search_term: Mapped[str | None] = mapped_column(String(120), nullable=True)  # spec 0024: the search term the idea targets and the long-form title leads with; NULL = written before 0024 (old title rules apply)
+    search_demand: Mapped[str | None] = mapped_column(String(16), nullable=True)  # spec 0024: shared.search_demand - "found" | "not_found" (3 attempts failed) | "not_checked" (suggestion source did not answer)
     metadata_titles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{text, rationale}] A/B title variants
     metadata_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen output
     metadata_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: search tags
@@ -410,9 +412,13 @@ class ScorecardSend(Base):
     without a delivered row is sent on the next daily run (AC-8)."""
 
     __tablename__ = "scorecard_sends"
-    __table_args__ = (UniqueConstraint("week", "kind", name="uq_scorecard_sends_week_kind"),)
+    __table_args__ = (UniqueConstraint("window_start", "week", "kind", name="uq_scorecard_sends_window_week_kind"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Spec 0024: the window this send belongs to (rows sent before the restart: 2026-12-14), so
+    # the restarted window's week 1 is not blocked by the original window's week 1.
+    window_start: Mapped[date] = mapped_column(Date, nullable=False, default=date(2026, 12, 14),
+                                               server_default="2026-12-14")
     week: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-8, the last completed window week
     kind: Mapped[str] = mapped_column(String(8), nullable=False)  # "weekly" | "final"
     payload: Mapped[dict] = mapped_column(JSON, nullable=False)
@@ -421,3 +427,48 @@ class ScorecardSend(Base):
     # a week whose row is not delivered is sent again on the next daily run.
     delivered: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MeasurementWindow(Base):
+    """Spec 0024 (Requirement 1): a restart of the spec 0021 measurement window. Migration 0039
+    inserts the row on the deploy day; `start` is the first Monday after it. No row = the
+    original window (2026-12-14). Only dates move: thresholds and the rule stay in code."""
+
+    __tablename__ = "measurement_windows"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    start: Mapped[date] = mapped_column(Date, nullable=False, unique=True)
+    reason: Mapped[str] = mapped_column(Text, nullable=False)
+    recorded_on: Mapped[date] = mapped_column(Date, nullable=False)  # the deploy day (Europe/Istanbul)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SubNichePlaylist(Base):
+    """Spec 0024 (Requirement 10): a sub-niche's playlist created by an approved channel-change
+    list. The uploader reads this first, then the sub_niches.yaml `playlist_id` (the yaml ships
+    inside the image, so a playlist made at runtime cannot live there)."""
+
+    __tablename__ = "sub_niche_playlists"
+    __table_args__ = (UniqueConstraint("channel_id", "sub_niche", name="uq_sub_niche_playlists_channel_sub_niche"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("channels.id"), nullable=False, index=True)
+    sub_niche: Mapped[str] = mapped_column(String(128), nullable=False)
+    playlist_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChannelChangeProposal(Base):
+    """Spec 0024 (Requirement 12): the exact playlist and keyword changes for one channel, shown
+    to the owner before anything reaches YouTube. `payload` holds the list (and each item's
+    `done` flag once applied); status waiting -> approved -> applied, or waiting -> declined."""
+
+    __tablename__ = "channel_change_proposals"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("channels.id"), nullable=False, index=True)
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="waiting")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -625,6 +625,21 @@ class YouTubeClient:
         count = items[0].get("statistics", {}).get("subscriberCount")
         return int(count) if count is not None else None
 
+    async def get_retention_curve(self, video_id: str, start_date: str, end_date: str) -> list[tuple[float, float]]:
+        """Spec 0024 (Requirement 7): [(elapsedVideoTimeRatio, audienceWatchRatio)] for one video,
+        sorted by position - YouTube reports a point every 1% of the video's length, not per
+        second. Empty = no retention data yet. Analytics API: read-only, not Data API quota."""
+        rows = await self._report_rows(
+            "audienceWatchRatio", video_id, start_date, end_date, dimensions="elapsedVideoTimeRatio"
+        )
+        points = []
+        for row in rows:
+            ratio, watch = row.get("elapsedVideoTimeRatio"), row.get("audienceWatchRatio")
+            if ratio is None or watch is None:
+                continue
+            points.append((float(ratio), float(watch)))
+        return sorted(points)
+
     async def get_video_privacy(self, video_ids: list[str]) -> dict[str, str]:
         """{video_id: privacyStatus}; a deleted video is simply absent."""
         statuses: dict[str, str] = {}

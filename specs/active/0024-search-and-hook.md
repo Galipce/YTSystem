@@ -1,6 +1,6 @@
 # Spec 0024 — Search-first topics and titles, a number-first opening, audio language and channel hygiene
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0024-plan.md`
 - Self-critique: done
