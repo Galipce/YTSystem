@@ -5,6 +5,14 @@
 # (docs/testing.md, Evidence policy), asserts on the real output and exit code, and is deleted.
 # Exit 0 = all scenarios pass, exit 1 = at least one failed. Runs in CI next to doctor.
 set -u
+# Hermetic (spec 0021): git's repository variables — exported to hooks in a linked worktree — would
+# point every fixture command at the caller's repository; the host and ANEW variables would steer
+# doctor. All cleared before anything else. Then: no selftest inside a selftest.
+for v in $(git rev-parse --local-env-vars 2>/dev/null) GIT_WORK_TREE; do unset "$v"; done
+unset ANEW_BASE_REF ANEW_TARGET_REF ANEW_DESCRIPTION_FILE GITHUB_BASE_REF GITHUB_EVENT_PATH \
+  CI_MERGE_REQUEST_TARGET_BRANCH_NAME BITBUCKET_PR_DESTINATION_BRANCH SYSTEM_PULLREQUEST_TARGETBRANCH
+if [ -n "${ANEW_SELFTEST_ACTIVE:-}" ]; then echo "selftest: selftest inside selftest — refused" >&2; exit 2; fi
+ANEW_SELFTEST_ACTIVE=1; export ANEW_SELFTEST_ACTIVE
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 passed=0
 failed=0
@@ -297,6 +305,11 @@ mkdir -p "$W"
 git -C "$W" init -q
 git -C "$W" config core.autocrlf false   # the fixture is throwaway: no line-ending conversion noise
 git -C "$W" config core.safecrlf false
+# The base runs under the four human gates (spec 0019, plan check H-1, L-1): the Approvals line is
+# replaced, or added, so every case below behaves as before; "auto gates" sets the rule per case.
+if grep -q '^\*\*Approvals:' "$W/AGENTS.md"; then sed 's/^\*\*Approvals:.*/**Approvals: human**/' "$W/AGENTS.md" > "$W/.a"
+else { cat "$W/AGENTS.md"; echo '**Approvals: human**'; } > "$W/.a"; fi
+mv "$W/.a" "$W/AGENTS.md"
 git -C "$W" add -A
 git -C "$W" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm fixture
 BASE=$(git -C "$W" rev-parse HEAD)
@@ -480,6 +493,7 @@ doctor --strict;   exits 0 "a missing map name stays a WARN under --strict"
 NG="$TMP/no[git]*"   # glob characters in ROOT are never a pattern
 rm -rf "$NG"; cp -R "$W" "$NG"; rm -rf "$NG/.git"
 run env GIT_CEILING_DIRECTORIES="$TMP" sh "$NG/scripts/doctor"   # no outer repo either
+hasnt "git refuses" "no repository at all: no safe.directory gate (spec 0021)"
 has "names \`test_absent_name\`" "without git: a missing name → WARN"
 hasnt "\`test_present_one\`" "without git: a name in a file is held"
 hasnt "\`sample_test.txt\`" "without git: a basename is held"
@@ -744,6 +758,206 @@ mkplan() { n=$1; a=$2; shift 2; put "specs/plans/$n-plan.md" "# Plan $n — demo
   "## Build evidence" "$@"; }
 GREEN="- CHECK GREEN (full, 1 steps, 1 s) @$BASE"
 
+# --- host-neutral (spec 0021): the comparison branch on any git host, or none. A bare repository is
+# the shared remote; $H is a full clone of it. No host variable is set unless a case sets one. ---
+echo "== host-neutral (spec 0021) =="
+reset
+HB="$TMP/hn.git"; H="$TMP/hn"
+git init -q --bare "$HB"
+git -C "$W" push -q "$HB" HEAD:refs/heads/main
+git -C "$HB" symbolic-ref HEAD refs/heads/main
+git clone -q -c core.autocrlf=false "$HB" "$H" 2>/dev/null
+git -C "$H" config core.autocrlf false; git -C "$H" config core.safecrlf false
+git -C "$H" config user.name selftest; git -C "$H" config user.email selftest@example.invalid
+hput()    { mkdir -p "$(dirname "$H/$1")"; f=$1; shift; printf '%s\n' "$@" > "$H/$f"; }
+hcommit() { git -C "$H" add -A; git -C "$H" commit -qm "$1"; }
+hdoc()    { run sh "$H/scripts/doctor" "$@"; }
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' '- [x] AC-1 — x'; hcommit "ship 0004"
+git -C "$H" push -q origin main
+git -C "$H" checkout -q -b feat
+# AC-2: a shipped spec changed on a branch, no host variable — caught against the remote's default
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' '- [x] AC-1 — x' 'edited'; hcommit "edit shipped"
+hdoc --strict;     exits 1 "no host: a committed edit to a shipped spec on a branch, under --strict"
+has "FAIL  shipped spec changed: specs/done/0004-old.md" "… caught against the remote's default branch"
+run env ANEW_BASE_REF=HEAD sh "$H/scripts/doctor" --strict
+hasnt "shipped spec changed" "ANEW_BASE_REF names the base: HEAD sees no committed edit"
+git -C "$H" reset -q --hard HEAD~1
+hput specs/done/0030-new.md '# Spec 0030' '- Status: Shipped' '- [ ] AC-1 — x'
+run env GITHUB_BASE_REF=main sh "$H/scripts/doctor"
+has "unchecked criterion in a new ship: specs/done/0030-new.md AC-1" "an untracked new ship is judged against a merge-base too (not only HEAD)"
+rm -f "$H/specs/done/0030-new.md"
+# AC-5: the host's target branch, not the default — origin/release holds 0008, origin/main does not
+git -C "$H" checkout -q -b release main
+hput specs/active/0008-paging.md '# Spec 0008' '- Status: Draft'; hcommit "0008 on release"
+git -C "$H" push -q origin release; git -C "$H" checkout -q feat
+hput specs/active/0008-export.md '# Spec 0008' '- Status: Draft'; hcommit "0008 here"
+for hv in GITHUB_BASE_REF CI_MERGE_REQUEST_TARGET_BRANCH_NAME BITBUCKET_PR_DESTINATION_BRANCH SYSTEM_PULLREQUEST_TARGETBRANCH; do
+  val=release; [ "$hv" = SYSTEM_PULLREQUEST_TARGETBRANCH ] && val=refs/heads/release
+  run env "$hv=$val" sh "$H/scripts/doctor" --strict
+  has "FAIL  spec number 0008: specs/active/0008-export.md here, specs/active/0008-paging.md on origin/release" "$hv=$val: the target is origin/release"
+done
+hdoc;              hasnt "spec number 0008" "no host variable: the default branch, which has no 0008"
+git -C "$H" reset -q --hard HEAD~1
+# AC-3: a number the default branch took after this branch began, no host variable
+git -C "$H" checkout -q main
+hput specs/active/0007-paging.md '# Spec 0007' '- Status: Draft'; hcommit "0007 on main"
+git -C "$H" push -q origin main; git -C "$H" checkout -q feat
+hput specs/active/0007-export.md '# Spec 0007' '- Status: Draft'; hcommit "0007 here"
+hdoc --strict;     exits 1 "no host: a number the default branch took, under --strict"
+has "FAIL  spec number 0007: specs/active/0007-export.md here, specs/active/0007-paging.md on origin/main" "… caught on origin/main"
+run env CI_MERGE_REQUEST_TARGET_BRANCH_NAME=main sh "$H/scripts/doctor" --strict
+has "FAIL  spec number 0007: specs/active/0007-export.md here, specs/active/0007-paging.md on origin/main" "GitLab's target variable reads the same"
+git -C "$H" remote set-head origin -d
+hdoc --strict;     has "FAIL  spec number 0007" "without origin/HEAD: origin/main"
+# the remote's choice, as scripts/number makes it: the only remote, whatever its name
+git -C "$H" remote rename origin upstream
+hdoc --strict;     has "specs/active/0007-paging.md on upstream/main" "one remote not named origin: its default branch"
+git -C "$H" remote add other "$HB"
+hdoc --strict;     exits 1 "several remotes, none origin: no comparison, under --strict"
+has "no comparison branch: several remotes, none named origin" "… naming the cause"
+git -C "$H" remote remove other; git -C "$H" remote rename upstream origin
+# AC-4: nothing to compare with is never a pass while there is a remote, or a ref named
+git -C "$H" update-ref -d refs/remotes/origin/main; git -C "$H" update-ref -d refs/remotes/origin/release
+hdoc --strict;     exits 1 "a remote without main, master or HEAD, under --strict"
+has "FAIL  no comparison branch: no origin/HEAD, origin/main or origin/master" "… says so, naming the refs"
+hdoc;              exits 0 "… only warns without --strict"; has "WARN  no comparison branch" "… as a WARN"
+run env ANEW_BASE_REF=HEAD sh "$H/scripts/doctor" --strict
+exits 1 "ANEW_BASE_REF set, a remote, no comparison branch, under --strict"; has "number check skipped — no comparison branch" "… the number check is said to be skipped"
+git -C "$H" fetch -q origin
+run env ANEW_TARGET_REF=origin/nosuch sh "$H/scripts/doctor" --strict
+exits 1 "a named target that is not a commit, under --strict"
+has "FAIL  number check skipped — target ref 'origin/nosuch' cannot be resolved" "… no fallthrough to the default branch"
+reset; doctor --strict
+exits 0 "no remote: no comparison only warns, even under --strict"; has "WARN  no comparison branch: no shared remote" "… and is said"
+doctor_ref nosuch-ref --strict
+exits 1 "no remote, an explicit ANEW_TARGET_REF that is not a commit, under --strict"
+run sh -c 'ANEW_BASE_REF=nosuch; export ANEW_BASE_REF; exec sh "$0" --strict' "$W/scripts/doctor"
+exits 1 "no remote, an explicit ANEW_BASE_REF that is not a commit, under --strict"
+has "immutability check skipped — base ref 'nosuch' cannot be resolved" "… named"
+git clone -q -c core.autocrlf=false --depth 1 "file://$HB" "$TMP/hs" 2>/dev/null
+run sh "$TMP/hs/scripts/doctor" --strict
+exits 1 "a depth-1 clone of the default branch, under --strict"; has "shallow clone" "… says it cannot compare"
+git -C "$H" checkout -q -b side main~1
+hput notes.md side; hcommit side; git -C "$H" push -q origin side; git -C "$H" checkout -q feat
+git clone -q -c core.autocrlf=false --depth 1 --no-single-branch --branch side "file://$HB" "$TMP/hd" 2>/dev/null
+run sh "$TMP/hd/scripts/doctor" --strict
+exits 1 "diverged branches fetched at depth 1, under --strict"; has "no merge-base of HEAD and origin/main" "… no merge-base, said"
+run env GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 sh "$H/scripts/doctor" --strict
+exits 1 "git refusing the work tree, under --strict"; has "git refuses this work tree" "… is a gate"; has "safe.directory" "… naming safe.directory"
+# on the default branch itself: the last commit against its parent
+git -C "$H" checkout -q main
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' '- [x] AC-1 — x' 'edited on main'; hcommit "edit on main"
+git -C "$H" push -q origin main
+hdoc --strict;     exits 1 "on the default branch, a committed edit to a shipped spec, under --strict"
+has "FAIL  shipped spec changed: specs/done/0004-old.md" "… caught against HEAD^"
+# AC-7: the request description as a file, any host
+reset; printf '%s\n' 'Evidence: CHECK GREEN (fast, 2 steps, 4 s)' > "$TMP/desc.txt"
+run env ANEW_DESCRIPTION_FILE="$TMP/desc.txt" sh "$W/scripts/doctor"
+has "WARN  fast output cited as evidence: the request description" "a description file citing only fast output warns"
+printf '%s\n' 'CHECK GREEN (fast, 2 steps, 4 s) · CHECK GREEN (full, 5 steps, 90 s)' > "$TMP/desc.txt"
+run env ANEW_DESCRIPTION_FILE="$TMP/desc.txt" sh "$W/scripts/doctor"
+hasnt "the request description" "… with full output next to it: no finding"
+run env ANEW_DESCRIPTION_FILE="$TMP/nosuch.txt" sh "$W/scripts/doctor"
+has "WARN  ANEW_DESCRIPTION_FILE names no file" "a description file that is missing is said"
+
+# --- scripts/ci (spec 0021): stubs for doctor, selftest and check report their arguments and
+# environment; the real ci runs them. ---
+echo "== scripts/ci =="
+CI="$TMP/ci"; mkdir -p "$CI/scripts"; cp "$ROOT/scripts/ci" "$CI/scripts/ci"
+for s in doctor selftest check; do
+  printf '%s\n' '#!/bin/sh' "echo \"$s-args: \$* target=\${ANEW_TARGET_REF-unset} base=\${ANEW_BASE_REF-unset} desc=\${ANEW_DESCRIPTION_FILE-unset}\"" "exit \${STUB_$s:-0}" > "$CI/scripts/$s"
+done
+git -C "$CI" init -q; git -C "$CI" add -A; git -C "$CI" -c user.name=selftest -c user.email=selftest@example.invalid commit -qm one
+git -C "$CI" -c user.name=selftest -c user.email=selftest@example.invalid commit -q --allow-empty -m two
+run sh "$CI/scripts/ci"
+exits 0 "ci: every step green"; has "ci: doctor ok" "… doctor ran"; has "doctor-args: --strict" "… with --strict"
+has "ci: selftest ok" "… selftest ran"; has "ci: check skipped (no scripts/check.conf — pre-bootstrap)" "… check skipped before bootstrap"
+has "ci: green (3 steps)" "… and the result line"
+run env STUB_doctor=1 sh "$CI/scripts/ci"
+exits 1 "ci: a failing doctor"; has "ci: FAIL — doctor" "… named in the result"; has "ci: selftest ok" "… and the later steps still ran"
+printf '%s\n' 'step: x' > "$CI/scripts/check.conf"
+run env STUB_check=1 sh "$CI/scripts/ci" check
+exits 1 "ci check: a failing check"; has "ci: FAIL — check" "… named"; hasnt "doctor-args" "step arguments run only those steps"
+rm -f "$CI/scripts/check.conf"
+run sh "$CI/scripts/ci" --nosuch;        exits 2 "ci: an unknown argument"; has "usage: scripts/ci" "… prints the usage"
+run sh "$CI/scripts/ci" --base nosuch;   exits 2 "ci: --base that is not a commit"
+run sh "$CI/scripts/ci" --description "$TMP/nosuch.txt"; exits 2 "ci: --description that is not a file"
+run env ANEW_BASE_REF=elsewhere sh "$CI/scripts/ci" --base HEAD~1 doctor
+has "target=HEAD~1 base=unset" "ci --base: the comparison branch, an exported ANEW_BASE_REF set aside"
+printf '%s\n' 'x' > "$TMP/d.txt"
+run sh "$CI/scripts/ci" --description "$TMP/d.txt" doctor
+has "desc=$TMP/d.txt" "ci --description: the file is handed to doctor"
+# no selftest inside a selftest: a fixture ci with the real selftest; a failing mktemp shows a
+# missing guard at once instead of recursing
+cp "$ROOT/scripts/selftest" "$CI/scripts/selftest"; mkdir -p "$TMP/nomk"
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$TMP/nomk/mktemp"; chmod +x "$TMP/nomk/mktemp"
+run env PATH="$TMP/nomk:$PATH" sh "$CI/scripts/ci" selftest
+has "selftest inside selftest — refused" "a selftest inside a selftest refuses"; hasnt "mktemp failed" "… before it starts"
+m=$(git -C "$ROOT" ls-files -s scripts/ci | cut -c1-6); [ "$m" = 100755 ]; report $? "scripts/ci is committed executable (100755, got '$m')"
+# AC-2 through ci: a shipped spec edited on a branch, no host variable
+git -C "$H" checkout -q -b feat2 main~1
+hput specs/done/0004-old.md '# Spec 0004' '- Status: Shipped' 'edited on feat2'; hcommit "edit"
+run sh "$H/scripts/ci" doctor
+exits 1 "ci doctor: a shipped spec edited on a branch, no host"; has "ci: FAIL — doctor" "… is a FAIL"
+
+# --- the wiring (spec 0021): GitHub's workflow calls scripts/ci; the other hosts' files exist ---
+echo "== CI wiring (spec 0021) =="
+Y="$ROOT/.github/workflows/check.yml"
+for l in '  doctor:' '  check:' '  extension:' 'fetch-depth: 0' "tags-ignore: ['spec/**', 'adr/**']" \
+  'run: ./scripts/ci doctor selftest' 'run: ./scripts/ci check' \
+  "ANEW_TARGET_REF: \${{ github.event_name == 'push' && format('origin/{0}', github.event.repository.default_branch) || '' }}"; do
+  grep -qF -- "$l" "$Y"; report $? "check.yml holds: $l"
+done
+G="$ROOT/docs/ci/gitlab-ci.yml"
+for l in './scripts/ci --description' 'GIT_DEPTH: 0' 'merge_request_event' 'ANEW_TARGET_REF: origin/$CI_DEFAULT_BRANCH' 'when: never'; do
+  grep -qF -- "$l" "$G"; report $? "gitlab-ci.yml holds: $l"
+done
+! grep -q "$(printf '\t')" "$G"; report $? "gitlab-ci.yml has no tab (YAML)"
+grep -qF 'git clone' "$ROOT/docs/ci/README.md" && grep -qF 'safe.directory' "$ROOT/docs/ci/README.md"; report $? "docs/ci/README.md shows the clone and the mount container forms"
+m=$(git -C "$ROOT" ls-files -s docs/ci/pre-push | cut -c1-6); [ "$m" = 100755 ]; report $? "docs/ci/pre-push is committed executable (100755, got '$m')"
+sed -n '/^## Gates$/,/^## /p' "$ROOT/.github/pull_request_template.md" | grep '^- \[' > "$TMP/g1"
+sed -n '/^## Gates$/,/^## /p' "$ROOT/docs/ship-checklist.md" | grep '^- \[' > "$TMP/g2"
+[ -s "$TMP/g1" ] && cmp -s "$TMP/g1" "$TMP/g2"; report $? "docs/ship-checklist.md and the PR template hold the same gate list"
+# the pre-push hook: a clone of the shared remote, selftest stubbed (no selftest inside selftest)
+PP="$TMP/pp"; git clone -q -c core.autocrlf=false "$HB" "$PP" 2>/dev/null
+git -C "$PP" config user.name selftest; git -C "$PP" config user.email selftest@example.invalid
+git -C "$PP" config core.autocrlf false
+cp "$ROOT/docs/ci/pre-push" "$PP/.git/hooks/pre-push"; chmod +x "$PP/.git/hooks/pre-push"
+stub_selftest() { printf '%s\n' '#!/bin/sh' 'echo "selftest-gitdir: ${GIT_DIR-unset}"' > "$1/scripts/selftest"; }
+git -C "$PP" checkout -q -b bad main~1; stub_selftest "$PP"
+printf '%s\n' '# Spec 0004' '- Status: Shipped' 'edited' > "$PP/specs/done/0004-old.md"
+git -C "$PP" commit -qm bad specs/done/0004-old.md
+run git -C "$PP" push origin bad
+[ "$rc" -ne 0 ]; report $? "pre-push: a red ci refuses the push"; has "ci: FAIL — doctor" "… with the hook's result line"
+git -C "$HB" rev-parse -q --verify refs/heads/bad >/dev/null; [ $? -ne 0 ]; report $? "… and the remote has no such branch"
+git -C "$PP" checkout -q -f -b good main~1; stub_selftest "$PP"
+run git -C "$PP" push origin good
+exits 0 "pre-push: a green ci lets the push through"; has "ci: green" "… after the hook's result line"
+git -C "$HB" rev-parse -q --verify refs/heads/good >/dev/null; report $? "… and the branch is on the remote"
+# in a linked worktree git hands the hook GIT_DIR: cleared before ci, the branch untouched
+git -C "$PP" worktree add -q -b wtb "$TMP/ppwt" main~1 2>/dev/null; stub_selftest "$TMP/ppwt"
+tip=$(git -C "$TMP/ppwt" rev-parse HEAD)
+run git -C "$TMP/ppwt" push origin wtb
+has "selftest-gitdir: unset" "pre-push from a linked worktree: GIT_DIR cleared before ci"
+[ "$(git -C "$TMP/ppwt" rev-parse HEAD)" = "$tip" ]; report $? "… and the worktree's branch is untouched"
+# a workspace in a subfolder of its repository: the hook finds it
+QB="$TMP/qs.git"; Q="$TMP/qs"; git init -q --bare "$QB"; git -C "$QB" symbolic-ref HEAD refs/heads/main
+mkdir -p "$Q/ws"; ( cd "$W" && tar -cf - --exclude=.git . ) | ( cd "$Q/ws" && tar -xf - )
+git -C "$Q" init -q; git -C "$Q" config core.autocrlf false; git -C "$Q" config user.name selftest; git -C "$Q" config user.email selftest@example.invalid
+git -C "$Q" add -A; git -C "$Q" commit -qm fixture; git -C "$Q" branch -M main
+git -C "$Q" remote add origin "$QB"; git -C "$Q" push -q origin main; git -C "$Q" remote set-head origin main
+cp "$ROOT/docs/ci/pre-push" "$Q/.git/hooks/pre-push"; chmod +x "$Q/.git/hooks/pre-push"
+git -C "$Q" checkout -q -b sub; stub_selftest "$Q/ws"
+run git -C "$Q" push origin sub
+exits 0 "pre-push: a workspace in a subfolder of the repository is found"; has "ci: green" "… and judged"
+mkdir -p "$Q/0/scripts" "$Q/a/myscripts"; printf '#!/bin/sh\necho decoy-ran\n' > "$Q/0/scripts/ci"; cp "$Q/0/scripts/ci" "$Q/a/myscripts/ci"
+git -C "$Q" add -A 0 a; git -C "$Q" commit -qm decoys
+run git -C "$Q" push origin sub
+exits 0 "pre-push: another project's scripts/ci sorting first is not taken"; hasnt "decoy-ran" "… never run"
+mkdir -p "$Q/ws2"; ( cd "$Q/ws" && tar -cf - . ) | ( cd "$Q/ws2" && tar -xf - ); git -C "$Q" add -A ws2; git -C "$Q" commit -qm two
+run git -C "$Q" push origin sub
+[ "$rc" -ne 0 ]; report $? "pre-push: two ANEW workspaces → refused"; has "several ANEW workspaces" "… naming them"
+
 echo "== scripts/status =="
 reset; status
 exits 0 "status: empty workspace";                has "no work yet — start with /new-feature or /analyze" "status: empty state is named"
@@ -821,6 +1035,7 @@ mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 �
   "| Finding | Verdict | Note |" "|---|---|---|" "| L-2 Low | noise | rationale |" "" \
   "### VERIFY round 1 — selftest, 2026-01-02" "| Finding | Verdict | Note |" "|---|---|---|" "| 1 Info | noise | ok |"; status
 has "→  SHIP (human)" "status: a VERIFY round without real findings → SHIP"
+has "Shipped in the pull or merge request (no host: on the branch, ./scripts/ci --base <default branch> green before the merge)" "… its next step names no single host (spec 0021)"
 mkplan 0001 "selftest, 2026-01-01" "$GREEN" "" "## Triage" "### Review round 1 — selftest, 2026-01-01" \
   "| Finding | Verdict | Note |" "|---|---|---|" "| L-2 Low | noise | rationale |" "" \
   "### VERIFY round 1 — selftest, 2026-01-02" "| Finding | Verdict | Note |" "|---|---|---|" "| 1 Info | noise | ok |" \
@@ -1201,6 +1416,327 @@ exits 0 "gate approve-spec: approved once the marker is resolved"
 reset; ncspec specs/active/0001-demo.md Draft; commit "draft, markers only where they do not count"; gate approve-spec 0001
 exits 0 "gate approve-spec: markers in comments, fences and backticks do not refuse (the same as doctor)"
 
+# --- the Approvals rule (spec 0019): the base runs under Approvals: human (above); these cases set
+# the rule as each needs, on the same git-initialised copy ---
+echo "== auto gates (spec 0019) =="
+appr() {  # appr <value|none>: the fixture's Approvals line, replaced (none: removed)
+  grep -v '^\*\*Approvals:' "$W/AGENTS.md" > "$W/.a"; mv "$W/.a" "$W/AGENTS.md"
+  [ "$1" = none ] || printf '**Approvals: %s**\n' "$1" >> "$W/AGENTS.md"; }
+pfx() {  # pfx <approvals> [spec line…]: spec 0001 Approved, its plan awaiting approval, committed
+  reset; appr "$1"; shift; mkspec 0001 Approved
+  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$W/specs/active/0001-demo.md"
+  mkplan 0001 "—"; commit "fixture"; }
+rfx() {  # rfx <approvals> [spec line…]: spec 0001 In progress, plan approved, green evidence → REVIEW
+  reset; appr "$1"; shift; mkspec 0001 "In progress"
+  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$W/specs/active/0001-demo.md"
+  mkplan 0001 "selftest, 2026-01-01" "$GREEN"
+  put specs/backlog.md "# Backlog" "" "- **B-7** — later — Deferred by: auto, $TODAY, Low/Info round limit (2)"
+  commit "fixture"; }
+fixc() { printf '%s\n' "$1" >> "$W/app.txt"; commit "fix $1 [plan 0001/fix-$1]"; }
+
+# AC-5, AC-1: the plan approval is the rule's — after an independent plan check, recorded by gate
+pfx auto; status
+has "→  PLAN (agent (auto))" "auto gates: status who at an unapproved plan is agent (auto)"
+has "gate triage 0001 --plan --auto" "auto gates: … next names the plan check and how it is recorded"
+status --json;     has '"who":"agent (auto)"' "auto gates: status --json who is agent (auto)"
+c0=$(commits); gate approve-plan 0001 --auto
+exits 1 "auto gates: approve-plan --auto without a plan check is refused"; has "no plan check in specs/plans/0001-plan.md" "… naming why"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+gate triage 0001 --plan --auto
+exits 0 "auto gates: a clean plan-check round is recorded"
+plan_file | grep -q "^### Plan check round 1 — auto, $TODAY · plan [0-9][0-9]*$"; report $? "… with its heading: auto, the date and the plan's cksum"
+plan_file | awk '/^## Plan check/ { p = NR } /^## Build evidence/ { b = NR } END { exit !(p && b && p < b) }'; report $? "… in a ## Plan check section before ## Build evidence"
+git -C "$W" log -1 --format=%s | grep -qF "gate: triage 0001 — Plan check round 1 (0 finding(s)) — auto"; report $? "… committed as auto"
+status;            has "→  PLAN (agent (auto))" "auto gates: a plan-check round is not a triage record (status stays at PLAN)"
+gate approve-plan 0001 --auto
+exits 0 "auto gates: approve-plan --auto after a clean check"
+grep -q "^- Approved by / on: auto, $TODAY$" "$W/specs/plans/0001-plan.md"; report $? "AC-1: the plan reads Approved by / on: auto, <date>"
+status;            has "plan: Approved (auto)  →  BUILD (Developer)" "AC-1: status reads the plan approved and shows who approved (auto)"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: an automatic re-approval is refused"; has "a re-approval is the human's" "… naming why"
+sed 's/^- Status: Approved$/- Status: In progress/' "$W/specs/active/0001-demo.md" > "$W/.s"; mv "$W/.s" "$W/specs/active/0001-demo.md"
+doctor;            hasnt "build started without recorded plan approval" "AC-1: doctor reads the auto approval as an approval (spec In progress)"
+sed 's/^- Approved by \/ on: auto, .*/- Approved by \/ on: —/' "$W/specs/plans/0001-plan.md" > "$W/.p"; mv "$W/.p" "$W/specs/plans/0001-plan.md"
+doctor;            has "build started without recorded plan approval" "AC-1: … the same check, without it, warns (the assertion can fail)"
+
+# the plan check: stale, open findings, Critical, the round limit
+pfx auto; gate triage 0001 --plan --auto
+sed 's/^1\. Write app\.txt\.$/1. Write app.txt and more./' "$W/specs/plans/0001-plan.md" > "$W/.p"; mv "$W/.p" "$W/specs/plans/0001-plan.md"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: a plan edited after its check is refused"; has "the plan changed after its check" "… naming why"
+pfx auto; gate triage 0001 --plan --auto --finding "M-1 the steps miss a file" real "fix in plan"
+exits 0 "auto gates: a plan-check round with a Medium finding is recorded"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: an open real Medium in the newest plan check refuses approval"; has "open Medium-or-higher findings" "… naming why"
+pfx auto; gate triage 0001 --plan --auto --finding "High: the risk is not named" investigate "QA"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: an open investigate High in the newest plan check refuses approval"
+pfx auto; gate triage 0001 --plan --auto --finding "L-1 a wording" real "A-1 after approval"
+gate approve-plan 0001 --auto
+exits 0 "auto gates: a real Low in the plan check does not hold the approval"
+pfx auto; c0=$(commits); gate triage 0001 --plan --auto --finding "C-1 the design loses data" real "re-plan"
+exits 1 "AC-3: a Critical plan-check finding is refused with --auto"; has "a Critical finding — this round goes to the human" "… naming why"
+[ "$(commits)" -eq "$c0" ]; report $? "… and nothing is written"
+gate triage 0001 --plan --finding "C-1 the design loses data" real "re-plan"
+exits 0 "auto gates: the human records a Critical plan-check round"
+status;            has "→  PLAN (human)" "auto gates: a Critical plan-check finding gives the plan approval to the human"
+has "needs the human" "… naming why"
+gate approve-plan 0001 --auto
+exits 1 "auto gates: approve-plan --auto refused while status gives it to the human"
+pfx auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto
+gate triage 0001 --plan --auto --finding "M-1 still missing a file" real "fix in plan"
+status;            has "→  PLAN (human)" "auto gates: 3 plan-check rounds with an open Medium → the human (R-06)"
+has "R-06" "… naming R-06"
+pfx auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto; gate triage 0001 --plan --auto
+exits 1 "auto gates: a fourth plan-check round is refused with --auto"; has "past 3 plan-check rounds — R-06" "… naming R-06"
+
+# AC-2: a sensitive area keeps every gate the human's
+pfx auto "" "- Sensitive area: payments"; status
+has "→  PLAN (human)" "AC-2: status gives a sensitive spec's plan approval to the human"
+c0=$(commits); gate triage 0001 --plan --auto
+exits 1 "AC-2: triage --plan --auto on a sensitive spec is refused"; has "declares a sensitive area — every gate stays the human's" "… naming why"
+gate approve-plan 0001 --auto
+exits 1 "AC-2: approve-plan --auto on a sensitive spec is refused"; has "declares a sensitive area" "… naming why"
+rfx auto "" "- Sensitive area: payments"; c0=$(commits); gate triage 0001 --review --auto --finding "H-1 a" real "fix-1"
+exits 1 "AC-2: triage --review --auto on a sensitive spec is refused"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+
+# AC-4, AC-6: Approvals human, an unreadable value, no line, a line only in prose or a comment
+pfx human; status; has "→  PLAN (human)" "AC-4: Approvals: human → status gives the plan approval to the human"
+gate approve-plan 0001 --auto
+exits 1 "AC-4: Approvals: human refuses approve-plan --auto"; has "AGENTS.md says Approvals: human" "… naming the line"
+gate triage 0001 --plan --auto; exits 1 "AC-4: Approvals: human refuses triage --plan --auto"
+has "AGENTS.md says Approvals: human" "… naming the line"
+rfx human; c0=$(commits); gate triage 0001 --review --auto --finding "H-1 a" real "fix-1"
+exits 1 "AC-4: Approvals: human refuses triage --review --auto (at REVIEW, where status alone would not)"
+has "AGENTS.md says Approvals: human — this gate is the human's" "… naming the line"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "AC-4: … and nothing is written"
+pfx human
+doctor;            has "ok    approvals: human" "AC-6: doctor reports Approvals: human"
+pfx sometimes; status; has "→  PLAN (human)" "AC-6: an unreadable Approvals value reads as human (status)"
+gate approve-plan 0001 --auto
+exits 1 "AC-6: an unreadable Approvals value refuses --auto"; has "Approvals: 'sometimes' is neither auto nor human — read as human" "… naming the value"
+doctor;            has "WARN  AGENTS.md Approvals: 'sometimes' is neither auto nor human — read as human" "AC-6: doctor warns on an unreadable value"
+pfx none; status;  has "→  PLAN (agent (auto))" "AC-6: no Approvals line reads as auto"
+doctor;            has "ok    approvals: auto (no Approvals line — the default)" "AC-6: doctor names the default"
+pfx auto; doctor;  has "ok    approvals: auto (plan approval and triage" "AC-6: doctor reports Approvals: auto"
+pfx none; printf '%s\n' 'Prose: `**Approvals: human**` restores the gates.' '<!--' '**Approvals: human**' '-->' >> "$W/AGENTS.md"; status
+has "→  PLAN (agent (auto))" "auto gates: an Approvals line in prose or inside a comment is not the line"
+for l in '- **Approvals: human**' '  **Approvals: human**' 'Approvals: human' '**Approvals:** human' \
+         '**Approvals**: human' '1. **Approvals: human**' '> **Approvals: human**' '## Approvals: human' \
+         '*Approvals: human*' '__Approvals: human__' 'approvals: human' '**Approvals: auto or human**'; do
+  pfx none; printf '%s\n' "$l" >> "$W/AGENTS.md"; status
+  has "→  PLAN (human)" "auto gates: '$l' is read as human (review rounds 1 and 2, M-1)"
+done
+pfx none; printf '%s\n' '1. **Approvals: auto** — the default' >> "$W/AGENTS.md"; status
+has "→  PLAN (agent (auto))" "auto gates: a numbered '**Approvals: auto** — …' line is read as auto"
+pfx none; printf '%s\n' '- **Approvals: human**' >> "$W/AGENTS.md"; gate approve-plan 0001 --auto
+has "AGENTS.md says Approvals: human" "auto gates: … and gate refuses --auto on it"
+doctor;            has "ok    approvals: human" "auto gates: … and doctor reports it"
+
+# AC-3, AC-7: triage of a review round
+rfx auto; status;  has "then TRIAGE — auto: the reviewer's recommendations, ./scripts/gate triage 0001 --review --auto" "AC-5: status's next names TRIAGE — auto under the rule"
+status --json;     has "TRIAGE — auto" "AC-5: … and in --json"
+rfx human; status; has "then TRIAGE — human (a review writes no file" "AC-5: Approvals: human → TRIAGE — human"
+rfx auto; c0=$(commits); gate triage 0001 --review --auto --finding "C-1 data loss" real "fix-1" --finding "H-1 a" real "fix-1"
+exits 1 "AC-3: a Critical finding refuses triage --auto"; has "a Critical finding — this round goes to the human: C-1 data loss" "… naming the finding"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "AC-3: … and nothing is written"
+gate triage 0001 --review --auto --finding "the parser drops X" real "fix-1"
+exits 1 "auto gates: an unreadable severity refuses triage --auto"; has "the severity of 'the parser drops X' cannot be read" "… naming the finding"
+gate triage 0001 --review --auto --finding "H-1 a" real "fix-1" --finding "Medium: b" noise "not reachable" \
+  --finding "L-1 c" defer "B-7" --finding "Info: d" noise "style"
+exits 0 "AC-3: High, Medium, Low and Info findings are written with --auto"
+plan_file | grep -q "^### Review round 1 — auto, $TODAY$"; report $? "AC-3: the round's heading is auto, <date>"
+plan_file | grep -qF "| L-1 c | defer | B-7 |"; report $? "AC-7: a defer to an entry Deferred by: auto is accepted"
+
+# the fix-round limits (R-06 after fix-3 for Medium or higher; Low/Info deferred after fix-2)
+rfx auto; fixc 1; fixc 2; gate triage 0001 --review --auto --finding "L-1 still a nit" real "fix-3"
+exits 1 "auto gates: a real Low after fix-2 is refused"; has "Low/Info round limit (2) — defer it" "… naming the rule"
+gate triage 0001 --review --auto --finding "L-1 still a nit" investigate "QA"
+exits 1 "auto gates: an investigate Low after fix-2 is refused too (review round 1, L-2)"; has "Low/Info round limit (2)" "… naming the rule"
+gate triage 0001 --review --auto --finding "L-1 still a nit" defer "B-7"
+exits 0 "auto gates: … deferred, it passes the limit"; hasnt "round limit" "… with no limit named"
+fixc 3; gate triage 0001 --review --auto --finding "M-1 still open" real "fix-4"
+exits 1 "auto gates: a real Medium after fix-3 is refused"; has "past 3 fix rounds — R-06, the human decides" "… naming R-06"
+rfx auto; fixc 1; fixc 2; fixc 3; gate triage 0001 --review --finding "M-1 still open" real "fix-4"
+exits 0 "auto gates: without --auto the human decides past fix-3 (review round 1, L-1)"; hasnt "past 3 fix rounds" "… with no limit named"
+
+# AC-9: --auto only where the rule decides; without it, as in v1.35
+pfx auto; gate approve-spec 0001 --auto
+exits 2 "auto gates: approve-spec --auto is a usage error"; has "the spec and the ship stay the human's" "… naming why"
+gate ship 0001 --auto; exits 2 "auto gates: ship --auto is a usage error"
+pfx none; gate approve-plan 0001
+exits 0 "AC-9: no Approvals line, approve-plan without --auto approves as the human"
+grep -q "^- Approved by / on: selftest, $TODAY$" "$W/specs/plans/0001-plan.md"; report $? "AC-9: … under the human's name"
+rfx none; gate triage 0001 --review --finding "C-1 data loss" real "fix-1"
+exits 0 "AC-9: without --auto, a human records a Critical round as before"
+plan_file | grep -q "^### Review round 1 — selftest, $TODAY$"; report $? "AC-9: … under the human's name"
+
+# The copies stay the same text (plan 0019, Risk 1, L-2, I-1); sev() reads severity as status's severity().
+for f in approvals sensitive sev plancheck clean_in region; do
+  sed -n "/^$f() {/,/^}/p" "$ROOT/scripts/gate" > "$TMP/fn-gate"; sed -n "/^$f() {/,/^}/p" "$ROOT/scripts/status" > "$TMP/fn-status"
+  out=$(diff "$TMP/fn-gate" "$TMP/fn-status"); [ -s "$TMP/fn-gate" ] && [ -z "$out" ]; report $? "auto gates: gate's and status's $f are the same text"
+done
+sed -n '/^approvals() {/,/^}/p' "$ROOT/scripts/doctor" > "$TMP/fn-doctor"; sed -n '/^approvals() {/,/^}/p' "$ROOT/scripts/gate" > "$TMP/fn-gate"
+out=$(diff "$TMP/fn-doctor" "$TMP/fn-gate"); [ -s "$TMP/fn-doctor" ] && [ -z "$out" ]; report $? "auto gates: doctor's and gate's approvals are the same text"
+{ sed -n '/^sev() {/,/^}/p' "$ROOT/scripts/gate"; sed -n '/^severity() {/,/^}/p' "$ROOT/scripts/status"; } > "$TMP/fn-sev"
+out=$(sh -c '. "$1"; for s in "C-1 x" "H-2 x" "M-3 x" "L-4 x" "I-5 x" "Info-6 x" "Critical: x" "High x" "medium: x" "Low x" "info x" "**High** x" "the info banner is wrong" "x high"; do
+  a=$(sev "$s"); b=$(severity "$s"); case "$a" in critical) a=high ;; esac; [ "$a" = "$b" ] || echo "differs: $s ($a / $b)"; done' sh "$TMP/fn-sev")
+[ -z "$out" ]; report $? "auto gates: sev() reads every severity as status's severity() does (Critical kept apart)"
+
+# AC-8: the rule is written where the gates are described — the template only: a project owns its
+# README, CHANGELOG, adapters and backlog (plan check round 2, M-6).
+if grep -q 'STATUS: NOT CONFIGURED' "$ROOT/AGENTS.md" 2>/dev/null; then
+  while IFS='|' read -r f t; do
+    [ -n "$f" ] || continue
+    out=$(grep -c -F -- "$t" "$ROOT/$f" 2>&1); [ "${out:-0}" -gt 0 ] 2>/dev/null; report $? "auto gates: the rule is written in $f ($t)"
+  done <<'SCAN'
+AGENTS.md|**Approvals: auto**
+AGENTS.md|by the recorded result of an independent plan check
+AGENTS.md|the recorded `auto` decision
+workflows/README.md|**[GATE: approvals]**
+workflows/README.md|every gate stays the human's
+workflows/feature-development.md|**[GATE: approvals]**
+workflows/feature-development.md|still reported after fix-2 is deferred
+workflows/feature-development.md|a round with a Critical finding, and every round in a sensitive area, is the human's
+workflows/segments.md|**[GATE: approvals]**
+workflows/bug-fix.md|**[GATE: approvals]**
+workflows/refactor.md|**[GATE: approvals]**
+workflows/change-request.md|**[GATE: approvals]**
+workflows/bootstrap.md|Approvals (default `auto`
+prompts/bootstrap.md|set the Mode, Approvals and Language lines
+prompts/review.md|## Plan check
+prompts/review.md|verdict recommendation
+prompts/verify.md|verdict recommendation
+prompts/plan.md|never your own
+docs/commands.md|`--auto` (spec 0019)
+docs/commands.md|Spec approval and ship are never automated
+docs/roles/README.md|follow the Approvals rule
+docs/domain.md|every gate stays the human's
+specs/plans/TEMPLATE.md|## Plan check
+specs/backlog.md|Deferred by: <name, or auto>
+.github/pull_request_template.md|by the Approvals rule
+README.md|follow the Approvals rule
+adapters/claude-code/.claude/commands/new-feature.md|Approvals rule in AGENTS.md
+adapters/codex/skills/new-feature/SKILL.md|Approvals rule in AGENTS.md
+adapters/cursor/commands/new-feature.md|Approvals rule in AGENTS.md
+adapters/github-copilot/prompts/new-feature.prompt.md|Approvals rule in AGENTS.md
+adapters/claude-code/.claude/agents/reviewer.md|Triage follows the Approvals rule
+adapters/github-copilot/agents/reviewer.agent.md|Triage follows the Approvals rule
+adapters/claude-code/.claude/commands/plan.md|--plan --auto
+adapters/claude-code/README.md|by the Approvals rule
+adapters/generic/README.md|gate approve-plan NNNN --auto
+docs/decisions/anew/ANEW-0013-auto-gates.md|# ANEW-0013
+SCAN
+fi
+
+
+# --- fix rounds (spec 0020): status reads what a closed round's fix touched; gate follows status;
+# a clean VERIFY is recorded and gate ship says how ---
+echo "== fix rounds (spec 0020) =="
+appr human
+SENS='- Sensitive area: payments'
+sfx() {  # sfx [spec line…]: spec 0001 In progress (lines added), plan approved with evidence, committed
+  reset; mkspec 0001 "In progress"
+  [ $# -eq 0 ] || printf '%s\n' "$@" >> "$W/specs/active/0001-demo.md"
+  mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "fixture"; }
+round1() {  # round1 <row…>: Review round 1 added to the plan, not committed
+  printf '%s\n' "" "## Triage" "### Review round 1 — selftest, 2026-01-01" "| Finding | Verdict | Note |" "|---|---|---|" "$@" \
+    >> "$W/specs/plans/0001-plan.md"; }
+lowfix() { round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put app.txt fixed; commit "fix: l-1 [plan 0001/fix-1]"; }
+mkmini() {  # mkmini [header line…]: a mini spec 0001 In progress
+  put specs/active/0001-demo.md "# Spec 0001 — demo" "" "- Status: In progress" "- Mode: lite" \
+    "- Plan: \`specs/plans/0001-plan.md\`" "- Self-critique: done" "$@" "- Source: T-1" "" \
+    "## Changed behavior" "- [ ] CB-1 — it changes" "" "## Preserved behavior" "- [ ] PB-1 — it stays"; }
+minifx() { reset; mkmini "$@"; mkplan 0001 "selftest, 2026-01-01" "$GREEN"; commit "fixture"; lowfix; }
+
+# AC-1: a sensitive area re-reviews a Low/Info-only round that touched code; gate records it
+sfx "$SENS"; lowfix; status
+has "→  REVIEW (fresh session / read-only reviewer)" "fix rounds: sensitive, Low only, code touched → REVIEW"
+has "re-review the fix diff of 'Review round 1" "… on the fix diff"
+has "sensitive area (docs/domain.md): every fix round that touches more than documentation is re-reviewed" "… naming the sensitive area"
+has "read as code: app.txt" "… and the file read as code"
+gate triage 0001 --review
+exits 0 "fix rounds: gate records the second review round"
+plan_file | grep -q "^### Review round 2 — selftest, $TODAY\$"; report $? "… as Review round 2"
+status;            has "→  VERIFY (QA)" "fix rounds: a clean second review → VERIFY"
+sfx; lowfix; status
+has "→  VERIFY (QA)" "fix rounds: the same round outside a sensitive area → VERIFY"
+gate triage 0001 --review
+exits 1 "fix rounds: … where gate refuses a review round"
+
+# AC-2: a fix on documentation only goes on to VERIFY, at any severity, in any area
+for decl in "$SENS" ""; do
+  if [ -n "$decl" ]; then sfx "$decl"; where="sensitive"; else sfx; where="not sensitive"; fi
+  round1 "| M-1 Medium | real | fix-1 |"; commit "triage"; put docs/x.md fixed; commit "fix: m-1 [plan 0001/fix-1]"; status
+  has "→  VERIFY (QA)" "fix rounds ($where): a Medium round fixed in documentation only → VERIFY"
+  has "touched documentation only: VERIFY reads its diff" "… saying why ($where)"
+  gate triage 0001 --review
+  exits 1 "fix rounds ($where): gate refuses a review round there"
+  gate triage 0001 --verify
+  exits 0 "fix rounds ($where): gate records a VERIFY round there"
+done
+
+# AC-3: fail-safe — anything not clearly documentation, or not readable, is code; never VERIFY
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put docs/x.md fixed; put app.txt fixed
+commit "fix: l-1 [plan 0001/fix-1]"; status
+has "→  REVIEW (fresh session" "fix rounds: a fix touching documentation and code is code";  has "read as code: app.txt" "… naming the code file"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"
+git -C "$W" -c user.name=selftest -c user.email=selftest@example.invalid commit -q --allow-empty -m "fix: l-1 [plan 0001/fix-1]"; status
+has "→  REVIEW (fresh session" "fix rounds: an empty labeled fix commit is not documentation only"
+has "the fix round's files could not be read: read as code" "… and says why"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"
+status;            has "→  VERIFY (QA)" "fix rounds: sensitive, the fix on documentation only → VERIFY"
+put app.txt later; commit "tidy, no label"; status
+has "→  REVIEW (fresh session" "fix rounds: an unlabeled code commit after the round is seen"
+sfx "$SENS"; put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"; put app.txt later; commit "tidy, no label"
+round1 "| L-1 Low | real | fix-1 |"; commit "triage, after the fixes"; status
+has "→  REVIEW (fresh session" "fix rounds: an unlabeled code commit before a table committed later is seen"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; put app.txt fixed; commit "triage and an unlabeled change together"
+put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"; status
+has "→  REVIEW (fresh session" "fix rounds: an unlabeled code change committed with the table is seen";  has "read as code: app.txt" "… and named"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-1 |"; commit "triage"; put docs/x.md fixed; commit "fix: l-1 [plan 0001/fix-1]"
+git -C "$W" mv docs/x.md app.sh; status
+has "→  REVIEW (fresh session" "fix rounds: a staged rename out of docs/ is code"
+sfx "$SENS"; round1 "| L-1 Low | real | fix-9 |"; commit "triage"; status
+has "→  FIX ROUND (Developer)" "fix rounds: a fix-k with no commit stays open";  hasnt "→  VERIFY" "… never VERIFY"
+sfx "$SENS"; lowfix
+rm -rf "$TMP/fr-nogit"; cp -R "$W" "$TMP/fr-nogit"; rm -rf "$TMP/fr-nogit/.git"; run sh "$TMP/fr-nogit/scripts/status"
+has "→  FIX ROUND (Developer)" "fix rounds: without git the fix commits cannot be seen → FIX ROUND"
+has "no git history: status cannot see the fix commits" "… with the reason";  hasnt "→  VERIFY" "… never VERIFY"
+touch -t 202001010000 "$W/app.txt"; before=$(cksum < "$W/.git/index"); status; after=$(cksum < "$W/.git/index")
+[ "$before" = "$after" ]; report $? "fix rounds: status at a closed fix round leaves .git/index untouched"
+
+# AC-4: a mini spec declares it in its header; the template's own line reads as outside
+tl=$(grep '^- Sensitive area:' "$W/specs/TEMPLATE-mini.md")
+[ -n "$tl" ]; report $? "fix rounds: the mini template has a Sensitive area line"
+minifx "$SENS"; status;   has "→  REVIEW (fresh session" "fix rounds: a mini spec declaring an area → REVIEW"
+minifx "$tl"; status;     has "→  VERIFY (QA)" "fix rounds: a mini spec with the template's line → VERIFY"
+minifx; status;           has "→  VERIFY (QA)" "fix rounds: a mini spec with no line → VERIFY"
+minifx '- Sensitive area:'; status
+has "→  REVIEW (fresh session" "fix rounds: an empty value is sensitive (fail closed)"
+
+# AC-5, AC-6: a clean VERIFY is named, recorded, and gate ship says how
+sfx; round1 "| L-2 Low | noise | rationale |"; commit "triage"; status
+has "→  VERIFY (QA)" "clean VERIFY: a review round without real findings → VERIFY"
+has "a clean VERIFY too: ./scripts/gate triage 0001 --verify (no --finding" "clean VERIFY: status names the command"
+status --json;     has '"next":"/verify in a fresh session; then record its round — a clean VERIFY too: ./scripts/gate triage 0001 --verify (no --finding' "clean VERIFY: … in --json next too"
+c0=$(commits); gate ship 0001
+exits 1 "clean VERIFY: gate ship at VERIFY is refused"
+has "a clean VERIFY is recorded with ./scripts/gate triage 0001 --verify (no --finding)" "… naming the command"
+[ "$(commits)" -eq "$c0" ] && [ -z "$(git -C "$W" status --porcelain)" ]; report $? "… and nothing is written"
+gate triage 0001 --verify
+exits 0 "clean VERIFY: recorded with no finding";  has "VERIFY round 1, 0 finding(s)" "… as VERIFY round 1, 0 findings"
+status;            has "→  SHIP (human)" "clean VERIFY: status reads SHIP"
+gate ship 0001
+exits 0 "clean VERIFY: gate ship proceeds"
+rfx auto; round1 "| L-2 Low | noise | rationale |"; commit "triage"; status
+has "./scripts/gate triage 0001 --verify --auto (no --finding" "clean VERIFY (auto): status names the --auto command"
+gate triage 0001 --verify --auto
+exits 0 "clean VERIFY (auto): gate triage --verify --auto records it"
+status;            has "→  SHIP (human)" "clean VERIFY (auto): status reads SHIP"
+appr human
+
 # --- scripts/adopt: from a copy of the core, marked as an unconfigured template (so it runs the
 # same in the template and in a bootstrapped project), with the template's own files beside it ---
 echo "== scripts/adopt =="
@@ -1216,7 +1752,7 @@ done
 listed() { ( cd "$1" && find . -path ./.git -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort ); }
 expected=$( { listed "$A"; echo README.md; } | LC_ALL=C sort)
 # the template's own files: never copied
-for f in .anew-dev/plans/0001-plan.md extensions/vscode/package.json CHANGELOG.md LICENSE .claude/settings.local.json README.md; do
+for f in .anew-dev/plans/0001-plan.md extensions/vscode/package.json cli/package.json install.sh CHANGELOG.md LICENSE .claude/settings.local.json README.md; do
   mkdir -p "$(dirname "$A/$f")"; printf 'own:%s\n' "$f" > "$A/$f"
 done
 E="$TMP/adopt-empty"; mkdir -p "$E"
@@ -1224,11 +1760,12 @@ run sh "$A/scripts/adopt" "$E"
 exits 0 "adopt: into an empty folder"
 [ "$(listed "$E")" = "$expected" ]; report $? "adopt: exactly the core list, and a README.md"
 grep -q '^Built with ANEW ' "$E/README.md"; report $? "adopt: the README is the project's three lines, not the template's"
-! grep -rqE '^own:' "$E"; report $? "adopt: the template's own files (.anew-dev, extensions, CHANGELOG, LICENSE, .claude, README) are never written"
+! grep -rqE '^own:' "$E"; report $? "adopt: the template's own files (.anew-dev, extensions, cli, install.sh, CHANGELOG, LICENSE, .claude, README) are never written"
 [ ! -e "$E/.git" ]; report $? "adopt: no git state is written"
 chmodline=$(printf '%s\n' "$out" | grep '^  git add --chmod=+x ')
 for s in adopt check doctor gate status; do case " $chmodline " in *" scripts/$s "*) ;; *) chmodline="" ;; esac; done
 [ -n "$chmodline" ]; report $? "adopt: names the line that keeps the scripts executable in a commit"
+case " $chmodline " in *" scripts/ci "*" docs/ci/pre-push "*) r=0 ;; *) r=1 ;; esac; report $r "adopt: … scripts/ci and docs/ci/pre-push too (spec 0021)"
 [ -x "$E/scripts/doctor" ] && [ -x "$E/scripts/gate" ]; report $? "adopt: the scripts stay executable"
 git -C "$E" init -q
 run sh -c 'unset ANEW_TARGET_REF ANEW_BASE_REF GITHUB_BASE_REF GITHUB_EVENT_PATH; exec sh "$0"' "$E/scripts/doctor"
@@ -1277,6 +1814,12 @@ exits 1 "adopt: refused from a configured project";  has "is not an unconfigured
 if grep -q '^  extension:' "$ROOT/.github/workflows/check.yml" 2>/dev/null; then
   out=$(awk '/^  [a-z]+:$/ { job = $1 } job == "extension:" && /^      - / && !/actions\/checkout/ { steps++ } job == "extension:" && /^        if: hashFiles\('"'"'extensions\/vscode\/package\.json'"'"'\) != '"''"'$/ { guards++ } END { print steps + 0, guards + 0 }' "$ROOT/.github/workflows/check.yml")
   [ "${out% *}" -gt 0 ] && [ "${out% *}" = "${out#* }" ]; report $? "check.yml: each step of the extension job after the checkout is guarded by extensions/vscode/"
+fi
+# the CLI's job (spec 0022): every step after the checkout runs only in the template — cli/ and
+# .anew-dev/ both there — never on a project's own cli/
+if grep -q '^  cli:' "$ROOT/.github/workflows/check.yml" 2>/dev/null; then
+  out=$(awk '/^  [a-z]+:$/ { job = $1 } job == "cli:" && /^      - / && !/actions\/checkout/ { steps++ } job == "cli:" && index($0, "        if: hashFiles(\047cli/src/anew.ts\047) != \047\047 && hashFiles(\047.anew-dev/README.md\047) != \047\047") == 1 { guards++ } END { print steps + 0, guards + 0 }' "$ROOT/.github/workflows/check.yml")
+  [ "${out% *}" -gt 0 ] && [ "${out% *}" = "${out#* }" ]; report $? "check.yml: each step of the cli job after the checkout is guarded by cli/ and .anew-dev/"
 fi
 
 # --- scripts/upgrade: a base and a new release built from the core (spec 0015), a project adopted
@@ -1331,6 +1874,7 @@ report $? "upgrade: every file scripts/init installed, for each adapter, is upgr
 [ "$(ug rev-parse HEAD)" = "$head0" ]; report $? "upgrade: nothing is committed"
 has "git add --chmod=+x" "upgrade: names the chmod line when it wrote a script"
 has " .claude/hooks/new-hook.sh" "upgrade: … and the hooks, run directly too (review round 1, L-4)"
+has " docs/ci/pre-push" "upgrade: … and the pre-push hook example (spec 0021)"
 has "merge    .claude/commands/new-feature.md" "upgrade: a customized adapter file is listed to merge, the adapter still upgraded (N-1)"
 grep -q '^our step$' "$UP/.claude/commands/new-feature.md"; report $? "upgrade: … and left as the project wrote it"
 has "to merge." "upgrade: a summary line"

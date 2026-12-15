@@ -3,7 +3,7 @@
 # Usage: ./scripts/adopt <target>
 # Files that exist in the target are kept (never overwritten); a kept AGENTS.md, .gitattributes or
 # .gitignore gets the template's beside it as <name>.anew, to merge by hand. Nothing is committed.
-# The template's own files (.anew-dev/, extensions/, its README, CHANGELOG.md, LICENSE, .claude/)
+# The template's own files (.anew-dev/, extensions/, cli/, install.sh, its README, CHANGELOG.md, LICENSE, .claude/)
 # are never copied.
 set -e
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -87,5 +87,6 @@ for f in "$T"/scripts/*; do
   [ -f "$f" ] || continue
   case "$(basename "$f")" in *.*) ;; *) printf ' scripts/%s' "$(basename "$f")" ;; esac
 done
+[ -f "$T/docs/ci/pre-push" ] && printf ' docs/ci/pre-push'
 echo ""
 echo "Next: ./scripts/init <tool>, then /bootstrap (\$bootstrap in Codex)."
