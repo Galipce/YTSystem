@@ -40,6 +40,12 @@ in specs/backlog.md; the triage record is the plan's ## Triage section.
 
 Each PASS row is the criterion ticked at ship (`- [x]`); doctor checks every new ship for it.
 List explicitly: criteria WITHOUT real evidence, and tests that assert implementation details
-instead of behavior. No claims without proof; gaps are findings, not footnotes.
+instead of behavior. No claims without proof; gaps are findings, not footnotes. Start each
+finding with its severity (C-<n> / H-<n> / M-<n> / L-<n> / I-<n>, or the word) and give it a
+verdict recommendation (real / noise / defer / investigate) with its rationale: under
+Approvals: auto (AGENTS.md) that recommendation is the triage decision.
+Handoff: the round is recorded by whoever triages, never by QA — a clean VERIFY too:
+`./scripts/gate triage NNNN --verify` with no finding (under Approvals: auto and outside a
+sensitive area, `--auto`). SHIP reads that record; without it status stays at VERIFY.
 Write in the docs language (AGENTS.md, Language); field labels and Status values stay English.
 ```

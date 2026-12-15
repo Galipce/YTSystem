@@ -36,9 +36,16 @@
   several branches at the same time, as here (a `trivial/` branch beside a `feature/` branch).
 - The tags are reservations: never deleted (an abandoned number stays a gap), never moved, never
   pushed with `--tags`. CI does not run for them: `.github/workflows/check.yml` ignores `spec/**`
-  and `adr/**`.
+  and `adr/**`; on another host, exclude those tags from the pipeline the same way (`docs/ci/`).
 - Offline, `--offline` takes a local number without reserving it; doctor's number check in CI
-  (against `origin/$GITHUB_BASE_REF`, here `master`) catches a collision.
+  (against the pull request's target, here `master`) catches a collision. doctor reads the target
+  from GitHub, GitLab, Bitbucket and Azure DevOps, else compares with the remote's default branch;
+  elsewhere set `ANEW_TARGET_REF` or run `./scripts/ci --base master`.
+
+## CI
+- One line on any host: `./scripts/ci` (doctor --strict, selftest, check), with full history and
+  the target branch fetched. Here: `.github/workflows/check.yml`; a pre-push hook, a container or
+  no host: `docs/ci/README.md`.
 
 ## Forbidden
 - Direct commits to the default branch.
@@ -53,5 +60,7 @@
 - Always: one narrow commit, `scripts/check` green. A second file or a new test means re-triage.
 
 ## Pull requests
-- Remote: GitHub (`origin`). PR template checklist completed; `scripts/check` green in CI
-  (`.github/workflows/check.yml`, GitHub Actions free minutes); squash-merge.
+- Remote: GitHub (`origin`). The gate list completed (`.github/pull_request_template.md`, or
+  `docs/ship-checklist.md` on any host); `./scripts/ci` green in CI (`.github/workflows/check.yml`,
+  GitHub Actions free minutes) — with no host, `./scripts/ci --base master` green on the branch
+  before the merge; squash-merge.
