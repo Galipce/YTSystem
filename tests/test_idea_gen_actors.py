@@ -24,10 +24,12 @@ DL_THUMB = {"focal_subject": "a cracked smartphone chip", "hook": "Half GONE",
             "accent_word": "GONE", "style": "editorial-subject"}
 
 
-def dl_brief(actor, title="Why It Matters", thumbnail=DL_THUMB):
+def dl_brief(actor, title="Why It Matters", thumbnail=DL_THUMB, search_term=None):
+    # Spec 0024: every idea names its search term - here the actor's name.
     return {"sub_niche": "kanitlar_ai_economy", "concept_anchor": f"{actor} claim vs reality",
             "concept_source": f"{actor} 10-K", "angle": "a", "title": title, "hook_direction": "h",
-            "not_a_repeat_reason": "r", "main_actor": actor, "thumbnail": thumbnail}
+            "not_a_repeat_reason": "r", "main_actor": actor, "thumbnail": thumbnail,
+            "search_term": (actor or "x") if search_term is None else search_term}
 
 
 async def _delta_ledger(env):
@@ -117,10 +119,13 @@ async def test_owner_group_counts_as_the_same_actor(env, monkeypatch):
 
 
 async def test_v3_prompt_drops_the_quietly_shape():
-    text = idea_gen._prompt_path("delta_ledger").read_text(encoding="utf-8")
-    # Spec 0023: v4 is v3 plus the thumbnail concept; v3 stays in place.
-    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v4.md"
+    # Spec 0023: v4 is v3 plus the thumbnail concept; v3 stays in place. Spec 0024: v5 replaces
+    # the "actor in the first 4 words" title rule with "starts with the search term" - the spec
+    # 0017 wording is checked in v4, which stays in place unchanged.
+    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v5.md"
+    text = (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v4.md").read_text(encoding="utf-8")
     assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v3.md").exists()
+    assert "Quietly Rehiring" not in idea_gen._prompt_path("delta_ledger").read_text(encoding="utf-8")
     assert "Quietly Rehiring" not in text and "within its first 4 words" in text
     assert "Recent main actors" in text
     v2 = (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v2.md").read_text(encoding="utf-8")
