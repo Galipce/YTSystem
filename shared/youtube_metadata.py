@@ -178,7 +178,9 @@ def policy_breaks(video, concept, youtube_video_id: str | None = None) -> list[B
     if concept is None:
         return [Break("concept_anchor", "not on the channel's trusted concept list")]
     out: list[Break] = []
-    for i, variant in enumerate(video.metadata_titles or []):
+    # Spec 0024 (Requirement 4): a video with a target search term leads with the term instead
+    # (search_breaks); "<concept>: ..." applies only to videos made before 0024 (plan R-7).
+    for i, variant in enumerate([] if _search_term(video) else (video.metadata_titles or [])):
         if not title_starts_with_concept(variant.get("text") or "", concept):
             out.append(Break(f"title_variants[{i}].text",
                              f'does not start with the concept - expected "{concept.name}: <what it means for the viewer>"'))
@@ -216,13 +218,16 @@ def actor_breaks(video, topic: Topic, youtube_video_id: str | None = None) -> li
 
     out: list[Break] = []
     openings = {A.opening(t): t for t in reversed(topic.recent_titles[:A.TITLE_WINDOW]) if A.opening(t)}
+    # Spec 0024 (Requirements 4-5, plan R-8): a video with a target search term leads with the
+    # term and is checked against the last 10 titles in search_breaks; the "quietly" ban stays.
+    searched = bool(_search_term(video))
     for i, variant in enumerate(video.metadata_titles or []):
         field, text = f"title_variants[{i}].text", variant.get("text") or ""
-        if not A.actor_in_first_words(text, topic.actor, topic.rules):
+        if not searched and not A.actor_in_first_words(text, topic.actor, topic.rules):
             out.append(Break(field, f'does not name the main actor ("{topic.actor}") within its first {A.ACTOR_WITHIN} words'))
         if A.has_banned_word(text):
             out.append(Break(field, f'contains "{A.BANNED_WORD}"'))
-        if A.opening(text) in openings:
+        if not searched and A.opening(text) in openings:
             out.append(Break(field, f'opens with the same {A.OPENING_WORDS} words as a recent title ("{openings[A.opening(text)]}")'))
     if A.has_banned_word(video.shorts_title):
         out.append(Break("shorts_title", f'contains "{A.BANNED_WORD}"'))
@@ -241,14 +246,50 @@ def actor_breaks(video, topic: Topic, youtube_video_id: str | None = None) -> li
     return out
 
 
+# --- Search-first titles (spec 0024) ---------------------------------------------
+
+
+def _search_term(video) -> str | None:
+    """The video's target search term; None = made before spec 0024 (old title rules)."""
+    return (getattr(video, "search_term", None) or "").strip() or None
+
+
+@dataclass(frozen=True)
+class Search:
+    """Spec 0024's title rules for one video. `recent`: the channel's last 10 long-form titles
+    with each one's own term (None before 0024), newest first - empty at upload, since newer
+    videos enter the window after review (as spec 0017's window, plan 0017 R-5)."""
+    term: str
+    recent: tuple[tuple[str, str | None], ...] = ()
+
+
+MARK_0024 = "0024"
+
+
+def search_breaks(video, search: Search) -> list[Break]:
+    """Requirement 4: every long-form variant starts with the term; Requirement 5: no refused
+    template and not the same shape as a recent title."""
+    from shared.title_rules import title_problems
+
+    out: list[Break] = []
+    for i, variant in enumerate(video.metadata_titles or []):
+        for problem in title_problems(variant.get("text") or "", search.term, list(search.recent)):
+            out.append(Break(f"title_variants[{i}].text", problem))
+    return out
+
+
 def hard_breaks(video, youtube_video_id: str | None = None, include_localizations: bool = True, concept=OFF,
-                topic: Topic | None = None) -> list[Break]:
+                topic: Topic | None = None, search: Search | None = None) -> list[Break]:
     """Everything YouTube would reject, on the text it would receive. The
     uploader leaves the translations out: a breaking language is not sent,
     it never blocks the upload (spec 0008, amended M-2). With a `concept`
     (spec 0013) the channel's topic rules are added - translations included;
     with a `topic` (spec 0017) the main actor, title and sources rules."""
     out: list[Break] = []
+    if search is None and _search_term(video):
+        search = Search(_search_term(video))  # at upload: the term rules are always checked again
+    if search is not None:
+        out += search_breaks(video, search)
     if concept is not OFF:
         out += policy_breaks(video, concept, youtube_video_id)
     if topic is not None:
@@ -307,12 +348,13 @@ def channel_warnings(video) -> list[Break]:
     return out
 
 
-def validate(video, now: datetime | None = None, concept=OFF, topic: Topic | None = None) -> dict:
+def validate(video, now: datetime | None = None, concept=OFF, topic: Topic | None = None,
+             search: Search | None = None) -> dict:
     """The stored result: passed / warnings / blocked, with every break named.
     Under topic discipline (spec 0013) it also names the concept, so the uploader
     knows to check the topic rules again before sending; under spec 0017 it
     records "topic": "0017" for the same reason."""
-    hard = [str(b) for b in hard_breaks(video, concept=concept, topic=topic)]
+    hard = [str(b) for b in hard_breaks(video, concept=concept, topic=topic, search=search)]
     warnings = [str(b) for b in channel_warnings(video)]
     status = "blocked" if hard else ("warnings" if warnings else "passed")
     result = {
@@ -325,6 +367,8 @@ def validate(video, now: datetime | None = None, concept=OFF, topic: Topic | Non
         result["concept"] = concept.name if concept is not None else None
     if topic is not None:
         result["topic"] = MARK_0017
+    if search is not None or _search_term(video):
+        result["search"] = MARK_0024
     return result
 
 
