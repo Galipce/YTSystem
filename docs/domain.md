@@ -217,6 +217,11 @@ reason to exist.
 
 ## Sensitive areas
 
+A spec that touches one names it in Constraints (`Sensitive area: <name>`; a mini-spec in its
+`- Sensitive area:` header line). There the clarify gate is asked in lite too, every gate stays
+the human's (no `Approvals: auto`), every fix round but a documents-only one is re-reviewed, and
+every criterion is proven red by one deliberate break (`workflows/README.md`, Modes).
+
 - **YouTube credentials & upload** — `shared/youtube_client.py`, `services/uploader/`, the
   `channels` credential columns: OAuth tokens, privacy status, synthetic-media flag.
 - **Policy guardrails & quality gates** — `originality_gate`, `quality_gate`, the review gate, the
