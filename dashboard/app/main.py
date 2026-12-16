@@ -16,6 +16,8 @@ from dashboard.app.scorecard import router as scorecard_router
 from dashboard.app.vidpulse import router as vidpulse_router
 from shared.db import get_channel, get_session
 from shared.config import settings
+from shared import channel_changes as cc
+from shared.models import ChannelChangeProposal
 from shared.models import Channel, ImageSpendMonth, LlmSpendMonth, NicheScore, PolicyUpdate, StateTransition, TrendSnapshot, Video, VideoState
 from shared.queue import trigger_idea_gen_if_room
 from shared.youtube_metadata import NOTE_MAX, with_note
@@ -591,3 +593,54 @@ async def reject_video(video_id: str, reason: str = Form(...)):
     except Exception:
         logger.exception("reject: saved, but the next video was not started - the sweep will")
     return RedirectResponse("/review", status_code=303)
+
+
+# --- Spec 0024 (Requirement 12): channel changes need the owner's approval -------------------
+
+@app.get("/channel-changes", response_class=HTMLResponse)
+async def channel_changes_page(request: Request):
+    """The exact playlist and keyword list per channel, with one Approve and one Decline for the
+    lists waiting; applied / declined lists show their outcome. Nothing here calls YouTube."""
+    async with get_session() as session:
+        rows = (await session.execute(
+            select(ChannelChangeProposal).order_by(ChannelChangeProposal.created_at.desc()).limit(10)
+        )).scalars().all()
+    waiting = [r for r in rows if r.status == cc.WAITING]
+    approved = [r for r in rows if r.status == cc.APPROVED]
+    latest = [r for r in rows if r.created_at == rows[0].created_at] if rows else []
+    return templates.TemplateResponse(request, "channel_changes.html", {
+        "cc": cc, "waiting": waiting, "approved": approved,
+        "shown": waiting or approved or latest,
+        "can_build": not waiting and not approved,
+        "msg": request.query_params.get("msg"), "error": request.query_params.get("error"),
+    })
+
+
+@app.post("/channel-changes/decide")
+async def channel_changes_decide(action: str = Form(...), ids: list[str] = Form(...)):
+    """One-off: Approve or Decline applies to exactly the lists the page showed."""
+    if action not in ("approve", "decline"):
+        return RedirectResponse("/channel-changes?error=" + quote("unknown action"), status_code=303)
+    try:
+        proposal_ids = [uuid.UUID(i) for i in ids]
+    except ValueError:
+        return RedirectResponse("/channel-changes?error=" + quote("unknown list"), status_code=303)
+    async with get_session() as session:
+        changed = await cc.decide(session, proposal_ids, approve=action == "approve")
+    if not changed:
+        return RedirectResponse("/channel-changes?error=" + quote("that list was already decided"), status_code=303)
+    msg = ("Approved - applied by the daily job at 11:30 UTC, within the quota floor" if action == "approve"
+           else "Declined - nothing changes on YouTube")
+    return RedirectResponse("/channel-changes?msg=" + quote(msg), status_code=303)
+
+
+@app.post("/channel-changes/build")
+async def channel_changes_build():
+    """A fresh list from live YouTube reads (read-only); it again waits for approval."""
+    try:
+        await cc.build_all()
+    except Exception as exc:
+        logger.warning("channel_changes: build failed: %s", exc)
+        return RedirectResponse("/channel-changes?error=" + quote(f"list not built: {exc}"[:200]), status_code=303)
+    return RedirectResponse("/channel-changes?msg=" + quote("New list built - check it, then approve or decline"),
+                            status_code=303)

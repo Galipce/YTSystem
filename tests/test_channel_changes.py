@@ -1,0 +1,315 @@
+"""Spec 0024 (Requirements 10-12, AC-14, AC-15, AC-16) - the channel-change list: playlists per
+non-retired sub-niche, published long-form videos into them, "no sub-niche" listed, retired
+playlists made private (never deleted), keywords without retired or clinical terms within 500
+characters; nothing reaches YouTube before approval, a declined list changes nothing, an
+approved list applies exactly what was shown, within the 3,200-unit floor, resuming the next day.
+Real SQL on aiosqlite and the channels' real sub_niches.yaml; YouTube is a fake that records
+every write."""
+
+import contextlib
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from shared import channel_changes as cc
+from shared.concepts import load_sub_niches
+from shared.models import Channel, ChannelChangeProposal, PublishedVideo, StateTransition, SubNichePlaylist, Video, VideoState
+
+MP_IDS = {s["name"]: s.get("playlist_id") for s in load_sub_niches("mind_patterns")}
+
+
+class FakeYouTube:
+    def __init__(self, playlists=(), members=None, uploads=(), privacy=None, keywords="old words", remaining=10_000):
+        self.playlists = [dict(p) for p in playlists]
+        self.members = members or {}
+        self.uploads = list(uploads)
+        self.privacy = privacy or {}
+        self.keywords = keywords
+        self.remaining = remaining
+        self.writes = []
+        self.created = 0
+
+    # reads
+    async def list_my_playlists(self):
+        return [dict(p) for p in self.playlists]
+
+    async def list_playlist_video_ids(self, pid):
+        return list(self.members.get(pid, []))
+
+    async def list_upload_ids(self):
+        return list(self.uploads)
+
+    async def get_video_privacy(self, ids):
+        return {i: self.privacy.get(i, "public") for i in ids}
+
+    async def get_channel_keywords(self):
+        return "UCchannel", self.keywords
+
+    async def remaining_quota(self):
+        return self.remaining
+
+    # writes
+    def _spend(self, units):
+        assert self.remaining - units >= 3200, "the floor was crossed"
+        self.remaining -= units
+
+    async def create_playlist(self, title, description="", privacy="public"):
+        self._spend(50)
+        self.created += 1
+        pid = f"PLnew{self.created}"
+        self.writes.append(("create", title, privacy))
+        self.playlists.append({"id": pid, "title": title, "description": description, "privacy": privacy})
+        return pid
+
+    async def set_playlist_privacy(self, playlist, privacy):
+        self._spend(50)
+        self.writes.append(("privacy", playlist["id"], privacy, playlist["title"]))
+
+    async def add_video_to_playlist(self, video_id, playlist_id):
+        self._spend(50)
+        self.writes.append(("add", video_id, playlist_id))
+
+    async def update_channel_keywords(self, channel_id, keywords):
+        self._spend(51)
+        self.writes.append(("keywords", channel_id, keywords))
+
+
+class Env:
+    def __init__(self, factory):
+        self.factory = factory
+
+    @contextlib.asynccontextmanager
+    async def session(self):
+        async with self.factory() as s:
+            yield s
+
+    async def channel(self, slug, name):
+        async with self.factory() as s:
+            ch = Channel(id=uuid.uuid4(), slug=slug, name=name, niche="n", status="active", youtube_refresh_token="r")
+            s.add(ch)
+            await s.commit()
+            return ch
+
+    async def video(self, ch, yid, sub_niche, short_id=None, title=None):
+        async with self.factory() as s:
+            s.add(Video(id=uuid.uuid4(), channel=ch.slug, channel_id=ch.id, niche="n", state=VideoState.PUBLISHED,
+                        title=title or f"Video {yid}", youtube_video_id=yid, sub_niche=sub_niche,
+                        shorts_youtube_video_id=short_id))
+            await s.commit()
+
+    async def imported(self, ch, yid, kind="long"):
+        async with self.factory() as s:
+            s.add(PublishedVideo(channel_id=ch.id, youtube_video_id=yid, title=f"Imported {yid}", kind=kind))
+            await s.commit()
+
+    async def proposals(self):
+        async with self.factory() as s:
+            return (await s.execute(select(ChannelChangeProposal))).scalars().all()
+
+
+@pytest.fixture
+async def env(tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'cc.db'}")
+    async with engine.begin() as conn:
+        for t in (Channel.__table__, Video.__table__, StateTransition.__table__, PublishedVideo.__table__,
+                  SubNichePlaylist.__table__, ChannelChangeProposal.__table__):
+            await conn.run_sync(t.create)
+    yield Env(async_sessionmaker(engine, expire_on_commit=False))
+    await engine.dispose()
+
+
+def mp_youtube():
+    return FakeYouTube(
+        playlists=[
+            {"id": MP_IDS["work_failure_psychology"], "title": "Work failure", "description": "d1", "privacy": "public"},
+            {"id": MP_IDS["procrastination_psychology"], "title": "Procrastination", "description": "d2",
+             "privacy": "private"},
+            {"id": MP_IDS["depression_psychology"], "title": "Depression Psychology", "description": "d3",
+             "privacy": "public"},
+            {"id": MP_IDS["school_failure_psychology"], "title": "School failure", "description": "", "privacy": "private"},
+            {"id": "PLother", "title": "Money Psychology", "description": "", "privacy": "public"},  # matched by title
+        ],
+        members={MP_IDS["work_failure_psychology"]: ["V4"]},
+        uploads=["V1", "V2", "V3", "V4", "S1", "P1", "X9"],
+        privacy={"P1": "private"},
+        keywords='"depression psychology explained" anxiety',
+    )
+
+
+async def _mp(env):
+    ch = await env.channel("mind_patterns", "Mind Patterns")
+    await env.video(ch, "V1", "work_failure_psychology", short_id="S1")
+    await env.video(ch, "V2", "loneliness_psychology")
+    await env.imported(ch, "V3")  # an older imported video: no sub-niche
+    await env.video(ch, "V4", "work_failure_psychology")  # already in its playlist
+    await env.video(ch, "P1", "money_psychology")  # private: not published
+    await env.video(ch, "V5", "depression_psychology")  # retired sub-niche: not added (and not on YouTube)
+    return ch
+
+
+# --- AC-14: the list ---------------------------------------------------------------------------
+
+async def test_the_list_holds_exactly_the_playlist_and_video_changes(env):
+    ch = await _mp(env)
+    yt = mp_youtube()
+    async with env.factory() as s:
+        p = await cc.build_proposal(s, ch, yt)
+    assert yt.writes == []  # building reads only
+    created = {i["sub_niche"]: i["title"] for i in p["create"]}
+    active = {s["name"] for s in load_sub_niches("mind_patterns") if not s.get("retired")}
+    assert set(created) == active - {"work_failure_psychology", "procrastination_psychology", "money_psychology"}
+    assert created["loneliness_psychology"] == "Loneliness Psychology"  # the English playlist_title
+    assert [i["sub_niche"] for i in p["make_public"]] == ["procrastination_psychology"]
+    assert [(i["sub_niche"], i["description"]) for i in p["make_private"]] == [("depression_psychology", "d3")]
+    assert [(i["video_id"], i["sub_niche"], i["playlist_id"]) for i in p["add"]] == [
+        ("V1", "work_failure_psychology", MP_IDS["work_failure_psychology"]),
+        ("V2", "loneliness_psychology", None),  # its playlist is created first
+    ]
+    assert [(i["video_id"], i["title"]) for i in p["no_sub_niche"]] == [("V3", "Imported V3"), ("X9", "")]
+    assert p["shorts_left_out"] == 1  # S1: only "all episodes", as the uploader does (R-13a)
+    assert p["keywords"]["old"] == '"depression psychology explained" anxiety'
+
+
+async def test_delta_ledger_without_playlists_creates_one_per_series(env):
+    ch = await env.channel("delta_ledger", "Delta Ledger")
+    await env.video(ch, "D1", "capex_dosyalari")
+    yt = FakeYouTube(uploads=["D1"])
+    async with env.factory() as s:
+        p = await cc.build_proposal(s, ch, yt)
+    assert len(p["create"]) == 7 and "AI Claims vs Reality" in [i["title"] for i in p["create"]]
+    assert p["make_private"] == [] and [i["video_id"] for i in p["add"]] == ["D1"]
+
+
+# --- AC-15: keywords ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("slug", ["mind_patterns", "delta_ledger"])
+def test_keywords_fit_and_hold_no_retired_or_clinical_term(slug):
+    keywords = cc.build_keywords(slug)
+    assert 0 < len(keywords) <= 500
+    low = keywords.casefold()
+    for word in cc.CLINICAL_WORDS:
+        assert word not in low, word
+    for sub in load_sub_niches(slug):
+        for term in sub.get("keywords") or []:
+            if sub.get("retired"):
+                assert term.casefold() not in low, term
+    first_active = next(s for s in load_sub_niches(slug) if not s.get("retired"))
+    assert keywords.startswith(f'"{first_active["keywords"][0]}"')  # sub-niche keywords first (R-14)
+
+
+def test_mind_patterns_keywords_add_concepts_until_full():
+    keywords = cc.build_keywords("mind_patterns")
+    assert "Sunk Cost Fallacy" in keywords or len(keywords) > 400
+
+
+# --- AC-16: approval ------------------------------------------------------------------------------
+
+async def _built(env, yt):
+    ch = await _mp(env)
+    ids = await cc.build_all(session_factory=env.session, client_factory=lambda c: yt)
+    return ch, ids
+
+
+async def test_nothing_reaches_youtube_before_approval(env):
+    yt = mp_youtube()
+    _, ids = await _built(env, yt)
+    assert [p.status for p in await env.proposals()] == ["waiting"]
+    assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt) == {}
+    assert yt.writes == []
+    with pytest.raises(RuntimeError, match="still waiting"):  # never two lists at once
+        await cc.build_all(session_factory=env.session, client_factory=lambda c: yt)
+
+
+async def test_a_declined_list_changes_nothing(env):
+    yt = mp_youtube()
+    _, ids = await _built(env, yt)
+    async with env.factory() as s:
+        assert await cc.decide(s, ids, approve=False) == 1
+    await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt)
+    assert yt.writes == [] and [p.status for p in await env.proposals()] == ["declined"]
+    async with env.factory() as s:
+        assert await cc.decide(s, ids, approve=True) == 0  # one-off: a decided list stays decided
+
+
+async def test_an_approved_list_applies_exactly_what_was_shown(env):
+    yt = mp_youtube()
+    ch, ids = await _built(env, yt)
+    [shown] = [p.payload for p in await env.proposals()]
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+    assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt) == {
+        "mind_patterns": "applied"}
+    expected = ([("create", i["title"], "public") for i in shown["create"]]
+                + [("privacy", i["playlist_id"], "public", i["title"]) for i in shown["make_public"]]
+                + [("privacy", i["playlist_id"], "private", i["title"]) for i in shown["make_private"]])
+    assert yt.writes[:len(expected)] == expected
+    lonely = next(w for w in yt.writes if w[0] == "create" and w[1] == "Loneliness Psychology")
+    lonely_id = next(p["id"] for p in yt.playlists if p["title"] == lonely[1])
+    assert [w for w in yt.writes if w[0] == "add"] == [("add", "V1", MP_IDS["work_failure_psychology"]),
+                                                      ("add", "V2", lonely_id)]
+    assert yt.writes[-1] == ("keywords", "UCchannel", shown["keywords"]["new"])
+    assert len(yt.writes) == cc.progress(shown)[1]  # nothing more than the list
+    assert not any(w[0] == "delete" for w in yt.writes)  # retired playlists are never deleted
+    [row] = await env.proposals()
+    assert row.status == "applied" and cc.progress(row.payload) == (len(yt.writes), len(yt.writes))
+    async with env.factory() as s:
+        stored = {r.sub_niche: r.playlist_id for r in (await s.execute(select(SubNichePlaylist))).scalars()}
+    assert stored["loneliness_psychology"] == lonely_id  # the uploader reads it from here
+
+
+async def test_the_quota_floor_pauses_and_the_next_day_resumes(env):
+    yt = mp_youtube()
+    yt.remaining = 3200 + 50 * 3  # room for three writes
+    ch, ids = await _built(env, yt)
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+    assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt) == {
+        "mind_patterns": "paused"}
+    assert len(yt.writes) == 3 and yt.remaining >= 3200
+    [row] = await env.proposals()
+    total = cc.progress(row.payload)[1]
+    assert row.status == "approved" and cc.progress(row.payload) == (3, total)
+    yt.remaining = 100_000  # the next quota day
+    assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt) == {
+        "mind_patterns": "applied"}
+    assert len(yt.writes) == total  # nothing applied twice
+
+
+async def test_the_scheduler_job_never_raises(monkeypatch):
+    from scheduler import main as scheduler
+
+    async def boom():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(scheduler.channel_changes, "apply_approved", boom)
+    await scheduler.apply_channel_changes(None)
+    job = next(j for j in scheduler.WorkerSettings.cron_jobs if j.name == "cron:apply_channel_changes")
+    assert job.hour == {11} and job.minute == {30}
+
+
+async def test_the_readback_script_reports_every_live_criterion(env):
+    # Plan R-15: the post-deploy read-back is read-only and names each criterion's state.
+    from scripts import channel_readback
+
+    class Live(FakeYouTube):
+        async def get_video_snippets(self, ids):
+            return {i: {"title": f"T {i}", "description": "d", "tags": [], "categoryId": "27",
+                        **({"defaultAudioLanguage": "en"} if i != "V3" else {})} for i in ids}
+
+    ch = await _mp(env)
+    yt = Live(**{k: getattr(mp_youtube(), k) for k in ("playlists", "members", "uploads", "privacy", "keywords")})
+    async with env.factory() as s:
+        lines, details = await channel_readback.check(s, ch, yt, None, ["V1"])
+    text = "\n".join(lines)
+    assert "AC-11 audio language: 6 of 7 declare one - missing: V3" in text
+    assert "AC-10 V1: defaultAudioLanguage='en'" in text
+    assert "AC-14 retired depression_psychology: public" in text and "AC-14 loneliness_psychology: NO PLAYLIST" in text
+    assert "AC-14 work_failure_psychology: public playlist, 1 of 2 published videos in it - missing: V1" in text
+    assert "AC-15 keywords:" in text and "clinical terms: depression, anxiety" in text
+    assert yt.writes == []
+    async with env.factory() as s:
+        later, _ = await channel_readback.check(s, ch, yt, {"mind_patterns": details}, [])
+    assert "AC-12 unchanged after the backfill: 7 of 7" in "\n".join(later)

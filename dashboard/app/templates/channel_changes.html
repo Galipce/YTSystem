@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YTSystem — Channel changes</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
+    .msg { padding: 0.6rem 0.9rem; border-radius: 6px; margin-bottom: 1rem; }
+    .msg.error { border: 2px solid var(--status-bad, #b00020); }
+    .msg.ok { border: 2px solid var(--status-good, #1a7f37); }
+    .note { font-size: 0.85rem; color: var(--text-secondary); }
+    .btn { padding: 0.55rem 1.1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.9rem; color: white; }
+    .btn.approve { background: var(--status-good); }
+    .btn.decline { background: var(--status-bad, #b00020); }
+    .btn.build { background: var(--series-1); }
+    form.inline { display: inline-block; margin-right: 0.6rem; }
+    code.kw { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/scorecard">Scorecard</a></nav>
+    <h1>Channel changes</h1>
+    <p class="subtitle">Spec 0024 — playlists and keywords that follow today's topics. Nothing changes on YouTube until you approve this exact list.</p>
+  </header>
+
+  {% if error %}<div class="msg error" role="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div class="msg ok" role="status">{{ msg }}</div>{% endif %}
+
+  {% if not shown %}
+  <section class="card"><p>No list built yet.</p></section>
+  {% endif %}
+
+  {% for row in shown %}{% set p = row.payload %}{% set done, total = cc.progress(p) %}
+  <section class="card" id="list-{{ p.channel }}">
+    <h2>{{ p.channel_name }} — {% if row.status == cc.WAITING %}waiting for your approval{% elif row.status == cc.APPROVED %}approved: applied {{ done }} of {{ total }}{% elif row.status == cc.APPLIED %}applied ({{ total }} changes){% else %}declined — nothing changed{% endif %}</h2>
+    {% if row.status == cc.APPROVED %}<p class="note">Applied by the daily job (11:30 UTC); it stops before the channel's quota would fall below 3,200 units and resumes the next day.</p>{% endif %}
+
+    <h3>Playlists to create (public) — {{ p.create | length }}</h3>
+    {% if p.create %}<ul>{% for i in p.create %}<li>{{ i.title }} <span class="note">(sub-niche {{ i.sub_niche }})</span>{% if i.done %} — done{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
+
+    <h3>Playlists to make public — {{ p.make_public | length }}</h3>
+    {% if p.make_public %}<ul>{% for i in p.make_public %}<li>{{ i.title }} <span class="note">({{ i.sub_niche }})</span>{% if i.done %} — done{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
+
+    <h3>Playlists to make private (retired sub-niches; not deleted, videos stay published) — {{ p.make_private | length }}</h3>
+    {% if p.make_private %}<ul>{% for i in p.make_private %}<li>{{ i.title }} <span class="note">({{ i.sub_niche }})</span>{% if i.done %} — done{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
+
+    <h3>Videos to add to their sub-niche playlist — {{ p.add | length }}</h3>
+    {% if p.add %}<ul>{% for i in p.add %}<li>{{ i.title or i.video_id }} <span class="note">({{ i.video_id }})</span> → {{ i.sub_niche }}{% if i.done %} — done{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
+
+    <h3>Videos with no sub-niche (not added) — {{ p.no_sub_niche | length }}</h3>
+    {% if p.no_sub_niche %}<ul>{% for i in p.no_sub_niche %}<li>{{ i.title or i.video_id }} <span class="note">({{ i.video_id }})</span> — {% if i.sub_niche %}retired sub-niche {{ i.sub_niche }}{% else %}no sub-niche{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
+    <p class="note">Shorts left out: {{ p.shorts_left_out }} (only long-form videos go into sub-niche playlists).</p>
+
+    <h3>Channel keywords{% if p.keywords.old == p.keywords.new %} — unchanged{% elif p.keywords.done %} — done{% endif %}</h3>
+    <p>Old ({{ p.keywords.old | length }} characters):<br><code class="kw">{{ p.keywords.old or "(none)" }}</code></p>
+    <p>New ({{ p.keywords.new | length }} characters):<br><code class="kw">{{ p.keywords.new }}</code></p>
+  </section>
+  {% endfor %}
+
+  {% if waiting %}
+  <section class="card" id="decide">
+    <h2>Your decision (one-off, covers every list above)</h2>
+    <form class="inline" method="post" action="/channel-changes/decide">
+      <input type="hidden" name="action" value="approve">
+      {% for row in waiting %}<input type="hidden" name="ids" value="{{ row.id }}">{% endfor %}
+      <button class="btn approve" type="submit">Approve</button>
+    </form>
+    <form class="inline" method="post" action="/channel-changes/decide">
+      <input type="hidden" name="action" value="decline">
+      {% for row in waiting %}<input type="hidden" name="ids" value="{{ row.id }}">{% endfor %}
+      <button class="btn decline" type="submit">Decline</button>
+    </form>
+  </section>
+  {% endif %}
+
+  {% if can_build %}
+  <section class="card" id="build">
+    <form method="post" action="/channel-changes/build">
+      <p class="note">Reads both channels live from YouTube (read-only) and builds a new list; it waits for your approval.</p>
+      <button class="btn build" type="submit">Build a new list</button>
+    </form>
+  </section>
+  {% endif %}
+</body>
+</html>
