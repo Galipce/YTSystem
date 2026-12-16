@@ -80,7 +80,7 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
      titles the owner changed in Studio;
    - updates at most 100 videos per channel per day;
    - stops for the day before the channel's remaining daily quota would fall below 7,000 units
-     (a full day of uploads: two long-form videos and their Shorts, about 3,400 units each pair, plus
+     (a full day of uploads: two long-form videos and their Shorts, about 3,450 units each pair, plus
      a margin), so it never makes an upload wait or fail for quota;
    - skips a video that already has an audio language;
    - can be run again safely, and a second run changes nothing.

@@ -34,12 +34,16 @@ logger = logging.getLogger(__name__)
 AUDIO_LANGUAGE = "en"
 DAILY_CAP = 100  # videos per channel per Pacific quota day
 # A day of uploads always stays available (services/uploader): a long-form video is the insert, its
-# localizations and two playlist adds ("all episodes" + its sub-niche); a Short is the insert and its
-# localizations. Up to two videos per channel per day (settings.daily_review_limit), plus a margin.
-LONG_FORM_UPLOAD_COST = COST_VIDEOS_INSERT + COST_VIDEOS_UPDATE + 2 * COST_PLAYLIST_INSERT  # 1,750
-SHORT_UPLOAD_COST = COST_VIDEOS_INSERT + COST_VIDEOS_UPDATE  # 1,650
+# localizations, its thumbnail and two playlist adds ("all episodes" + its sub-niche); a Short is
+# the insert and the "all episodes" add. Up to two videos per channel per day
+# (settings.daily_review_limit), plus a margin. Known trap: thumbnails.set costs 50 at YouTube but
+# the quota tracker does not count it (YouTubeClient.set_video_thumbnail), so it is added here.
+COST_THUMBNAILS_SET = 50
+LONG_FORM_UPLOAD_COST = (COST_VIDEOS_INSERT + COST_VIDEOS_UPDATE + COST_THUMBNAILS_SET
+                         + 2 * COST_PLAYLIST_INSERT)  # 1,800
+SHORT_UPLOAD_COST = COST_VIDEOS_INSERT + COST_PLAYLIST_INSERT  # 1,650
 UPLOADS_PER_DAY = 2
-QUOTA_MARGIN = 200
+QUOTA_MARGIN = 100
 QUOTA_FLOOR = UPLOADS_PER_DAY * (LONG_FORM_UPLOAD_COST + SHORT_UPLOAD_COST) + QUOTA_MARGIN  # 7,000
 UPDATE_COST = COST_VIDEOS_UPDATE  # 50
 _PACIFIC = ZoneInfo("America/Los_Angeles")  # YouTube's quota day (shared/quota.py)

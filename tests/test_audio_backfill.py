@@ -194,11 +194,12 @@ async def test_the_scheduler_runs_it_daily_and_never_raises(monkeypatch):
 
 def test_the_floor_keeps_a_full_day_of_uploads():
     """Review round 1 M-1: the floor covers every upload a channel may make in one day - two
-    long-form videos (insert, localizations, two playlist adds) and their Shorts (insert,
-    localizations) - so the backfill and the channel changes never make an upload fail."""
+    long-form videos (insert, localizations, thumbnail, two playlist adds) and their Shorts (insert,
+    "all episodes" add) - so the backfill and the channel changes never make an upload fail
+    (review round 2 I-1: the itemisation follows services/uploader's real calls)."""
     from shared.config import settings
 
-    assert ab.LONG_FORM_UPLOAD_COST == 1600 + 50 + 2 * 50
+    assert ab.LONG_FORM_UPLOAD_COST == 1600 + 50 + 50 + 2 * 50
     assert ab.SHORT_UPLOAD_COST == 1600 + 50
     assert settings.daily_review_limit <= ab.UPLOADS_PER_DAY
     assert ab.QUOTA_FLOOR == 7000
