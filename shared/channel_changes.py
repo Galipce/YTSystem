@@ -5,7 +5,8 @@ only after the owner approves the exact list.
 `channel_change_proposals` row per channel, status `waiting`:
 - every non-retired sub-niche gets its own public playlist (created when missing, made public
   when it exists but is not public); its English title is `playlist_title` in sub_niches.yaml;
-- every published long-form video with a sub-niche goes into its sub-niche's playlist; a
+- every published long-form video with a sub-niche goes into its sub-niche's playlist (and one
+  already uploaded but not public yet, so it is there when it is published); a
   published video with no sub-niche (e.g. an imported older video) is not added and is listed
   as "no sub-niche"; Shorts go only into "all episodes", as the uploader does (plan R-13a);
 - a retired sub-niche's playlist becomes private - never deleted, its videos stay published;
@@ -161,19 +162,23 @@ async def build_proposal(session, channel: Channel, client) -> dict:
     known, shorts = await _video_sub_niches(session, channel)
     add, no_sub_niche, shorts_left_out = [], [], 0
     for vid in upload_ids:
-        if privacy.get(vid) != PUBLIC:
-            continue  # only published videos
+        published = privacy.get(vid) == PUBLIC
         if vid in shorts:
-            shorts_left_out += 1
+            shorts_left_out += published
             continue
         sub, title = known.get(vid, (None, ""))
         if not sub or sub not in target:
-            no_sub_niche.append({"video_id": vid, "title": title, "sub_niche": sub})
+            if published:
+                no_sub_niche.append({"video_id": vid, "title": title, "sub_niche": sub})
             continue
         pid = target[sub]
         if pid and vid in members.get(pid, set()):
             continue
-        add.append({"video_id": vid, "title": title, "sub_niche": sub, "playlist_id": pid, "done": False})
+        # A long-form video not public yet (scheduled) goes in too: the uploader adds a video to its
+        # sub-niche playlist only at upload, before this list created it (review round 1 L-2). A
+        # private video stays hidden in a public playlist until it is published.
+        add.append({"video_id": vid, "title": title, "sub_niche": sub, "playlist_id": pid, "done": False,
+                    "scheduled": not published})
 
     youtube_channel_id, old_keywords = await client.get_channel_keywords()
     new_keywords = build_keywords(channel.slug)

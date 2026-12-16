@@ -146,7 +146,7 @@ async def _mp(env):
     await env.video(ch, "V2", "loneliness_psychology")
     await env.imported(ch, "V3")  # an older imported video: no sub-niche
     await env.video(ch, "V4", "work_failure_psychology")  # already in its playlist
-    await env.video(ch, "P1", "money_psychology")  # private: not published
+    await env.video(ch, "P1", "money_psychology")  # private: scheduled, not published yet
     await env.video(ch, "V5", "depression_psychology")  # retired sub-niche: not added (and not on YouTube)
     return ch
 
@@ -168,7 +168,9 @@ async def test_the_list_holds_exactly_the_playlist_and_video_changes(env):
     assert [(i["video_id"], i["sub_niche"], i["playlist_id"]) for i in p["add"]] == [
         ("V1", "work_failure_psychology", MP_IDS["work_failure_psychology"]),
         ("V2", "loneliness_psychology", None),  # its playlist is created first
+        ("P1", "money_psychology", "PLother"),  # not public yet: in its playlist when published (L-2)
     ]
+    assert [i["scheduled"] for i in p["add"]] == [False, False, True]
     assert [(i["video_id"], i["title"]) for i in p["no_sub_niche"]] == [("V3", "Imported V3"), ("X9", "")]
     assert p["shorts_left_out"] == 1  # S1: only "all episodes", as the uploader does (R-13a)
     assert p["keywords"]["old"] == '"depression psychology explained" anxiety'
@@ -250,7 +252,7 @@ async def test_an_approved_list_applies_exactly_what_was_shown(env):
     lonely = next(w for w in yt.writes if w[0] == "create" and w[1] == "Loneliness Psychology")
     lonely_id = next(p["id"] for p in yt.playlists if p["title"] == lonely[1])
     assert [w for w in yt.writes if w[0] == "add"] == [("add", "V1", MP_IDS["work_failure_psychology"]),
-                                                      ("add", "V2", lonely_id)]
+                                                      ("add", "V2", lonely_id), ("add", "P1", "PLother")]
     assert yt.writes[-1] == ("keywords", "UCchannel", shown["keywords"]["new"])
     assert len(yt.writes) == cc.progress(shown)[1]  # nothing more than the list
     assert not any(w[0] == "delete" for w in yt.writes)  # retired playlists are never deleted

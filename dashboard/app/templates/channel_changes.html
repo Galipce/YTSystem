@@ -49,7 +49,7 @@
     {% if p.make_private %}<ul>{% for i in p.make_private %}<li>{{ i.title }} <span class="note">({{ i.sub_niche }})</span>{% if i.done %} — done{% elif i.failed %} — refused, skipped: {{ i.failed }}{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
 
     <h3>Videos to add to their sub-niche playlist — {{ p.add | length }}</h3>
-    {% if p.add %}<ul>{% for i in p.add %}<li>{{ i.title or i.video_id }} <span class="note">({{ i.video_id }})</span> → {{ i.sub_niche }}{% if i.done %} — done{% elif i.failed %} — refused, skipped: {{ i.failed }}{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
+    {% if p.add %}<ul>{% for i in p.add %}<li>{{ i.title or i.video_id }} <span class="note">({{ i.video_id }}{% if i.scheduled %}, not public yet{% endif %})</span> → {{ i.sub_niche }}{% if i.done %} — done{% elif i.failed %} — refused, skipped: {{ i.failed }}{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
 
     <h3>Videos with no sub-niche (not added) — {{ p.no_sub_niche | length }}</h3>
     {% if p.no_sub_niche %}<ul>{% for i in p.no_sub_niche %}<li>{{ i.title or i.video_id }} <span class="note">({{ i.video_id }})</span> — {% if i.sub_niche %}retired sub-niche {{ i.sub_niche }}{% else %}no sub-niche{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
