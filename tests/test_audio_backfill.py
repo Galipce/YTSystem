@@ -1,6 +1,6 @@
 """Spec 0024 (Requirement 9, AC-11, AC-12, AC-13) - the audio-language backfill: English only on
 videos that declare none, the live snippet resent unchanged (a Studio-edited title included),
-at most 100 videos per channel per Pacific day, never below the 3,200-unit floor, and a second
+at most 100 videos per channel per Pacific day, never below the 7,000-unit floor, and a second
 run changes nothing. YouTube and redis are fakes; the client's real request body is checked
 through a mock transport."""
 
@@ -51,7 +51,7 @@ class FakeYouTube:
         return {i: dict(self.snippets[i]) for i in ids if i in self.snippets}
 
     async def set_audio_language(self, video_id, snippet, language="en"):
-        assert self.remaining - 50 >= 3200, "the floor was crossed"
+        assert self.remaining - 50 >= 7000, "the floor was crossed"
         self.remaining -= 50
         self.updates.append((video_id, dict(snippet), language))
         self.snippets[video_id] = {**snippet, "defaultAudioLanguage": language}
@@ -109,13 +109,13 @@ async def test_at_most_100_videos_per_channel_per_pacific_day():
     assert nextday.updated == 50 and len(yt.updates) == 150
 
 
-@pytest.mark.parametrize("remaining, updates", [(3250, 1), (3249, 0), (3300, 2), (3200, 0)])
-async def test_the_floor_of_3200_units_is_never_crossed(remaining, updates):
+@pytest.mark.parametrize("remaining, updates", [(7050, 1), (7049, 0), (7100, 2), (7000, 0)])
+async def test_the_floor_of_7000_units_is_never_crossed(remaining, updates):
     yt = FakeYouTube({f"v{i}": snippet(i) for i in range(5)}, remaining=remaining)
     result = await ab.backfill_channel(yt, counter(FakeRedis()))
-    assert len(yt.updates) == updates and yt.remaining >= 3200
+    assert len(yt.updates) == updates and yt.remaining >= 7000
     assert result.stopped == "quota floor"
-    assert ab.may_update(3250) and not ab.may_update(3249)
+    assert ab.may_update(7050) and not ab.may_update(7049)
 
 
 async def test_the_client_sends_the_full_snippet_and_only_adds_the_audio_language(monkeypatch):
@@ -190,3 +190,16 @@ async def test_the_scheduler_runs_it_daily_and_never_raises(monkeypatch):
     await scheduler.run_audio_backfill(None)
     job = next(j for j in scheduler.WorkerSettings.cron_jobs if j.name == "cron:run_audio_backfill")
     assert job.hour == {11} and job.minute == {0}
+
+
+def test_the_floor_keeps_a_full_day_of_uploads():
+    """Review round 1 M-1: the floor covers every upload a channel may make in one day - two
+    long-form videos (insert, localizations, two playlist adds) and their Shorts (insert,
+    localizations) - so the backfill and the channel changes never make an upload fail."""
+    from shared.config import settings
+
+    assert ab.LONG_FORM_UPLOAD_COST == 1600 + 50 + 2 * 50
+    assert ab.SHORT_UPLOAD_COST == 1600 + 50
+    assert settings.daily_review_limit <= ab.UPLOADS_PER_DAY
+    assert ab.QUOTA_FLOOR == 7000
+    assert ab.QUOTA_FLOOR >= settings.daily_review_limit * (ab.LONG_FORM_UPLOAD_COST + ab.SHORT_UPLOAD_COST)

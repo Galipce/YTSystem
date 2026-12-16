@@ -205,7 +205,7 @@ better place, one spec at a time.
   Delta Ledger's first sentence holds a number (digits or a number/ratio word); Mind Patterns names
   its concept within the first 40 words. Every upload, long-form and Short, declares English as
   its audio language; a daily backfill sets it on older videos without one (live snippet resent
-  unchanged, at most 100 per channel per day, never below 3,200 quota units). Playlist and keyword
+  unchanged, at most 100 per channel per day, never below 7,000 quota units, a full day of uploads). Playlist and keyword
   changes (a public playlist per non-retired sub-niche, retired playlists private, keywords without
   clinical terms within 500 characters) reach YouTube only after the owner approves the exact
   list on `/channel-changes`. The spec 0021 window restarted on the first Monday after the deploy

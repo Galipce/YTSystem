@@ -37,7 +37,7 @@
   {% for row in shown %}{% set p = row.payload %}{% set done, total = cc.progress(p) %}
   <section class="card" id="list-{{ p.channel }}">
     <h2>{{ p.channel_name }} — {% if row.status == cc.WAITING %}waiting for your approval{% elif row.status == cc.APPROVED %}approved: applied {{ done }} of {{ total }}{% elif row.status == cc.APPLIED %}applied ({{ total }} changes){% else %}declined — nothing changed{% endif %}</h2>
-    {% if row.status == cc.APPROVED %}<p class="note">Applied by the daily job (11:30 UTC); it stops before the channel's quota would fall below 3,200 units and resumes the next day.</p>{% endif %}
+    {% if row.status == cc.APPROVED %}<p class="note">Applied by the daily job (11:30 UTC); it stops before the channel's quota would fall below 7,000 units (a full day of uploads) and resumes the next day.</p>{% endif %}
 
     <h3>Playlists to create (public) — {{ p.create | length }}</h3>
     {% if p.create %}<ul>{% for i in p.create %}<li>{{ i.title }} <span class="note">(sub-niche {{ i.sub_niche }})</span>{% if i.done %} — done{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}

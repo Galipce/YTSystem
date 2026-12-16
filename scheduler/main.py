@@ -773,7 +773,7 @@ async def send_scorecard(ctx) -> None:
 
 async def run_audio_backfill(ctx) -> None:
     """Spec 0024 (Requirement 9): English audio language on every existing video, at most 100
-    per channel per day and never below the 3,200-unit floor (shared/audio_backfill.py). A
+    per channel per day and never below the 7,000-unit floor (shared/audio_backfill.py). A
     failure is logged and tried again tomorrow - no production stage depends on it."""
     try:
         await audio_backfill.run()

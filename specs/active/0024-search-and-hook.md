@@ -79,8 +79,9 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
    - changes only the audio language and leaves everything else on YouTube as it is, including
      titles the owner changed in Studio;
    - updates at most 100 videos per channel per day;
-   - stops for the day before the channel's remaining daily quota would fall below 3,200 units
-     (two uploads), so it never makes an upload wait or fail for quota;
+   - stops for the day before the channel's remaining daily quota would fall below 7,000 units
+     (a full day of uploads: two long-form videos and their Shorts, about 3,400 units each pair, plus
+     a margin), so it never makes an upload wait or fail for quota;
    - skips a video that already has an audio language;
    - can be run again safely, and a second run changes nothing.
 10. **Playlists follow today's topics.** On both channels:
@@ -177,8 +178,8 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
   before and after, read back from YouTube. This includes a video whose title was changed in
   Studio.
 - [ ] AC-13 — The backfill updates at most 100 videos per channel per day. It stops for the day
-  before the channel's remaining quota would fall below 3,200 units (unit tests: remaining 3,250
-  allows one update, 3,249 allows none). A second run changes no video.
+  before the channel's remaining quota would fall below 7,000 units (unit tests: remaining 7,050
+  allows one update, 7,049 allows none). A second run changes no video.
 - [ ] AC-14 — On both channels, every non-retired sub-niche has a public playlist, and every
   published video with a sub-niche is in its playlist. A video with no sub-niche is in no new
   playlist and is listed as "no sub-niche" on the approval page. Mind Patterns' retired sub-niche

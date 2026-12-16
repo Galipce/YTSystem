@@ -94,7 +94,7 @@ channel hygiene)** - home server:
    sent stay as sent; no old-window scorecard is sent after the migration.
 3. What changes: new ideas carry a search term (review card line); titles lead with it; openings
    follow the 0024 rules; every upload declares English audio; the scheduler's 11:00 UTC backfill
-   sets English on older videos (100 per channel per day, 3,200-unit floor) and its 11:30 UTC job
+   sets English on older videos (100 per channel per day, 7,000-unit floor) and its 11:30 UTC job
    applies an approved channel-change list. Open `/channel-changes`, press "Build a new list",
    check it, approve or decline.
 4. After the backfill and the approved list: `scripts.channel_readback --compare /tmp/before-0024.json`

@@ -14,8 +14,8 @@ only after the owner approves the exact list.
 
 Nothing reaches YouTube until the owner presses "Approve" on /channel-changes. `apply_approved`
 (scheduler, daily) then applies exactly the stored list, item by item, each item marked done
-as soon as YouTube accepted it; before each write the channel keeps at least 3,200 units (two
-uploads), so a list that does not fit resumes the next day (plan R-13d).
+as soon as YouTube accepted it; before each write the channel keeps at least 7,000 units (a full
+day of uploads), so a list that does not fit resumes the next day (plan R-13d).
 """
 
 import copy

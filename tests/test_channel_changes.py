@@ -2,7 +2,7 @@
 non-retired sub-niche, published long-form videos into them, "no sub-niche" listed, retired
 playlists made private (never deleted), keywords without retired or clinical terms within 500
 characters; nothing reaches YouTube before approval, a declined list changes nothing, an
-approved list applies exactly what was shown, within the 3,200-unit floor, resuming the next day.
+approved list applies exactly what was shown, within the 7,000-unit floor, resuming the next day.
 Real SQL on aiosqlite and the channels' real sub_niches.yaml; YouTube is a fake that records
 every write."""
 
@@ -53,7 +53,7 @@ class FakeYouTube:
 
     # writes
     def _spend(self, units):
-        assert self.remaining - units >= 3200, "the floor was crossed"
+        assert self.remaining - units >= 7000, "the floor was crossed"
         self.remaining -= units
 
     async def create_playlist(self, title, description="", privacy="public"):
@@ -262,13 +262,13 @@ async def test_an_approved_list_applies_exactly_what_was_shown(env):
 
 async def test_the_quota_floor_pauses_and_the_next_day_resumes(env):
     yt = mp_youtube()
-    yt.remaining = 3200 + 50 * 3  # room for three writes
+    yt.remaining = 7000 + 50 * 3  # room for three writes
     ch, ids = await _built(env, yt)
     async with env.factory() as s:
         await cc.decide(s, ids, approve=True)
     assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt) == {
         "mind_patterns": "paused"}
-    assert len(yt.writes) == 3 and yt.remaining >= 3200
+    assert len(yt.writes) == 3 and yt.remaining >= 7000
     [row] = await env.proposals()
     total = cc.progress(row.payload)[1]
     assert row.status == "approved" and cc.progress(row.payload) == (3, total)

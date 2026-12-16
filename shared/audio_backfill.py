@@ -11,8 +11,8 @@ scheduler (11:00 UTC) until nothing is left:
   (plan R-12, `YouTubeClient.set_audio_language`);
 - updates at most 100 videos per channel per Pacific quota day (counted in redis);
 - before each update checks the channel's remaining quota: remaining - 50 must stay at or above
-  3,200 units (two uploads), so it never makes an upload wait or fail (3,250 allows one update,
-  3,249 none);
+  7,000 units (a full day of uploads: two long-form videos and their Shorts, review round 1 M-1),
+  so it never makes an upload wait or fail (7,050 allows one update, 7,049 none);
 - can run again safely: a second run finds nothing to change.
 """
 
@@ -27,13 +27,20 @@ from sqlalchemy import select
 from shared.config import settings
 from shared.db import get_session
 from shared.models import Channel
-from shared.youtube_client import COST_VIDEOS_UPDATE, YouTubeClient
+from shared.youtube_client import COST_PLAYLIST_INSERT, COST_VIDEOS_INSERT, COST_VIDEOS_UPDATE, YouTubeClient
 
 logger = logging.getLogger(__name__)
 
 AUDIO_LANGUAGE = "en"
 DAILY_CAP = 100  # videos per channel per Pacific quota day
-QUOTA_FLOOR = 3200  # two uploads (2 x 1,600) always stay available
+# A day of uploads always stays available (services/uploader): a long-form video is the insert, its
+# localizations and two playlist adds ("all episodes" + its sub-niche); a Short is the insert and its
+# localizations. Up to two videos per channel per day (settings.daily_review_limit), plus a margin.
+LONG_FORM_UPLOAD_COST = COST_VIDEOS_INSERT + COST_VIDEOS_UPDATE + 2 * COST_PLAYLIST_INSERT  # 1,750
+SHORT_UPLOAD_COST = COST_VIDEOS_INSERT + COST_VIDEOS_UPDATE  # 1,650
+UPLOADS_PER_DAY = 2
+QUOTA_MARGIN = 200
+QUOTA_FLOOR = UPLOADS_PER_DAY * (LONG_FORM_UPLOAD_COST + SHORT_UPLOAD_COST) + QUOTA_MARGIN  # 7,000
 UPDATE_COST = COST_VIDEOS_UPDATE  # 50
 _PACIFIC = ZoneInfo("America/Los_Angeles")  # YouTube's quota day (shared/quota.py)
 
