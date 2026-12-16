@@ -472,6 +472,9 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
             failed_concepts.add(find_concept(concepts, brief["concept_anchor"]).name)
         logger.warning("idea_gen: channel %s search attempt %d of %d - no search demand for %r",
                        channel.slug, search_attempt, SEARCH_ATTEMPTS, term)
+    if first is None:  # no unused concept left to offer (review round 1 L-3): hold, as two refusals do
+        await _hold_until_next_slot(channel_id, channel.slug, now)
+        return None
     if chosen is None:
         chosen, demand = first, search_demand.NOT_FOUND
         logger.warning("idea_gen: channel %s - no searched term in %d attempts, using the first idea (%r)",

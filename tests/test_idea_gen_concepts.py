@@ -257,3 +257,17 @@ def test_v3_prompt_asks_for_the_thumbnail_concept():
     assert "**Thumbnail concept** (`thumbnail`)" in text and "at most 3 words" in text
     v2 = (idea_gen._prompt_path("mind_patterns").parent / "mind_patterns_v2.md").read_text(encoding="utf-8")
     assert "Thumbnail concept" not in v2  # v2 untouched (spec 0013, L-4)
+
+
+async def test_no_unused_concept_left_holds_without_a_crash(env, monkeypatch):
+    # Spec 0024 review round 1 L-3: an empty offer on the first search attempt holds the channel
+    # until its next slot (as two refusals do) - no request to Claude, no TypeError.
+    async def none_left(session, channel_id, slug):
+        return []
+
+    monkeypatch.setattr(idea_gen, "unused_concepts", none_left)
+    result, claude = await _run(env, monkeypatch, [])
+    assert result is None and claude.calls == [] and await _videos(env) == [] and env.scripts == []
+    async with env.factory() as s:
+        channel = await s.get(Channel, env.channel_id)
+    assert channel.idea_refused_until.replace(tzinfo=timezone.utc) == NEXT_SLOT
