@@ -84,38 +84,48 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 channel hygiene)** - home server:
 1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
    dashboard and every image that reads `shared/`).
-2. Before the migration and before `up -d` (the backfill starts with the new scheduler), from the
-   NEW image (`R="docker compose run --rm --no-deps -v /tmp:/tmp dashboard python -m scripts.channel_readback"`;
-   read-only, reads no table of 0039):
+2. **Stop the uploader first** (`docker compose stop uploader competitor_scout`): an upload adds
+   its video to playlists and would show up in the AC-16 state below. Then, before the migration
+   and before `up -d` (the backfill starts with the new scheduler), from the NEW image (read-only,
+   reads no table of 0039) - define the shortcut in every shell you use for steps 2-4:
+   `R="docker compose run --rm --no-deps -v /tmp:/tmp dashboard python -m scripts.channel_readback"`
    - AC-12 snapshot: `$R --snapshot /tmp/before-0024.json`;
    - AC-16 state (playlists, their videos, keywords): `$R --state-save /tmp/state-0024.json`;
-   - write down one video whose title the owner edited in Studio (AC-12 names it below).
-   Then migration to **0039**, `docker compose up -d`,
-   then `docker compose stop uploader competitor_scout`. **The migration day is the restart day:**
-   it records the deploy day (Europe/Istanbul) in `measurement_windows`, and the spec 0021 window
-   starts again on the first Monday after it (a Monday deploy: the next Monday). Scorecards already
-   sent stay as sent; no old-window scorecard is sent after the migration. AC-1 live line:
-   `SELECT start, recorded_on FROM measurement_windows` - `start` is the first Monday strictly after
-   `recorded_on`.
+   - write down one video whose title the owner edited in Studio **and that has no audio language
+     yet** (`"audio": null` in `/tmp/before-0024.json`) - AC-12 names it below.
+   Then migration to **0039**, `docker compose up -d`, and at once
+   `docker compose stop uploader competitor_scout` again (`up -d` starts them). **The migration day
+   is the restart day:** it records the deploy day (Europe/Istanbul) in `measurement_windows`, and
+   the spec 0021 window starts again on the first Monday after it (a Monday deploy: the next
+   Monday). Scorecards already sent stay as sent; no old-window scorecard is sent after the
+   migration. AC-1 live line: `SELECT start, recorded_on FROM measurement_windows` - `start` is the
+   first Monday strictly after `recorded_on`.
 3. What changes: new ideas carry a search term (review card line); titles lead with it; openings
    follow the 0024 rules; every upload declares English audio; the scheduler's 11:00 UTC backfill
    sets English on older videos (100 per channel per day, 7,000-unit floor) and its 11:30 UTC job
-   applies an approved channel-change list. Open `/channel-changes`, press "Build a new list" and
-   check it. **Before pressing Approve** (and again after a Decline, if you decline):
+   applies an approved channel-change list. **The uploader stays stopped until step 4's AC-16
+   compare.** Open `/channel-changes`, press "Build a new list" and check it. **Before pressing
+   Approve** (and again after a Decline, if you decline), with `R=...` as in step 2:
    `$R --state-compare /tmp/state-0024.json` must read "AC-16 since the saved state: nothing
    changed" on both channels. Then approve (or decline).
-4. After the backfill and the applied list, each line goes into plan 0024's Build evidence before
-   AC-10/11/12/14/15/16 are ticked (plan R-15):
-   - `$R --compare /tmp/before-0024.json --studio <the Studio-edited video> --video <first new
-     long-form id> --video <its Short id>`: AC-10 both read `'en'`; AC-11 "N of N declare one" with
-     no "missing" and "not English: none"; AC-12 "N of N" and the Studio line "unchanged". A video
-     that was scheduled before the deploy and published since then shows as changed (privacy
-     private -> public): YouTube published it at its `publishAt`, the backfill sends no privacy -
-     check its `scheduled_publish_at` is past and read it as expected, not as an AC-12 failure;
-   - AC-14/AC-15 lines of the same run: no "NO PLAYLIST", no "missing", retired playlists
-     `private`, no clinical term;
-   - `$R --state-compare /tmp/state-0024.json`: every change listed must be on the list the page
-     showed, and every item of that list must be there (AC-16).
+4. Each line below goes into plan 0024's Build evidence before AC-10/11/12/14/15/16 are ticked
+   (plan R-15); `R=...` as in step 2.
+   a. **AC-16, right after the 11:30 UTC job has applied the list** (the page says "applied") and
+      before the uploader runs again: `$R --state-compare /tmp/state-0024.json` - every change
+      listed must be on the list the page showed (created playlists name their videos), and every
+      item of that list must be there. A change it lists is never the uploader's at this point.
+   b. Then `docker compose start uploader competitor_scout`. An `added <id>` line in any later
+      state compare for a video uploaded after 4a is the uploader's own playlist add, not the list.
+   c. After the backfill has finished (both channels) and the first new long-form video and its
+      Short are uploaded: `$R --compare /tmp/before-0024.json --studio <the Studio-edited video>
+      --video <first new long-form id> --video <its Short id>`: AC-10 both read `'en'`; AC-11 "N of
+      N declare one" with no "missing" and "not English: none"; AC-12 "N of N" and the Studio line
+      "unchanged; audio None -> 'en' (backfilled)". A video that was scheduled before the deploy
+      and published since then shows as changed (privacy private -> public): YouTube published it
+      at its `publishAt`, the backfill sends no privacy - check its `scheduled_publish_at` is past
+      and read it as expected, not as an AC-12 failure;
+   d. AC-14/AC-15 lines of the same run: no "NO PLAYLIST", no "missing", retired playlists
+      `private`, no clinical term.
 
 **Deploy note, spec 0023 (strong thumbnails: three variants per long-form video)** - home server:
 1. Before the deploy (AC-11): the owner puts `GEMINI_API_KEY` (an AI Studio key on a billing-enabled
