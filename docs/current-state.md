@@ -80,6 +80,27 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
+channel hygiene)** - home server:
+1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
+   dashboard and every image that reads `shared/`).
+2. The AC-12 snapshot from the NEW image, before the migration and before `up -d` (the backfill
+   starts with the new scheduler): `docker compose run --rm --no-deps -v /tmp:/tmp dashboard python -m
+   scripts.channel_readback --snapshot /tmp/before-0024.json` (read-only; reads no table of 0039).
+   Then migration to **0039**, `docker compose up -d`,
+   then `docker compose stop uploader competitor_scout`. **The migration day is the restart day:**
+   it records the deploy day (Europe/Istanbul) in `measurement_windows`, and the spec 0021 window
+   starts again on the first Monday after it (a Monday deploy: the next Monday). Scorecards already
+   sent stay as sent; no old-window scorecard is sent after the migration.
+3. What changes: new ideas carry a search term (review card line); titles lead with it; openings
+   follow the 0024 rules; every upload declares English audio; the scheduler's 11:00 UTC backfill
+   sets English on older videos (100 per channel per day, 3,200-unit floor) and its 11:30 UTC job
+   applies an approved channel-change list. Open `/channel-changes`, press "Build a new list",
+   check it, approve or decline.
+4. After the backfill and the approved list: `scripts.channel_readback --compare /tmp/before-0024.json`
+   (and `--video <id>` for the first real upload) - its lines go into plan 0024's Build evidence
+   before AC-10/11/12/14/16 are ticked (plan R-15).
+
 **Deploy note, spec 0023 (strong thumbnails: three variants per long-form video)** - home server:
 1. Before the deploy (AC-11): the owner puts `GEMINI_API_KEY` (an AI Studio key on a billing-enabled
    project; Developer Program Cloud credits may cover it, ADR 0024) and `IMAGE_MONTHLY_CAP_USD=10`

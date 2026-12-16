@@ -3,7 +3,7 @@
 For each active channel, from YouTube's own answers:
   - AC-10/AC-11: every upload's declared audio language (`--video <id>` names a fresh upload);
   - AC-12: `--snapshot FILE` saves title, description, tags, category and privacy of every upload
-    before the backfill; `--compare FILE` reads them again after it and lists any difference;
+    before the backfill (it reads no table of migration 0039, so it runs before the migration); `--compare FILE` reads them again after it and lists any difference;
   - AC-14: every non-retired sub-niche has a public playlist, every published long-form video
     with a sub-niche is in it, retired sub-niche playlists are private and still exist;
   - AC-15: the channel keywords hold no retired clinical term and fit 500 characters.
@@ -37,7 +37,9 @@ async def _details(client, ids: list[str]) -> dict[str, dict]:
             for vid, s in snippets.items()}
 
 
-async def check(session, channel: Channel, client, snapshot: dict | None, videos: list[str]) -> tuple[list[str], dict]:
+async def check(session, channel: Channel, client, snapshot: dict | None, videos: list[str],
+                videos_only: bool = False) -> tuple[list[str], dict]:
+    """`videos_only`: the pre-migration snapshot - it reads no table migration 0039 adds."""
     lines: list[str] = []
     ids = await client.list_upload_ids()
     details = await _details(client, ids)
@@ -53,6 +55,8 @@ async def check(session, channel: Channel, client, snapshot: dict | None, videos
                    and {k: details[vid][k] for k in (*KEPT, "privacy")} != {k: d[k] for k in (*KEPT, "privacy")}]
         lines.append(f"AC-12 unchanged after the backfill: {len(before) - len(changed)} of {len(before)}"
                      + (f" - changed: {', '.join(changed)}" if changed else ""))
+    if videos_only:
+        return lines, details
 
     playlists = {p["id"]: p for p in await client.list_my_playlists()}
     by_title = {p["title"].casefold().strip(): p for p in playlists.values()}
@@ -97,7 +101,8 @@ async def run(argv: list[str]) -> int:
         )).scalars().all()
         for channel in channels:
             print(f"== {channel.name}")
-            lines, details = await check(session, channel, YouTubeClient(channel), snapshot, args.video)
+            lines, details = await check(session, channel, YouTubeClient(channel), snapshot, args.video,
+                                         videos_only=bool(args.snapshot))
             for line in lines:
                 print(f"   {line}")
             saved[channel.slug] = details

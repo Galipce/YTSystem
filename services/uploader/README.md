@@ -45,4 +45,9 @@ Runs as its own arq worker on the `uploader` queue; `scheduler` enqueues
 `upload_video` after the human review gate would realistically have had
 time to review something.
 
+Spec 0024: both uploads send `defaultAudioLanguage: en`; a sub-niche playlist created by an
+approved channel-change list is read from `sub_niche_playlists` first, then the yaml's
+`playlist_id`. Shorts go into "all episodes" only. Titles of a video with a search term are
+checked again against the term rules before sending.
+
 Run locally: `docker compose up uploader`
