@@ -10,6 +10,7 @@ import contextlib
 import uuid
 from datetime import datetime, timezone
 
+import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -276,6 +277,112 @@ async def test_the_quota_floor_pauses_and_the_next_day_resumes(env):
     assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt) == {
         "mind_patterns": "applied"}
     assert len(yt.writes) == total  # nothing applied twice
+
+
+def _refused(status, reason):
+    request = httpx.Request("POST", "https://www.googleapis.com/youtube/v3/playlistItems")
+    response = httpx.Response(status, json={"error": {"errors": [{"reason": reason}]}}, request=request)
+    return httpx.HTTPStatusError(f"{status} {reason}", request=request, response=response)
+
+
+class Alerts(list):
+    async def __call__(self, text):
+        self.append(text)
+        return True
+
+
+async def test_an_item_youtube_refuses_is_skipped_and_the_list_finishes(env):
+    # Review round 1 M-2: a video deleted after "Build" never blocks the rest or every later list.
+    yt = mp_youtube()
+    real_add = yt.add_video_to_playlist
+
+    async def add(video_id, playlist_id):
+        if video_id == "V1":
+            raise _refused(404, "videoNotFound")
+        await real_add(video_id, playlist_id)
+
+    yt.add_video_to_playlist = add
+    ch, ids = await _built(env, yt)
+    [shown] = [p.payload for p in await env.proposals()]
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+    alerts = Alerts()
+    assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt, notify=alerts) == {
+        "mind_patterns": "applied"}
+    assert yt.writes[-1] == ("keywords", "UCchannel", shown["keywords"]["new"])  # the rest still applied
+    [row] = await env.proposals()
+    total = cc.progress(shown)[1]
+    assert row.status == "applied" and cc.progress(row.payload) == (total - 1, total)
+    assert [(k, i["video_id"], i["failed"]) for k, i in cc.failed(row.payload)] == [
+        ("add", "V1", "YouTube 404 videoNotFound")]
+    assert len(alerts) == 1 and "1 refused" in alerts[0]
+    await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt, notify=alerts)
+    assert len(alerts) == 1  # nothing left to apply, no second alert
+    assert len(await cc.build_all(session_factory=env.session, client_factory=lambda c: yt)) == 1  # not stuck
+
+
+async def test_a_refused_playlist_skips_its_videos_without_a_call(env):
+    yt = mp_youtube()
+    real_create = yt.create_playlist
+
+    async def create(title, description="", privacy="public"):
+        if title == "Loneliness Psychology":
+            raise _refused(400, "invalidPlaylistSnippet")
+        return await real_create(title, description, privacy)
+
+    yt.create_playlist = create
+    ch, ids = await _built(env, yt)
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+    alerts = Alerts()
+    assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt, notify=alerts) == {
+        "mind_patterns": "applied"}
+    assert not any(w[0] == "add" and w[1] == "V2" for w in yt.writes)
+    [row] = await env.proposals()
+    assert {(k, i.get("video_id") or i.get("title"), i["failed"]) for k, i in cc.failed(row.payload)} == {
+        ("create", "Loneliness Psychology", "YouTube 400 invalidPlaylistSnippet"), ("add", "V2", cc.NO_PLAYLIST)}
+    async with env.factory() as s:
+        stored = {r.sub_niche for r in (await s.execute(select(SubNichePlaylist))).scalars()}
+    assert "loneliness_psychology" not in stored
+
+
+@pytest.mark.parametrize("error", [_refused(403, "quotaExceeded"), _refused(403, "insufficientPermissions"),
+                                   _refused(500, "backendError"), httpx.ConnectError("down")])
+async def test_a_channel_failure_stops_alerts_and_resumes_never_skips(env, error):
+    yt = mp_youtube()
+    real_add = yt.add_video_to_playlist
+    calls = {"n": 0}
+
+    async def add(video_id, playlist_id):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise error
+        await real_add(video_id, playlist_id)
+
+    yt.add_video_to_playlist = add
+    ch, ids = await _built(env, yt)
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+    alerts = Alerts()
+    out = await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt, notify=alerts)
+    assert out["mind_patterns"].startswith("error:")
+    [row] = await env.proposals()
+    assert row.status == "approved" and cc.failed(row.payload) == []
+    assert len(alerts) == 1 and "stopped" in alerts[0]
+    assert await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt, notify=alerts) == {
+        "mind_patterns": "applied"}  # the next run resumes from the same item
+    [row] = await env.proposals()
+    assert cc.progress(row.payload)[0] == cc.progress(row.payload)[1]
+
+
+def test_only_an_item_specific_4xx_is_an_item_failure():
+    assert cc.item_failure(_refused(404, "playlistNotFound")) == "YouTube 404 playlistNotFound"
+    assert cc.item_failure(_refused(403, "playlistItemsNotAccessible")) == "YouTube 403 playlistItemsNotAccessible"
+    for reason in ("quotaExceeded", "rateLimitExceeded", "insufficientPermissions"):
+        assert cc.item_failure(_refused(403, reason)) is None
+    assert cc.item_failure(_refused(401, "authError")) is None
+    assert cc.item_failure(_refused(503, "backendError")) is None
+    assert cc.item_failure(RuntimeError("x")) is None
 
 
 async def test_the_scheduler_job_never_raises(monkeypatch):

@@ -14,7 +14,7 @@ import dashboard.app.main as dashboard_main
 from shared import channel_changes as cc
 from shared.config import settings
 from shared.models import ChannelChangeProposal
-from tests.test_channel_changes import _mp, env, mp_youtube  # noqa: F401 - the fixture
+from tests.test_channel_changes import _mp, _refused, env, mp_youtube  # noqa: F401 - the fixture
 
 USER, PASSWORD = "operator", "s3cret-Passw0rd-for-tests-xyz"
 GOOD = {"Authorization": "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()}
@@ -95,3 +95,28 @@ async def test_unknown_action_or_list_is_refused(env, client):
         resp = client.post("/channel-changes/decide", headers=GOOD, data=data, follow_redirects=False)
         assert "error=" in resp.headers["location"]
     assert await env.proposals() == []
+
+
+async def test_a_refused_item_shows_its_reason(env, client):
+    # Review round 1 M-2: the owner sees which item YouTube refused and why, and can build again.
+    yt = await _waiting(env)
+    real_add = yt.add_video_to_playlist
+
+    async def add(video_id, playlist_id):
+        if video_id == "V1":
+            raise _refused(404, "videoNotFound")
+        await real_add(video_id, playlist_id)
+
+    yt.add_video_to_playlist = add
+    [row] = await env.proposals()
+    client.post("/channel-changes/decide", headers=GOOD, data={"action": "approve", "ids": [str(row.id)]},
+                follow_redirects=False)
+
+    async def quiet(text):
+        return True
+
+    await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt, notify=quiet)
+    total = cc.progress(row.payload)[1]
+    html = client.get("/channel-changes", headers=GOOD).text
+    assert f"applied ({total - 1} of {total} changes, 1 refused by YouTube)" in html
+    assert "refused, skipped: YouTube 404 videoNotFound" in html and "Build a new list" in html

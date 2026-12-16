@@ -15,7 +15,11 @@ only after the owner approves the exact list.
 Nothing reaches YouTube until the owner presses "Approve" on /channel-changes. `apply_approved`
 (scheduler, daily) then applies exactly the stored list, item by item, each item marked done
 as soon as YouTube accepted it; before each write the channel keeps at least 7,000 units (a full
-day of uploads), so a list that does not fit resumes the next day (plan R-13d).
+day of uploads), so a list that does not fit resumes the next day (plan R-13d). An item YouTube
+refuses for itself (a video or playlist deleted since the list was built: a 4xx that is not quota,
+rate or access) is marked failed and skipped, so one bad item never holds the rest of the list or
+every later list; the owner gets one Telegram line and the page shows the reason (review round 1
+M-2). Any other failure stops the run, alerts the owner and resumes on the next run.
 """
 
 import copy
@@ -23,6 +27,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -30,6 +35,7 @@ from shared.audio_backfill import QUOTA_FLOOR
 from shared.concepts import load_concepts, load_sub_niches
 from shared.db import get_session
 from shared.models import Channel, ChannelChangeProposal, PublishedVideo, SubNichePlaylist, Video
+from shared.notify import notify_telegram
 from shared.youtube_client import COST_PLAYLIST_INSERT, YouTubeClient
 
 logger = logging.getLogger(__name__)
@@ -42,6 +48,10 @@ WAITING, APPROVED, DECLINED, APPLIED = "waiting", "approved", "declined", "appli
 COST = {"create": COST_PLAYLIST_INSERT, "make_public": COST_PLAYLIST_INSERT, "make_private": COST_PLAYLIST_INSERT,
         "add": COST_PLAYLIST_INSERT, "keywords": 51}
 PLAYLIST_DESCRIPTION = "Every {channel} video on this topic, newest added as it is published."
+# A 4xx with one of these reasons is the channel's (quota, rate, access), never the item's.
+CHANNEL_REASONS = ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded",
+                   "insufficientPermissions", "authError", "forbiddenByOwner")
+NO_PLAYLIST = "its sub-niche playlist was not created"
 
 
 # --- Keywords (R-14) ---------------------------------------------------------------------------
@@ -196,6 +206,25 @@ def progress(payload: dict) -> tuple[int, int]:
     return sum(1 for _, i in all_items if i.get("done")), len(all_items)
 
 
+def failed(payload: dict) -> list[tuple[str, dict]]:
+    """The items YouTube refused for themselves (each holds its reason in "failed")."""
+    return [(kind, i) for kind, i in items(payload) if i.get("failed")]
+
+
+def item_failure(exc: Exception) -> str | None:
+    """The reason when YouTube refused this one item (400/403/404/409 that is not quota, rate or
+    access); None when the failure is the channel's or may pass - the run then stops and resumes."""
+    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code not in (400, 403, 404, 409):
+        return None
+    try:
+        reasons = [e.get("reason", "") for e in exc.response.json().get("error", {}).get("errors", [])]
+    except (ValueError, AttributeError):
+        reasons = []
+    if any(r in CHANNEL_REASONS for r in reasons):
+        return None
+    return f"YouTube {exc.response.status_code}" + (f" {reasons[0]}" if reasons and reasons[0] else "")
+
+
 async def build_all(session_factory=get_session, client_factory=YouTubeClient) -> list[uuid.UUID]:
     """A fresh waiting list for every active channel with YouTube access. Refused while a list
     is still waiting or being applied, so the owner never approves two lists at once."""
@@ -243,31 +272,24 @@ async def _apply_one(session, row: ChannelChangeProposal, client) -> str:
     """Applies the row's undone items in order. Returns "applied" or "paused"."""
     payload = copy.deepcopy(row.payload)
     for kind, item in items(payload):
-        if item.get("done"):
+        if item.get("done") or item.get("failed"):
             continue
-        if not _may_spend(await client.remaining_quota(), COST[kind]):
-            return "paused"
-        if kind == "create":
-            pid = await client.create_playlist(
-                item["title"], PLAYLIST_DESCRIPTION.format(channel=payload["channel_name"]), PUBLIC)
-            item["playlist_id"] = pid
-            session.add(SubNichePlaylist(id=uuid.uuid4(), channel_id=row.channel_id, sub_niche=item["sub_niche"],
-                                         playlist_id=pid))
-            for add in payload["add"]:
-                if add["sub_niche"] == item["sub_niche"] and not add["playlist_id"]:
-                    add["playlist_id"] = pid
-        elif kind == "make_public":
-            await client.set_playlist_privacy({"id": item["playlist_id"], "title": item["title"],
-                                               "description": item.get("description", "")}, PUBLIC)
-        elif kind == "make_private":
-            await client.set_playlist_privacy({"id": item["playlist_id"], "title": item["title"],
-                                               "description": item.get("description", "")}, PRIVATE)
-        elif kind == "add":
-            await client.add_video_to_playlist(item["video_id"], item["playlist_id"])
-        elif kind == "keywords":
-            await client.update_channel_keywords(payload["youtube_channel_id"], item["new"])
-        item["done"] = True
-        # Record reality right after YouTube accepted it (docs/conventions.md, Data rules).
+        if kind == "add" and not item["playlist_id"]:
+            item["failed"] = NO_PLAYLIST  # its create item failed: nothing to add the video to
+        else:
+            if not _may_spend(await client.remaining_quota(), COST[kind]):
+                return "paused"
+            try:
+                await _write(session, row, payload, kind, item, client)
+            except Exception as exc:
+                reason = item_failure(exc)
+                if reason is None:
+                    raise
+                item["failed"] = reason
+                logger.warning("channel_changes: %s %s refused, skipped - %s", payload["channel"], kind, reason)
+            else:
+                item["done"] = True
+        # Record reality right after YouTube answered (docs/conventions.md, Data rules).
         row.payload = copy.deepcopy(payload)
         flag_modified(row, "payload")
         await session.commit()
@@ -277,8 +299,32 @@ async def _apply_one(session, row: ChannelChangeProposal, client) -> str:
     return "applied"
 
 
-async def apply_approved(session_factory=get_session, client_factory=YouTubeClient) -> dict[str, str]:
-    """Every approved list, channel by channel; never raises for one channel's failure."""
+async def _write(session, row: ChannelChangeProposal, payload: dict, kind: str, item: dict, client) -> None:
+    if kind == "create":
+        pid = await client.create_playlist(
+            item["title"], PLAYLIST_DESCRIPTION.format(channel=payload["channel_name"]), PUBLIC)
+        item["playlist_id"] = pid
+        session.add(SubNichePlaylist(id=uuid.uuid4(), channel_id=row.channel_id, sub_niche=item["sub_niche"],
+                                     playlist_id=pid))
+        for add in payload["add"]:
+            if add["sub_niche"] == item["sub_niche"] and not add["playlist_id"]:
+                add["playlist_id"] = pid
+    elif kind == "make_public":
+        await client.set_playlist_privacy({"id": item["playlist_id"], "title": item["title"],
+                                           "description": item.get("description", "")}, PUBLIC)
+    elif kind == "make_private":
+        await client.set_playlist_privacy({"id": item["playlist_id"], "title": item["title"],
+                                           "description": item.get("description", "")}, PRIVATE)
+    elif kind == "add":
+        await client.add_video_to_playlist(item["video_id"], item["playlist_id"])
+    elif kind == "keywords":
+        await client.update_channel_keywords(payload["youtube_channel_id"], item["new"])
+
+
+async def apply_approved(session_factory=get_session, client_factory=YouTubeClient,
+                         notify=notify_telegram) -> dict[str, str]:
+    """Every approved list, channel by channel; never raises for one channel's failure. The owner
+    gets one Telegram line when a run stops, and when a list finishes with refused items."""
     out: dict[str, str] = {}
     async with session_factory() as session:
         rows = (await session.execute(
@@ -294,7 +340,21 @@ async def apply_approved(session_factory=get_session, client_factory=YouTubeClie
                 logger.warning("channel_changes: %s stopped - %s: %s (resumed on the next run)", channel.slug,
                                type(exc).__name__, exc)
                 out[channel.slug] = f"error: {type(exc).__name__}"
+                await _alert(notify, f"⚠️ YTSystem channel changes ({channel.name}) stopped: {type(exc).__name__}: "
+                                     f"{str(exc)[:200]} - tried again on the next run (11:30 UTC); see /channel-changes")
             else:
                 done, total = progress(row.payload)
-                logger.info("channel_changes: %s - applied %d of %d (%s)", channel.slug, done, total, out[channel.slug])
+                refused = failed(row.payload)
+                logger.info("channel_changes: %s - applied %d of %d, %d refused (%s)", channel.slug, done, total,
+                            len(refused), out[channel.slug])
+                if refused and out[channel.slug] == "applied":
+                    await _alert(notify, f"⚠️ YTSystem channel changes ({channel.name}): applied {done} of {total}; "
+                                         f"{len(refused)} refused by YouTube and skipped - see /channel-changes")
     return out
+
+
+async def _alert(notify, text: str) -> None:
+    try:
+        await notify(text)
+    except Exception:  # an alert never breaks the job
+        logger.exception("channel_changes: alert failed")
