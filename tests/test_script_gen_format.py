@@ -25,7 +25,9 @@ def mp_script(n=700, opening="Sunk cost fallacy keeps you in a job you hate."):
     return f"{opening} {body(n - F.word_count(opening))}"
 
 
-def dl_script(n=1800, opening="Everyone says Nvidia cannot lose this year."):
+def dl_script(n=1800, opening="Everyone says Nvidia will sell 2 million chips this year."):
+    # Spec 0024: a Delta Ledger first sentence states a number (it used to read "Everyone says
+    # Nvidia cannot lose this year.", which the number-first rule now sends back).
     return f"{opening} {body(n - F.word_count(opening))}"
 
 
@@ -212,7 +214,8 @@ async def test_passing_script_is_marked(env):
 def test_both_channels_use_the_v2_script_prompt():
     # Plan 0017, A-1: Delta Ledger moved to v3 (its sources, spec 0017); its v1 and v2 stay in place.
     # Plan 0019, A-4: both moved one version on (the episode structure comes with the request).
-    for slug, version in (("mind_patterns", 3), ("delta_ledger", 4)):
+    # Spec 0024: both moved one version on again (the number-first / concept-within-40 opening).
+    for slug, version in (("mind_patterns", 4), ("delta_ledger", 5)):
         path = script_gen._prompt_path(slug)
         assert path.name == f"{slug}_v{version}.md"
         assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))
@@ -228,3 +231,43 @@ def test_delta_brief_schema_requires_main_actor():
     assert "main_actor" in schema["required"] and schema["properties"]["main_actor"]["maxLength"] == 120
     mp = idea_gen._brief_schema("mind_patterns", ["Sunk Cost Fallacy"], ["decision_psychology"])
     assert "main_actor" not in mp["properties"]
+
+
+# --- Spec 0024 (AC-6, AC-7, AC-8): the opening goes back for a rewrite -----------------------
+
+
+async def test_a_delta_ledger_script_without_a_number_first_is_rewritten(env):
+    await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
+    no_number = answer(dl_script(opening="Everyone says Nvidia cannot lose this year."), sources=DL_SOURCES)
+    _, claude, video, _ = await env.run([no_number, answer(dl_script(), sources=DL_SOURCES)])
+    assert "The first sentence contains a number" in claude.prompts[0]
+    assert "the first sentence states no number" in claude.prompts[1]
+    assert video.state == VideoState.SCRIPTED
+
+
+async def test_a_mind_patterns_concept_after_word_40_is_rewritten(env):
+    await env.add("mind_patterns", anchor="Sunk Cost Fallacy")
+    late = " ".join(["You paid for the gym all year."] + ["word"] * 40) + " Sunk Cost Fallacy explains it."
+    _, claude, video, _ = await env.run([answer(mp_script(opening=late)), answer(mp_script())])
+    assert "named within the first 40 words" in claude.prompts[0]
+    assert 'the concept ("Sunk Cost Fallacy") is not named within the first 40 words' in claude.prompts[1]
+    assert video.state == VideoState.SCRIPTED
+
+
+@pytest.mark.parametrize("slug, opening", [
+    ("mind_patterns", "In 2019, a study of gym members found Sunk Cost Fallacy everywhere."),
+    ("delta_ledger", "Back in 2021, Nvidia promised 3 new fabs."),
+    ("mind_patterns", "For decades, Sunk Cost Fallacy puzzled economists."),
+    ("delta_ledger", "To understand Nvidia's 4 bets, start with the cloud."),
+    ("mind_patterns", "Let's start with Sunk Cost Fallacy and a gym card."),
+])
+async def test_a_background_opening_is_rewritten_on_both_channels(env, slug, opening):
+    if slug == "delta_ledger":
+        await env.add(slug, anchor="Nvidia's data-center claim", main_actor="Nvidia")
+        first, second = answer(dl_script(opening=opening), sources=DL_SOURCES), answer(dl_script(), sources=DL_SOURCES)
+    else:
+        await env.add(slug)
+        first, second = answer(mp_script(opening=opening)), answer(mp_script())
+    _, claude, video, _ = await env.run([first, second])
+    assert len(claude.prompts) == 2 and "opens with background" in claude.prompts[1]
+    assert video.state == VideoState.SCRIPTED
