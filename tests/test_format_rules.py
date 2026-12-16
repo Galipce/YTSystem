@@ -156,6 +156,10 @@ def test_shorts_first_sentence_and_fillers():
     "Intel's margin fell by ten percent.",  # percent (and ten)
     "Microsoft says its AI bill will top a billion.",  # billion
     "Nvidia sold $4.2B of chips.",
+    # VERIFY round 1 L-2: each word alone carries the number, so dropping it from NUMBER_WORDS fails
+    "Margins fell by a percent last year.",  # percent alone
+    "Thirds of the promised plants never opened.",  # thirds alone
+    "A billion dollars went into a data center.",  # billion alone
 ])
 def test_a_number_counts_in_the_first_sentence(sentence):
     assert F.has_number(sentence)
