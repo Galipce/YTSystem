@@ -120,3 +120,14 @@ async def test_a_refused_item_shows_its_reason(env, client):
     html = client.get("/channel-changes", headers=GOOD).text
     assert f"applied ({total - 1} of {total} changes, 1 refused by YouTube)" in html
     assert "refused, skipped: YouTube 404 videoNotFound" in html and "Build a new list" in html
+
+
+async def test_an_unlisted_video_is_shown_as_not_added(env, client):
+    # Review round 2 L-1: the owner sees the non-public videos the list leaves out, with their status.
+    yt = mp_youtube()
+    yt.privacy["V2"] = "unlisted"
+    await _mp(env)
+    await cc.build_all(session_factory=env.session, client_factory=lambda c: yt)
+    html = client.get("/channel-changes", headers=GOOD).text
+    assert "Videos not public and not scheduled (not added; a public playlist would show them) — 1" in html
+    assert "(V2, unlisted)" in html

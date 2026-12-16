@@ -53,6 +53,8 @@
 
     <h3>Videos with no sub-niche (not added) — {{ p.no_sub_niche | length }}</h3>
     {% if p.no_sub_niche %}<ul>{% for i in p.no_sub_niche %}<li>{{ i.title or i.video_id }} <span class="note">({{ i.video_id }})</span> — {% if i.sub_niche %}retired sub-niche {{ i.sub_niche }}{% else %}no sub-niche{% endif %}</li>{% endfor %}</ul>{% else %}<p>none</p>{% endif %}
+    {% if p.not_public %}<h3>Videos not public and not scheduled (not added; a public playlist would show them) — {{ p.not_public | length }}</h3>
+    <ul>{% for i in p.not_public %}<li>{{ i.title or i.video_id }} <span class="note">({{ i.video_id }}, {{ i.privacy or "status unknown" }})</span> — {{ i.sub_niche }}</li>{% endfor %}</ul>{% endif %}
     <p class="note">Shorts left out: {{ p.shorts_left_out }} (only long-form videos go into sub-niche playlists).</p>
 
     <h3>Channel keywords{% if p.keywords.old == p.keywords.new %} — unchanged{% elif p.keywords.done %} — done{% elif p.keywords.failed %} — refused, skipped: {{ p.keywords.failed }}{% endif %}</h3>

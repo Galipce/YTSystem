@@ -5,8 +5,8 @@ only after the owner approves the exact list.
 `channel_change_proposals` row per channel, status `waiting`:
 - every non-retired sub-niche gets its own public playlist (created when missing, made public
   when it exists but is not public); its English title is `playlist_title` in sub_niches.yaml;
-- every published long-form video with a sub-niche goes into its sub-niche's playlist (and one
-  already uploaded but not public yet, so it is there when it is published); a
+- every published long-form video with a sub-niche goes into its sub-niche's playlist (and one the
+  uploader scheduled, so it is there when it is published; never an unlisted or hidden one); a
   published video with no sub-niche (e.g. an imported older video) is not added and is listed
   as "no sub-niche"; Shorts go only into "all episodes", as the uploader does (plan R-13a);
 - a retired sub-niche's playlist becomes private - never deleted, its videos stay published;
@@ -129,7 +129,17 @@ async def _video_sub_niches(session, channel: Channel) -> tuple[dict[str, tuple[
     return known, shorts
 
 
-async def build_proposal(session, channel: Channel, client) -> dict:
+async def _scheduled_ids(session, channel: Channel, now: datetime) -> set[str]:
+    """Long-form videos the uploader scheduled for a later publish (private + publishAt)."""
+    rows = (await session.execute(
+        select(Video.youtube_video_id, Video.scheduled_publish_at)
+        .where(Video.channel_id == channel.id, Video.scheduled_publish_at.is_not(None))
+    )).all()
+    return {yid for yid, at in rows
+            if yid and (at if at.tzinfo else at.replace(tzinfo=timezone.utc)) > now}
+
+
+async def build_proposal(session, channel: Channel, client, now: datetime | None = None) -> dict:
     """The exact list for one channel, from live reads only (no YouTube write)."""
     subs = load_sub_niches(channel.slug)
     active = [s for s in subs if not s.get("retired")]
@@ -163,7 +173,8 @@ async def build_proposal(session, channel: Channel, client) -> dict:
     upload_ids = await client.list_upload_ids()
     privacy = await client.get_video_privacy(upload_ids) if upload_ids else {}
     known, shorts = await _video_sub_niches(session, channel)
-    add, no_sub_niche, shorts_left_out = [], [], 0
+    scheduled = await _scheduled_ids(session, channel, now or datetime.now(timezone.utc))
+    add, no_sub_niche, not_public, shorts_left_out = [], [], [], 0
     for vid in upload_ids:
         published = privacy.get(vid) == PUBLIC
         if vid in shorts:
@@ -177,11 +188,17 @@ async def build_proposal(session, channel: Channel, client) -> dict:
         pid = target[sub]
         if pid and vid in members.get(pid, set()):
             continue
-        # A long-form video not public yet (scheduled) goes in too: the uploader adds a video to its
-        # sub-niche playlist only at upload, before this list created it (review round 1 L-2). A
-        # private video stays hidden in a public playlist until it is published.
+        # A video the uploader scheduled (private, publishAt later) goes in too: the uploader adds a
+        # video to its sub-niche playlist only at upload, before this list created it (review round 1
+        # L-2), and a private video stays hidden in a public playlist until it is published. Any
+        # other non-public video - unlisted, or hidden by the owner - is never added: a public
+        # playlist would expose an unlisted one (review round 2 L-1). It is listed, not added.
+        is_scheduled = privacy.get(vid) == PRIVATE and vid in scheduled
+        if not published and not is_scheduled:
+            not_public.append({"video_id": vid, "title": title, "sub_niche": sub, "privacy": privacy.get(vid, "")})
+            continue
         add.append({"video_id": vid, "title": title, "sub_niche": sub, "playlist_id": pid, "done": False,
-                    "scheduled": not published})
+                    "scheduled": is_scheduled})
 
     youtube_channel_id, old_keywords = await client.get_channel_keywords()
     new_keywords = build_keywords(channel.slug)
@@ -194,6 +211,7 @@ async def build_proposal(session, channel: Channel, client) -> dict:
         "make_private": make_private,
         "add": add,
         "no_sub_niche": no_sub_niche,
+        "not_public": not_public,
         "shorts_left_out": shorts_left_out,
         "keywords": {"old": old_keywords, "new": new_keywords, "done": old_keywords == new_keywords},
     }

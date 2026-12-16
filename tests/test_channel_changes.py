@@ -20,6 +20,7 @@ from shared.concepts import load_sub_niches
 from shared.models import Channel, ChannelChangeProposal, PublishedVideo, StateTransition, SubNichePlaylist, Video, VideoState
 
 MP_IDS = {s["name"]: s.get("playlist_id") for s in load_sub_niches("mind_patterns")}
+LATER = datetime(2099, 1, 1, tzinfo=timezone.utc)  # a publishAt still ahead
 
 
 class FakeYouTube:
@@ -94,11 +95,11 @@ class Env:
             await s.commit()
             return ch
 
-    async def video(self, ch, yid, sub_niche, short_id=None, title=None):
+    async def video(self, ch, yid, sub_niche, short_id=None, title=None, scheduled=None):
         async with self.factory() as s:
             s.add(Video(id=uuid.uuid4(), channel=ch.slug, channel_id=ch.id, niche="n", state=VideoState.PUBLISHED,
                         title=title or f"Video {yid}", youtube_video_id=yid, sub_niche=sub_niche,
-                        shorts_youtube_video_id=short_id))
+                        shorts_youtube_video_id=short_id, scheduled_publish_at=scheduled))
             await s.commit()
 
     async def imported(self, ch, yid, kind="long"):
@@ -146,7 +147,7 @@ async def _mp(env):
     await env.video(ch, "V2", "loneliness_psychology")
     await env.imported(ch, "V3")  # an older imported video: no sub-niche
     await env.video(ch, "V4", "work_failure_psychology")  # already in its playlist
-    await env.video(ch, "P1", "money_psychology")  # private: scheduled, not published yet
+    await env.video(ch, "P1", "money_psychology", scheduled=LATER)  # private: scheduled, not published yet
     await env.video(ch, "V5", "depression_psychology")  # retired sub-niche: not added (and not on YouTube)
     return ch
 
@@ -483,3 +484,21 @@ async def test_one_channel_stopping_never_stops_the_next(env):
     assert len(alerts) == 1 and "Mind Patterns" in alerts[0]
     statuses = {p.payload["channel"]: p.status for p in await env.proposals()}
     assert statuses == {"mind_patterns": "approved", "delta_ledger": "applied"}
+
+
+async def test_unlisted_or_hidden_videos_are_listed_never_added(env):
+    # Review round 2 L-1: only a video the uploader scheduled joins a public playlist before it is
+    # public; an unlisted video (a public playlist would expose it) or one the owner hid is listed.
+    ch = await env.channel("delta_ledger", "Delta Ledger")
+    await env.video(ch, "S9", "capex_dosyalari", scheduled=LATER)
+    await env.video(ch, "U1", "capex_dosyalari", scheduled=LATER)  # owner made it unlisted
+    await env.video(ch, "H1", "capex_dosyalari")  # owner hid it: private, no schedule
+    await env.video(ch, "O1", "capex_dosyalari", scheduled=datetime(2026, 1, 1, tzinfo=timezone.utc))  # past
+    yt = FakeYouTube(uploads=["S9", "U1", "H1", "O1"],
+                     privacy={"S9": "private", "U1": "unlisted", "H1": "private", "O1": "private"})
+    async with env.factory() as s:
+        p = await cc.build_proposal(s, ch, yt, now=datetime(2026, 12, 16, tzinfo=timezone.utc))
+    assert [(i["video_id"], i["scheduled"]) for i in p["add"]] == [("S9", True)]
+    assert [(i["video_id"], i["privacy"]) for i in p["not_public"]] == [
+        ("U1", "unlisted"), ("H1", "private"), ("O1", "private")]
+    assert p["no_sub_niche"] == []
