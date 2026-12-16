@@ -310,3 +310,57 @@ def test_a_video_without_variants_has_no_credit_line():
     v = _valid_video()
     assert "Thumbnail photo:" not in _ym.long_description(v)
     assert _ym.thumbnail_credits(_valid_video(thumbnail_variants=None)) == []
+
+
+# --- Spec 0024 (Requirement 8, AC-10): every upload declares English audio -------------------
+
+
+def test_both_uploads_declare_english_audio():
+    long_form = _build_metadata(_FakeVideo(), _FakeChannel(), FAKE_PUBLISH_AT)
+    short = _build_shorts_metadata(_FakeVideo(), _FakeChannel(), FAKE_PUBLISH_AT)
+    for metadata in (long_form, short):
+        assert metadata["snippet"]["defaultAudioLanguage"] == "en"
+        assert metadata["snippet"]["defaultLanguage"] == "en"  # unchanged next to it
+
+
+async def test_a_sub_niche_playlist_from_the_database_comes_before_the_yaml(monkeypatch):
+    import contextlib
+    from types import SimpleNamespace
+
+    from services.uploader import generator as uploader
+
+    added = []
+
+    class Client:
+        async def add_video_to_playlist(self, video_id, playlist_id):
+            added.append(playlist_id)
+
+    class Result:
+        def __init__(self, value):
+            self.value = value
+
+        def scalars(self):
+            return self
+
+        def first(self):
+            return self.value
+
+    stored = {"money_psychology": "PLstored"}
+
+    class Session:
+        async def execute(self, query):
+            wanted = query.whereclause.clauses[1].right.value
+            return Result(stored.get(wanted))
+
+    @contextlib.asynccontextmanager
+    async def get_session():
+        yield Session()
+
+    monkeypatch.setattr(uploader, "get_session", get_session)
+    monkeypatch.setattr(uploader, "_sub_niche_playlist_ids", lambda slug: {"money_psychology": "PLyaml",
+                                                                             "decision_psychology": "PLyaml2"})
+    channel = SimpleNamespace(id="ch", slug="mind_patterns", youtube_playlist_id_all_episodes="PLall")
+    await uploader._add_to_playlist(Client(), channel, "vid", sub_niche="money_psychology")
+    await uploader._add_to_playlist(Client(), channel, "vid", sub_niche="decision_psychology")
+    await uploader._add_to_playlist(Client(), channel, "short")  # a Short: "all episodes" only (plan R-13a)
+    assert added == ["PLall", "PLstored", "PLall", "PLyaml2", "PLall"]
