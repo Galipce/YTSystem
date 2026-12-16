@@ -510,18 +510,19 @@ async def test_the_readback_lists_non_english_studio_titles_and_both_upload_ids(
     from scripts import channel_readback
 
     class Live(FakeYouTube):
-        def __init__(self, titles, **kw):
+        def __init__(self, titles, langs=None, **kw):
             super().__init__(**kw)
             self.titles = titles
+            self.langs = {"V3": None, "V2": "tr", **(langs or {})}
 
         async def get_video_snippets(self, ids):
-            langs = {"V3": None, "V2": "tr"}
+            langs = self.langs
             return {i: {"title": self.titles.get(i, f"T {i}"), "description": "d", "tags": [], "categoryId": "27",
                         **({"defaultAudioLanguage": langs.get(i, "en")} if langs.get(i, "en") else {})} for i in ids}
 
     ch = await _mp(env)
     base = {k: getattr(mp_youtube(), k) for k in ("playlists", "members", "uploads", "privacy", "keywords")}
-    before = Live({"V4": "Owner's Studio title"}, **base)
+    before = Live({"V4": "Owner's Studio title"}, langs={"V4": None}, **base)  # V4: no audio language yet
     async with env.factory() as s:
         _, details = await channel_readback.check(s, ch, before, None, [])
     after = Live({"V4": "Owner's Studio title", "V1": "Something else"}, **base)
@@ -535,6 +536,9 @@ async def test_the_readback_lists_non_english_studio_titles_and_both_upload_ids(
     assert "AC-10 ZZ: not among this channel's uploads" in text
     assert "AC-12 V4 (title edited in Studio): \"Owner's Studio title\" - unchanged" in text
     assert "AC-12 V1 (title edited in Studio): 'Something else' - CHANGED from 'T V1'" in text
+    # Review round 5 L-2: the Studio line proves the backfill only for a video it changed.
+    assert "AC-12 V4 (title edited in Studio): \"Owner's Studio title\" - unchanged; audio None -> 'en' (backfilled)" in text
+    assert "; audio 'en' -> 'en' (NOT backfilled - name a Studio-edited video that had no audio language)" in text
     assert after.writes == []
 
 
@@ -568,8 +572,11 @@ async def test_the_readback_state_shows_nothing_before_approval_and_exactly_the_
     after = await channel_readback.channel_state(yt)
     changes = channel_readback.state_changes(before, after)
     titles = {pid: p["title"] for pid, p in after["playlists"].items()}
-    expected = {f"playlist created: {i['title']!r} (public, "
-                f"{sum(1 for a in shown['add'] if a['sub_niche'] == i['sub_niche'])} videos)" for i in shown["create"]}
+    def created(i):  # review round 5 I-1: the created line names its videos, as the page does
+        vids = sorted(a["video_id"] for a in shown["add"] if a["sub_niche"] == i["sub_niche"])
+        return f"playlist created: {i['title']!r} (public, {len(vids)} videos" + (f": {', '.join(vids)}" if vids else "") + ")"
+
+    expected = {created(i) for i in shown["create"]}
     expected |= {f"playlist {i['title']!r}: private -> public" for i in shown["make_public"]}
     expected |= {f"playlist {i['title']!r}: public -> private" for i in shown["make_private"]}
     created = {i["sub_niche"] for i in shown["create"]}

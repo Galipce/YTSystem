@@ -54,7 +54,9 @@ def state_changes(before: dict, after: dict) -> list[str]:
     old, new = before.get("playlists", {}), after.get("playlists", {})
     for pid in sorted(set(old) | set(new)):
         if pid not in old:
-            out.append(f"playlist created: {new[pid]['title']!r} ({new[pid]['privacy']}, {len(new[pid]['videos'])} videos)")
+            vids = sorted(new[pid]["videos"])
+            out.append(f"playlist created: {new[pid]['title']!r} ({new[pid]['privacy']}, {len(vids)} videos"
+                       + (f": {', '.join(vids)}" if vids else "") + ")")
         elif pid not in new:
             out.append(f"playlist gone: {old[pid]['title']!r}")
         else:
@@ -105,8 +107,13 @@ async def check(session, channel: Channel, client, snapshot: dict | None, videos
         for vid in studio:
             if vid in before and vid in details:
                 same = before[vid]["title"] == details[vid]["title"]
+                # Review round 5 L-2: the line proves the backfill only for a video it changed.
+                was, now = before[vid].get("audio"), details[vid]["audio"]
+                backfilled = ("backfilled" if not was and now
+                              else "NOT backfilled - name a Studio-edited video that had no audio language")
                 lines.append(f"AC-12 {vid} (title edited in Studio): {details[vid]['title']!r} - "
-                             + ("unchanged" if same else f"CHANGED from {before[vid]['title']!r}"))
+                             + ("unchanged" if same else f"CHANGED from {before[vid]['title']!r}")
+                             + f"; audio {was!r} -> {now!r} ({backfilled})")
             elif vid in details:
                 lines.append(f"AC-12 {vid} (title edited in Studio): not in the snapshot")
     if videos_only:
