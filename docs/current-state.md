@@ -107,21 +107,24 @@ channel hygiene)** - home server:
    sets English on older videos (100 per channel per day, 7,000-unit floor) and its 11:30 UTC job
    applies an approved channel-change list. **Still no Upload on `/videos` until step 4a.** Open
    `/channel-changes`, press "Build a new list" and check it. **Before pressing
-   Approve** (and again after a Decline, if you decline), with `R=...` as in step 2:
-   `$R --state-compare /tmp/state-0024.json` must read "AC-16 since the saved state: nothing
-   changed" on both channels. Then approve (or decline).
+   Approve**, with `R=...` as in step 2: `$R --state-compare /tmp/state-0024.json` must read
+   "AC-16 since the saved state: nothing changed" on both channels. Then approve (or decline). If
+   you decline: run the same compare again **once the next 11:30 UTC job has run** - it must still
+   read "nothing changed" (the job left the declined list alone).
 4. Each line below goes into plan 0024's Build evidence before AC-10/11/12/14/15/16 are ticked
    (plan R-15); `R=...` as in step 2.
    a. **AC-16, right after the 11:30 UTC job has applied the list** (the page says "applied") and
       before any Upload: `$R --state-compare /tmp/state-0024.json` - every change listed must be
       on the list the page showed (created playlists name their videos), and every item of that
       list must be there. With no Upload since step 2, no change it lists comes from an upload.
-   b. From here, upload as usual with the Upload button on `/videos` - the first new long-form
-      video and its Short are AC-10's (4c). An `added <id>` line in any later state compare for a
-      video uploaded after 4a is that upload's own playlist add, not the list.
-   c. After the backfill has finished (both channels) and the first new long-form video and its
-      Short are uploaded: `$R --compare /tmp/before-0024.json --studio <the Studio-edited video>
-      --video <first new long-form id> --video <its Short id>`: AC-10 both read `'en'`; AC-11 "N of
+   b. From here, upload as usual with the Upload button on `/videos`. An `added <id>` line in any
+      later state compare for a video uploaded after 4a is that upload's own playlist add, not the
+      list. **AC-10: right after the first new long-form video and its Short are uploaded, and
+      before the next 11:00 UTC backfill** (which would set English on any upload without it):
+      `$R --video <first new long-form id> --video <its Short id>` - both lines read
+      `defaultAudioLanguage='en'`. Record those two lines.
+   c. After the backfill has finished (both channels): `$R --compare /tmp/before-0024.json
+      --studio <the Studio-edited video>`: AC-11 "N of
       N declare one" with no "missing" and "not English: none"; AC-12 "N of N" and the Studio line
       "unchanged; audio None -> 'en' (backfilled)". A video that was scheduled before the deploy
       and published since then shows as changed (privacy private -> public): YouTube published it
@@ -129,6 +132,26 @@ channel hygiene)** - home server:
       and read it as expected, not as an AC-12 failure;
    d. AC-14/AC-15 lines of the same run: no "NO PLAYLIST", no "missing", retired playlists
       `private`, no clinical term.
+5. AC-2 (Delta Ledger term kind), AC-5 (the four real December titles) and AC-6b - read-only
+   reads; each result goes into plan 0024's Build evidence with the others (plan R-15). A criterion
+   that cannot be shown this way is moved out of the spec at SHIP, never ticked (R-08).
+   a. AC-5, any time after the deploy: the four December Delta Ledger long-form titles through the
+      0024 template check - each line must name a shape, never `None`:
+      `docker compose exec -T postgres psql -U <user> -d <db> -At -c "select p.title from
+      published_videos p join channels c on c.id = p.channel_id where c.slug = 'delta_ledger' and
+      coalesce(p.kind, 'long') not in ('short', 'shorts') and p.published_at >= '2026-12-01' and
+      p.published_at < '2027-01-01' order
+      by p.published_at" | docker compose exec -T dashboard python -c "import sys; from
+      shared.title_rules import template_shape as t; [print(repr(x), '->', t(x)) for x in
+      sys.stdin.read().splitlines() if x]"`. If the query does not show exactly the four titles
+      the spec means, name them by hand and run them through the same check.
+   b. AC-2 and AC-6b, once the first 5 Delta Ledger long-form scripts exist after the deploy:
+      `docker compose exec -T postgres psql -U <user> -d <db> -c "select v.id, v.search_term,
+      v.metadata_titles, left(v.script, 600) from videos v join channels c on c.id = v.channel_id
+      where c.slug = 'delta_ledger' and v.search_term is not null and v.script is not null order
+      by v.created_at limit 5"`. Per video, record: the term is a company, product or event name
+      (AC-2); within the script's first 75 words the actor's claim and the figure that tests it
+      both appear (AC-6b).
 
 **Deploy note, spec 0023 (strong thumbnails: three variants per long-form video)** - home server:
 1. Before the deploy (AC-11): the owner puts `GEMINI_API_KEY` (an AI Studio key on a billing-enabled
