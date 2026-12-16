@@ -17,8 +17,8 @@ Nothing reaches YouTube until the owner presses "Approve" on /channel-changes. `
 (scheduler, daily) then applies exactly the stored list, item by item, each item marked done
 as soon as YouTube accepted it; before each write the channel keeps at least 7,000 units (a full
 day of uploads), so a list that does not fit resumes the next day (plan R-13d). An item YouTube
-refuses for itself (a video or playlist deleted since the list was built: a 4xx that is not quota,
-rate or access) is marked failed and skipped, so one bad item never holds the rest of the list or
+refuses for itself (a video or playlist deleted since the list was built: a Data API 4xx whose
+reason is on ITEM_REASONS) is marked failed and skipped, so one bad item never holds the rest of the list or
 every later list; the owner gets one Telegram line and the page shows the reason (review round 1
 M-2). Any other failure stops the run, alerts the owner and resumes on the next run.
 """
@@ -37,7 +37,7 @@ from shared.concepts import load_concepts, load_sub_niches
 from shared.db import get_session
 from shared.models import Channel, ChannelChangeProposal, PublishedVideo, SubNichePlaylist, Video
 from shared.notify import notify_telegram
-from shared.youtube_client import COST_PLAYLIST_INSERT, YouTubeClient
+from shared.youtube_client import API_BASE, COST_PLAYLIST_INSERT, YouTubeClient
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +49,12 @@ WAITING, APPROVED, DECLINED, APPLIED = "waiting", "approved", "declined", "appli
 COST = {"create": COST_PLAYLIST_INSERT, "make_public": COST_PLAYLIST_INSERT, "make_private": COST_PLAYLIST_INSERT,
         "add": COST_PLAYLIST_INSERT, "keywords": 51}
 PLAYLIST_DESCRIPTION = "Every {channel} video on this topic, newest added as it is published."
-# A 4xx with one of these reasons is the channel's (quota, rate, access), never the item's.
-CHANNEL_REASONS = ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded",
-                   "insufficientPermissions", "authError", "forbiddenByOwner")
+# Only these YouTube Data API error reasons belong to one item (a video or playlist gone, or closed
+# to us, since the list was built). Anything else - quota, access, a revoked token at the token
+# endpoint, a proxy's page, a reason not listed here - is the channel's: the run stops, alerts and
+# resumes. An allow-list fails safe (review round 2 M-1).
+ITEM_REASONS = ("videoNotFound", "playlistNotFound", "playlistItemsNotAccessible", "playlistForbidden",
+                "invalidPlaylistSnippet", "playlistOperationUnsupported", "invalidResourceId")
 NO_PLAYLIST = "its sub-niche playlist was not created"
 
 
@@ -217,17 +220,20 @@ def failed(payload: dict) -> list[tuple[str, dict]]:
 
 
 def item_failure(exc: Exception) -> str | None:
-    """The reason when YouTube refused this one item (400/403/404/409 that is not quota, rate or
-    access); None when the failure is the channel's or may pass - the run then stops and resumes."""
-    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code not in (400, 403, 404, 409):
+    """The reason when YouTube refused this one item: a Data API request (never the token endpoint)
+    answered 4xx with a reason on ITEM_REASONS. None for everything else - the channel's failure
+    or one that may pass - and the run then stops, alerts and resumes."""
+    if not isinstance(exc, httpx.HTTPStatusError) or not 400 <= exc.response.status_code < 500:
+        return None
+    if not str(exc.request.url).startswith(API_BASE + "/"):
         return None
     try:
-        reasons = [e.get("reason", "") for e in exc.response.json().get("error", {}).get("errors", [])]
+        error = exc.response.json().get("error")
+        reasons = [e.get("reason", "") for e in error.get("errors", [])] if isinstance(error, dict) else []
     except (ValueError, AttributeError):
-        reasons = []
-    if any(r in CHANNEL_REASONS for r in reasons):
         return None
-    return f"YouTube {exc.response.status_code}" + (f" {reasons[0]}" if reasons and reasons[0] else "")
+    reason = next((r for r in reasons if r in ITEM_REASONS), None)
+    return f"YouTube {exc.response.status_code} {reason}" if reason else None
 
 
 async def build_all(session_factory=get_session, client_factory=YouTubeClient) -> list[uuid.UUID]:
@@ -332,28 +338,33 @@ async def apply_approved(session_factory=get_session, client_factory=YouTubeClie
     gets one Telegram line when a run stops, and when a list finishes with refused items."""
     out: dict[str, str] = {}
     async with session_factory() as session:
-        rows = (await session.execute(
-            select(ChannelChangeProposal).where(ChannelChangeProposal.status == APPROVED)
+        row_ids = (await session.execute(
+            select(ChannelChangeProposal.id).where(ChannelChangeProposal.status == APPROVED)
             .order_by(ChannelChangeProposal.created_at)
         )).scalars().all()
-        for row in rows:
+    # One session per list: a rollback expires every object of its session, and reading an expired
+    # attribute afterwards fails on an async session - so nothing is read from it after a rollback.
+    for row_id in row_ids:
+        async with session_factory() as session:
+            row = await session.get(ChannelChangeProposal, row_id)
             channel = await session.get(Channel, row.channel_id)
+            slug, name = channel.slug, channel.name
             try:
-                out[channel.slug] = await _apply_one(session, row, client_factory(channel))
+                out[slug] = await _apply_one(session, row, client_factory(channel))
             except Exception as exc:
                 await session.rollback()
-                logger.warning("channel_changes: %s stopped - %s: %s (resumed on the next run)", channel.slug,
+                logger.warning("channel_changes: %s stopped - %s: %s (resumed on the next run)", slug,
                                type(exc).__name__, exc)
-                out[channel.slug] = f"error: {type(exc).__name__}"
-                await _alert(notify, f"⚠️ YTSystem channel changes ({channel.name}) stopped: {type(exc).__name__}: "
+                out[slug] = f"error: {type(exc).__name__}"
+                await _alert(notify, f"⚠️ YTSystem channel changes ({name}) stopped: {type(exc).__name__}: "
                                      f"{str(exc)[:200]} - tried again on the next run (11:30 UTC); see /channel-changes")
             else:
                 done, total = progress(row.payload)
                 refused = failed(row.payload)
-                logger.info("channel_changes: %s - applied %d of %d, %d refused (%s)", channel.slug, done, total,
-                            len(refused), out[channel.slug])
-                if refused and out[channel.slug] == "applied":
-                    await _alert(notify, f"⚠️ YTSystem channel changes ({channel.name}): applied {done} of {total}; "
+                logger.info("channel_changes: %s - applied %d of %d, %d refused (%s)", slug, done, total,
+                            len(refused), out[slug])
+                if refused and out[slug] == "applied":
+                    await _alert(notify, f"⚠️ YTSystem channel changes ({name}): applied {done} of {total}; "
                                          f"{len(refused)} refused by YouTube and skipped - see /channel-changes")
     return out
 

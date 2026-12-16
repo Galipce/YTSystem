@@ -422,3 +422,64 @@ async def test_the_readback_script_reports_every_live_criterion(env):
     async with env.factory() as s:
         later, _ = await channel_readback.check(s, ch, yt, {"mind_patterns": details}, [])
     assert "AC-12 unchanged after the backfill: 7 of 7" in "\n".join(later)
+
+
+def test_a_channel_wide_4xx_is_never_an_item_failure():
+    # Review round 2 M-1: a revoked refresh token (the token endpoint's 400 invalid_grant), a generic
+    # 403, a page that is not YouTube's JSON or an unknown reason stops the run - never consumes the list.
+    token = httpx.Request("POST", "https://oauth2.googleapis.com/token")
+    grant = httpx.Response(400, json={"error": "invalid_grant", "error_description": "Token has been expired or revoked."},
+                           request=token)
+    assert cc.item_failure(httpx.HTTPStatusError("400", request=token, response=grant)) is None
+    api = httpx.Request("POST", "https://www.googleapis.com/youtube/v3/playlistItems")
+    html = httpx.Response(403, text="<html>Forbidden</html>", request=api)
+    assert cc.item_failure(httpx.HTTPStatusError("403", request=api, response=html)) is None
+    for reason in ("forbidden", "channelClosed", "youtubeSignupRequired", "somethingNew"):
+        assert cc.item_failure(_refused(403, reason)) is None, reason
+    # the item reasons still are
+    assert cc.item_failure(_refused(404, "videoNotFound")) == "YouTube 404 videoNotFound"
+
+
+async def test_a_revoked_token_keeps_the_list_approved_for_the_next_run(env):
+    yt = mp_youtube()
+    token = httpx.Request("POST", "https://oauth2.googleapis.com/token")
+
+    async def revoked(*args, **kwargs):
+        raise httpx.HTTPStatusError("400", request=token, response=httpx.Response(
+            400, json={"error": "invalid_grant"}, request=token))
+
+    ch, ids = await _built(env, yt)
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+    yt.create_playlist = yt.set_playlist_privacy = yt.add_video_to_playlist = yt.update_channel_keywords = revoked
+    alerts = Alerts()
+    out = await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt, notify=alerts)
+    assert out["mind_patterns"] == "error: HTTPStatusError" and len(alerts) == 1 and "stopped" in alerts[0]
+    [row] = await env.proposals()
+    assert row.status == "approved" and cc.failed(row.payload) == [] and cc.progress(row.payload)[0] == 0
+
+
+async def test_one_channel_stopping_never_stops_the_next(env):
+    # Found while fixing review round 2 M-1: after a rollback the next list must still be applied.
+    mp = mp_youtube()
+    dl_ch = await env.channel("delta_ledger", "Delta Ledger")
+    await env.video(dl_ch, "D1", "capex_dosyalari")
+    dl = FakeYouTube(uploads=["D1"])
+    await _mp(env)
+    ids = await cc.build_all(session_factory=env.session,
+                             client_factory=lambda c: mp if c.slug == "mind_patterns" else dl)
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+
+    async def down(*args, **kwargs):
+        raise httpx.ConnectError("down")
+
+    mp.create_playlist = down
+    alerts = Alerts()
+    out = await cc.apply_approved(session_factory=env.session, notify=alerts,
+                                  client_factory=lambda c: mp if c.slug == "mind_patterns" else dl)
+    assert out == {"mind_patterns": "error: ConnectError", "delta_ledger": "applied"} or \
+        out == {"delta_ledger": "applied", "mind_patterns": "error: ConnectError"}
+    assert len(alerts) == 1 and "Mind Patterns" in alerts[0]
+    statuses = {p.payload["channel"]: p.status for p in await env.proposals()}
+    assert statuses == {"mind_patterns": "approved", "delta_ledger": "applied"}
