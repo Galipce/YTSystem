@@ -502,3 +502,91 @@ async def test_unlisted_or_hidden_videos_are_listed_never_added(env):
     assert [(i["video_id"], i["privacy"]) for i in p["not_public"]] == [
         ("U1", "unlisted"), ("H1", "private"), ("O1", "private")]
     assert p["no_sub_niche"] == []
+
+
+async def test_the_readback_lists_non_english_studio_titles_and_both_upload_ids(env):
+    # VERIFY round 1 L-1: AC-11 needs English (not just any language), AC-10 the long-form video and
+    # its Short, AC-12 the Studio-edited video named on its own line.
+    from scripts import channel_readback
+
+    class Live(FakeYouTube):
+        def __init__(self, titles, **kw):
+            super().__init__(**kw)
+            self.titles = titles
+
+        async def get_video_snippets(self, ids):
+            langs = {"V3": None, "V2": "tr"}
+            return {i: {"title": self.titles.get(i, f"T {i}"), "description": "d", "tags": [], "categoryId": "27",
+                        **({"defaultAudioLanguage": langs.get(i, "en")} if langs.get(i, "en") else {})} for i in ids}
+
+    ch = await _mp(env)
+    base = {k: getattr(mp_youtube(), k) for k in ("playlists", "members", "uploads", "privacy", "keywords")}
+    before = Live({"V4": "Owner's Studio title"}, **base)
+    async with env.factory() as s:
+        _, details = await channel_readback.check(s, ch, before, None, [])
+    after = Live({"V4": "Owner's Studio title", "V1": "Something else"}, **base)
+    async with env.factory() as s:
+        lines, _ = await channel_readback.check(s, ch, after, {"mind_patterns": details}, ["V1", "S1", "ZZ"],
+                                                studio=["V4", "V1"])
+    text = "\n".join(lines)
+    assert "AC-11 audio language: 6 of 7 declare one - missing: V3" in text
+    assert "AC-11 not English: V2=tr" in text
+    assert "AC-10 V1: defaultAudioLanguage='en'" in text and "AC-10 S1: defaultAudioLanguage='en'" in text
+    assert "AC-10 ZZ: not among this channel's uploads" in text
+    assert "AC-12 V4 (title edited in Studio): \"Owner's Studio title\" - unchanged" in text
+    assert "AC-12 V1 (title edited in Studio): 'Something else' - CHANGED from 'T V1'" in text
+    assert after.writes == []
+
+
+async def test_the_readback_state_shows_nothing_before_approval_and_exactly_the_list_after(env):
+    # VERIFY round 1 L-1 (AC-16): a state saved before "Build a new list" is compared after Build, after
+    # a Decline, and after the apply - then it lists exactly the shown list; reads only.
+    from scripts import channel_readback
+
+    class Stateful(FakeYouTube):  # YouTube as it stands after each write
+        async def set_playlist_privacy(self, playlist, privacy):
+            await super().set_playlist_privacy(playlist, privacy)
+            next(p for p in self.playlists if p["id"] == playlist["id"])["privacy"] = privacy
+
+        async def add_video_to_playlist(self, video_id, playlist_id):
+            await super().add_video_to_playlist(video_id, playlist_id)
+            self.members.setdefault(playlist_id, []).append(video_id)
+
+        async def update_channel_keywords(self, channel_id, keywords):
+            await super().update_channel_keywords(channel_id, keywords)
+            self.keywords = keywords
+
+    base = mp_youtube()
+    yt = Stateful(**{k: getattr(base, k) for k in ("playlists", "members", "uploads", "privacy", "keywords")})
+    before = await channel_readback.channel_state(yt)
+    ch, ids = await _built(env, yt)
+    assert channel_readback.state_changes(before, await channel_readback.channel_state(yt)) == []  # after Build
+    [shown] = [p.payload for p in await env.proposals()]
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=True)
+    await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt)
+    after = await channel_readback.channel_state(yt)
+    changes = channel_readback.state_changes(before, after)
+    titles = {pid: p["title"] for pid, p in after["playlists"].items()}
+    expected = {f"playlist created: {i['title']!r} (public, "
+                f"{sum(1 for a in shown['add'] if a['sub_niche'] == i['sub_niche'])} videos)" for i in shown["create"]}
+    expected |= {f"playlist {i['title']!r}: private -> public" for i in shown["make_public"]}
+    expected |= {f"playlist {i['title']!r}: public -> private" for i in shown["make_private"]}
+    created = {i["sub_niche"] for i in shown["create"]}
+    for pid in {a["playlist_id"] for a in shown["add"] if a["sub_niche"] not in created}:
+        vids = sorted(a["video_id"] for a in shown["add"] if a["playlist_id"] == pid)
+        expected.add(f"playlist {titles[pid]!r}: added {', '.join(vids)}")
+    expected.add(f"keywords: {shown['keywords']['old']!r} -> {shown['keywords']['new']!r}")
+    assert set(changes) == expected and len(changes) == len(expected)
+
+
+async def test_the_readback_state_after_a_decline_says_nothing_changed(env):
+    from scripts import channel_readback
+
+    yt = mp_youtube()
+    before = await channel_readback.channel_state(yt)
+    ch, ids = await _built(env, yt)
+    async with env.factory() as s:
+        await cc.decide(s, ids, approve=False)
+    await cc.apply_approved(session_factory=env.session, client_factory=lambda c: yt)
+    assert channel_readback.state_changes(before, await channel_readback.channel_state(yt)) == []
