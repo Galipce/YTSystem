@@ -84,8 +84,10 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 channel hygiene)** - home server:
 1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
    dashboard and every image that reads `shared/`).
-2. **Stop the uploader first** (`docker compose stop uploader competitor_scout`): an upload adds
-   its video to playlists and would show up in the AC-16 state below. Then, before the migration
+2. **No upload from here until step 4a:** do not press Upload on `/videos` (uploads run only from
+   that button, inside the dashboard - the `uploader` container does not upload on its own) until
+   the AC-16 compare in 4a. An upload adds its video to playlists and would show up in the AC-16
+   state below. Then, before the migration
    and before `up -d` (the backfill starts with the new scheduler), from the NEW image (read-only,
    reads no table of 0039) - define the shortcut in every shell you use for steps 2-4:
    `R="docker compose run --rm --no-deps -v /tmp:/tmp dashboard python -m scripts.channel_readback"`
@@ -93,8 +95,8 @@ channel hygiene)** - home server:
    - AC-16 state (playlists, their videos, keywords): `$R --state-save /tmp/state-0024.json`;
    - write down one video whose title the owner edited in Studio **and that has no audio language
      yet** (`"audio": null` in `/tmp/before-0024.json`) - AC-12 names it below.
-   Then migration to **0039**, `docker compose up -d`, and at once
-   `docker compose stop uploader competitor_scout` again (`up -d` starts them). **The migration day
+   Then migration to **0039**, `docker compose up -d`, then
+   `docker compose stop uploader competitor_scout` (as before 0024). **The migration day
    is the restart day:** it records the deploy day (Europe/Istanbul) in `measurement_windows`, and
    the spec 0021 window starts again on the first Monday after it (a Monday deploy: the next
    Monday). Scorecards already sent stay as sent; no old-window scorecard is sent after the
@@ -103,19 +105,20 @@ channel hygiene)** - home server:
 3. What changes: new ideas carry a search term (review card line); titles lead with it; openings
    follow the 0024 rules; every upload declares English audio; the scheduler's 11:00 UTC backfill
    sets English on older videos (100 per channel per day, 7,000-unit floor) and its 11:30 UTC job
-   applies an approved channel-change list. **The uploader stays stopped until step 4's AC-16
-   compare.** Open `/channel-changes`, press "Build a new list" and check it. **Before pressing
+   applies an approved channel-change list. **Still no Upload on `/videos` until step 4a.** Open
+   `/channel-changes`, press "Build a new list" and check it. **Before pressing
    Approve** (and again after a Decline, if you decline), with `R=...` as in step 2:
    `$R --state-compare /tmp/state-0024.json` must read "AC-16 since the saved state: nothing
    changed" on both channels. Then approve (or decline).
 4. Each line below goes into plan 0024's Build evidence before AC-10/11/12/14/15/16 are ticked
    (plan R-15); `R=...` as in step 2.
    a. **AC-16, right after the 11:30 UTC job has applied the list** (the page says "applied") and
-      before the uploader runs again: `$R --state-compare /tmp/state-0024.json` - every change
-      listed must be on the list the page showed (created playlists name their videos), and every
-      item of that list must be there. A change it lists is never the uploader's at this point.
-   b. Then `docker compose start uploader competitor_scout`. An `added <id>` line in any later
-      state compare for a video uploaded after 4a is the uploader's own playlist add, not the list.
+      before any Upload: `$R --state-compare /tmp/state-0024.json` - every change listed must be
+      on the list the page showed (created playlists name their videos), and every item of that
+      list must be there. With no Upload since step 2, no change it lists comes from an upload.
+   b. From here, upload as usual with the Upload button on `/videos` - the first new long-form
+      video and its Short are AC-10's (4c). An `added <id>` line in any later state compare for a
+      video uploaded after 4a is that upload's own playlist add, not the list.
    c. After the backfill has finished (both channels) and the first new long-form video and its
       Short are uploaded: `$R --compare /tmp/before-0024.json --studio <the Studio-edited video>
       --video <first new long-form id> --video <its Short id>`: AC-10 both read `'en'`; AC-11 "N of
