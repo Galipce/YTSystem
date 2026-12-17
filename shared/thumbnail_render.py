@@ -248,8 +248,9 @@ def _experiment(look: ThumbnailLook, design: str, hook: str, accent_word: str, f
             _paste_cover(img, focal, art)
         else:
             _fallback_art(draw, Fallback("shape"), art, look, boxes)
+        # every word of the number in the accent colour ("$455 BILLION", live sample run 2, L-6)
         draw_hook(draw, fb.number, fb.number, look, (MARGIN, 20, 760, 520), stacked=False, align="center", boxes=boxes,
-                  max_size=BIG_FONT)
+                  ink=look.accent, max_size=BIG_FONT)
         label = (accent_word or "").strip()
         if label:
             draw_hook(draw, label, "", look, (MARGIN, 530, 760, 650), stacked=False, align="center", boxes=boxes)

@@ -232,3 +232,16 @@ def test_big_number_and_big_word_fill_most_of_the_frame():
     mp = L.load_look("mind_patterns").thumbnail
     word = R.render_variant(mp, "big_word", "The LABEL", "LABEL").boxes[0]
     assert word[2] - word[0] > 1000 or word[3] - word[1] > 280, word  # width-bound for a long word
+
+
+def test_a_multi_word_number_is_all_in_the_accent_colour():
+    """L-6: "$455 BILLION" was drawn in ink, only a matching single word took the accent."""
+    dl = L.load_look("delta_ledger").thumbnail
+    r = R.render_variant(dl, "big_number", "Payment RAN", "RAN", focal=solid(),
+                         fallback=R.Fallback("number", number="$455 BILLION"))
+    img = Image.open(BytesIO(r.data)).convert("RGB")
+    x0, y0, x1, y1 = r.boxes[-2]
+    pixels = [img.getpixel((x, y)) for x in range(x0, x1, 4) for y in range(y0, y1, 4)]
+    ink = sum(_near(p, R._rgb(dl.ink), 30) for p in pixels)
+    accent = sum(_near(p, R._rgb(dl.accent), 30) for p in pixels)
+    assert accent > 200 and ink < accent // 10, (accent, ink)
