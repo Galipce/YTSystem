@@ -1,6 +1,6 @@
 # Spec 0025 — One thumbnail per video, five designs in rotation (mini)
 
-- Status: Draft
+- Status: Approved
 - Mode: lite
 - Plan: `specs/plans/0025-plan.md`
 - Self-critique: done
