@@ -27,9 +27,11 @@ is made per video.
   a number from the script fills most of the frame beside a small editorial image and a one-word label;
   5 "before / after" — the frame split in two with an arrow, a faded grey claim half and an accent-
   coloured reality half, 1-2 words on each. Both channels keep their own font, palette and image style.
-- [ ] CB-3 — Per channel, consecutive new long-form videos take the designs in order 1→2→3→4→5→1;
-  the next design follows the last design that channel actually used (a restart, a failed run or the
-  other channel does not reset or skip the order). The design used is recorded with the video.
+- [ ] CB-3 — Per channel, consecutive new long-form videos take the rotation slots in order
+  1→2→3→4→5→1; the next slot follows the channel's last slot, even when that video fell back to
+  another design (CB-4), and a restart, a failed run or the other channel does not reset or skip
+  the order. Both the slot and the design actually used are recorded with the video.
+  (Amended 2026-12-17, owner: slot-based order, plan 0025 R-1.)
 - [ ] CB-4 — A design that cannot be made for a video falls back without stopping production, and the
   design actually used is the one recorded: "big number" with no honest number in the script uses
   design 1; "full illustration" with no focal image (image service failure, refusal, cap reached) uses
