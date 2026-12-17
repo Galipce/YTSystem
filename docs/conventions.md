@@ -126,7 +126,7 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
   new mapped column is in the SELECT and Postgres refuses the query; select named columns — from
   plan 0023 (review r1, H-1).
 - The Claude CLI's `--json-schema` returns an answer that breaks a schema constraint (e.g. a
-  `maxLength` the model overshoots) as empty output ("no output", claude_text 503), not as an error
+  `maxLength` the model overshoots, or a value outside an `enum` - plan 0025, live sample run) as empty output ("no output", claude_text 503), not as an error
   naming the field, and tests fake the CLI so they never see it: keep such limits out of the schema,
   check them in code and ask again with the reason — from plan 0023 (sample run, S-1).
 
