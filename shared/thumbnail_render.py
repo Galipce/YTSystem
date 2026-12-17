@@ -31,6 +31,7 @@ W, H = SIZE
 DURATION_ZONE = (1020, 600, W, H)  # x0, y0, x1, y1 - YouTube's duration badge
 MARGIN = 60
 MAX_FONT = 220
+BIG_FONT = 420  # spec 0025: big_word and big_number fill most of the frame (live CB-6 samples)
 MIN_FONT = 48
 JPEG_QUALITY = 90  # well under YouTube's 2 MB thumbnail limit at 1280x720
 
@@ -93,9 +94,9 @@ def _measure(draw, lines, font, gap) -> tuple[int, int, list[int]]:
     return max(widths), line_h * len(lines) + gap * (len(lines) - 1), widths
 
 
-def _fit(draw, lines, font_path, box: Box):
+def _fit(draw, lines, font_path, box: Box, max_size: int = MAX_FONT):
     x0, y0, x1, y1 = box
-    size = MAX_FONT
+    size = max_size
     while True:
         font = ImageFont.truetype(font_path, size)
         gap = size // 10
@@ -106,17 +107,18 @@ def _fit(draw, lines, font_path, box: Box):
 
 
 def draw_hook(draw, hook: str, accent_word: str, look: ThumbnailLook, box: Box, *, stacked: bool,
-              align: str = "left", ink: str | None = None, boxes: list | None = None) -> Box:
+              align: str = "left", ink: str | None = None, boxes: list | None = None,
+              max_size: int = MAX_FONT) -> Box:
     """Sets the hook inside `box`, the accent word in the accent colour; returns the drawn bounds.
     Two lines when one line would get too small (more than MAX words cannot reach here)."""
     words = hook.upper().split()
     accent = accent_word.upper().strip(".,!?;:\"'")
     lines = _lines(words, stacked)
-    font, gap, width, height, widths = _fit(draw, lines, look.hook_font_path, box)
+    font, gap, width, height, widths = _fit(draw, lines, look.hook_font_path, box, max_size)
     if not stacked and len(words) > 1:
         # Two lines only when they set the hook bigger than one line does (sample run, fix-3).
         two = [words[: (len(words) + 1) // 2], words[(len(words) + 1) // 2:]]
-        fit2 = _fit(draw, two, look.hook_font_path, box)
+        fit2 = _fit(draw, two, look.hook_font_path, box, max_size)
         if fit2[0].size > font.size:
             lines, (font, gap, width, height, widths) = two, fit2
     x0, y0, x1, y1 = box
@@ -231,7 +233,8 @@ def _experiment(look: ThumbnailLook, design: str, hook: str, accent_word: str, f
     fb = fallback or Fallback("shape")
     if design == "big_word":
         word = (accent_word or hook).strip()
-        draw_hook(draw, word, word, look, (MARGIN, 50, W - MARGIN, 500), stacked=False, align="center", boxes=boxes)
+        draw_hook(draw, word, word, look, (MARGIN, 50, W - MARGIN, 500), stacked=False, align="center", boxes=boxes,
+                  max_size=BIG_FONT)
         _fallback_art(draw, Fallback("shape"), (MARGIN - 20, 500, MARGIN + 200, H - 10), look, boxes)
     elif design == "full_illustration":
         if focal is None:
@@ -245,10 +248,11 @@ def _experiment(look: ThumbnailLook, design: str, hook: str, accent_word: str, f
             _paste_cover(img, focal, art)
         else:
             _fallback_art(draw, Fallback("shape"), art, look, boxes)
-        draw_hook(draw, fb.number, fb.number, look, (MARGIN, 50, 760, 470), stacked=False, align="center", boxes=boxes)
+        draw_hook(draw, fb.number, fb.number, look, (MARGIN, 20, 760, 520), stacked=False, align="center", boxes=boxes,
+                  max_size=BIG_FONT)
         label = (accent_word or "").strip()
         if label:
-            draw_hook(draw, label, "", look, (MARGIN, 490, 760, 600), stacked=False, align="center", boxes=boxes)
+            draw_hook(draw, label, "", look, (MARGIN, 530, 760, 650), stacked=False, align="center", boxes=boxes)
     elif design == "before_after":
         if not (fb.left and fb.right):
             raise ValueError("before_after needs both sides")

@@ -221,3 +221,14 @@ def test_before_after_layout():
     assert rendered.data == _experiment(look, "before_after", focal=True).data, "no focal image"
     with pytest.raises(ValueError, match="both sides"):
         R.render_variant(look, "before_after", "Habit LOOP", "LOOP", fallback=R.Fallback("split", left="ONLY"))
+
+
+def test_big_number_and_big_word_fill_most_of_the_frame():
+    """L-3 (live CB-6 samples): "45" and "LABEL" were set at the 220 px cap."""
+    dl = L.load_look("delta_ledger").thumbnail
+    number = R.render_variant(dl, "big_number", "45 STAYED", "STAYED", focal=solid(),
+                              fallback=R.Fallback("number", number="45")).boxes[-2]
+    assert number[3] - number[1] > 280, number
+    mp = L.load_look("mind_patterns").thumbnail
+    word = R.render_variant(mp, "big_word", "The LABEL", "LABEL").boxes[0]
+    assert word[2] - word[0] > 1000 or word[3] - word[1] > 280, word  # width-bound for a long word
