@@ -297,7 +297,14 @@ async def test_mind_patterns_without_an_image_shows_its_accent_word_not_one_shap
     assert t["fallback"]
     look = thumb.load_look("mind_patterns").thumbnail
     shape = tuple(int(look.shape.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
-    assert _img(tmp_path).getpixel((1220, 40)) == pytest.approx(shape, abs=12)
+    first = _img(tmp_path)
+    assert first.getpixel((1220, 40)) == pytest.approx(shape, abs=12)
+    # two hooks give two different pictures (the accent word, not one shape on every card)
+    other = tmp_path / "other"
+    await make(mp_video(), LLM(mp_spec(hook="The LABEL Decides", accent="LABEL")), images=Images([ImageFailed("402")]),
+               slug="mind_patterns", tmp_path=other)
+    second = Image.open(other / "thumbnail-1.jpg")
+    assert list(first.crop((560, 60, 1220, 560)).getdata()) != list(second.crop((560, 60, 1220, 560)).getdata())
 
 
 # --- CB-2 / CB-4: the experimental designs and their fallbacks ------------------------------------
@@ -349,12 +356,16 @@ async def test_full_illustration_without_image_uses_design_1_fallback(tmp_path):
 
 
 async def test_other_design_without_image_own_fallback(tmp_path):
+    images = Images([ImageFailed("500")])
     t = await make(video(), LLM(spec(hook="$4B GONE", fallback={"kind": "number", "number": "$4B"})),
-                   images=Images([ImageFailed("500")]), design="big_number", tmp_path=tmp_path)
-    assert (t["design"], t["fallback"], t["hook"]) == ("big_number", True, "$4B GONE")
-    t = await make(mp_video(), LLM(mp_spec()), images=Images([ImageRefused("x")]), slug="mind_patterns",
-                   design="right_stack", tmp_path=tmp_path)
-    assert (t["design"], t["fallback"]) == ("right_stack", True)
+                   images=images, design="big_number", slot=4, tmp_path=tmp_path)
+    assert (t["design"], t["slot"], t["fallback"], t["hook"]) == ("big_number", 4, True, "$4B GONE")
+    assert len(images.prompts) == 1  # one image request, never retried
+    images = Images([ImageRefused("x")])
+    t = await make(mp_video(), LLM(mp_spec()), images=images, slug="mind_patterns", design="right_stack", slot=2,
+                   tmp_path=tmp_path)
+    assert (t["design"], t["slot"], t["fallback"], t["hook"]) == ("right_stack", 2, True, "Already OPEN")
+    assert len(images.prompts) == 1
 
 
 async def test_full_illustration_draws_no_text(tmp_path):
@@ -493,8 +504,9 @@ async def test_failed_run_repeats_its_slot(wired, monkeypatch):
     with pytest.raises(RuntimeError):
         await thumb.run_thumbnail_gen()
     assert wired.video.thumbnail_variants is None and wired.added == []  # no slot recorded
+    # documents the retry's slot: the same rows as before the failed run, since it wrote nothing
     look = thumb.load_look("delta_ledger").thumbnail
-    assert await thumb.next_design(wired.session(), wired.video, look) == (2, "left_block")  # the retry's slot
+    assert await thumb.next_design(wired.session(), wired.video, look) == (2, "left_block")
 
 
 async def test_a_misconfigured_image_service_never_stops_production(wired, monkeypatch):
