@@ -13,6 +13,7 @@ thumbnail:
     shape: "#0B1F3A"
   styles: [editorial-subject, big-number, rise-fall-chart, claim-vs-reality]
   layouts: [top_banner, left_block, split]
+  experiments: [big_number, before_after]
   image_style: >-
     Editorial news illustration in a bold magazine-cover style: cream paper, black ink and
     signal red, one object, product or place that tells the business story, high contrast,

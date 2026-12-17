@@ -8,6 +8,12 @@ Nothing is ever placed in YouTube's duration-badge corner: every text block, pan
 stays outside DURATION_ZONE (bottom-right, x > 1020 and y > 600); only the background or the
 focal image shows there.
 
+Spec 0025 adds four experimental designs (render_variant with a name of EXPERIMENT_DESIGNS):
+big_word (the accent word over most of the frame, one small symbolic shape, no focal image),
+full_illustration (the focal image over the whole frame, no text), big_number (a number from the
+script over most of the frame, a small focal image, a one-word label) and before_after (two
+halves and an arrow: a faded grey claim half, an accent-coloured reality half, no focal image).
+
 Fallback compositions (no generated image - the service failed, refused or the cap is reached):
 Mind Patterns draws a symbolic shape; Delta Ledger draws a big number, a rising or falling chart,
 or a claim-versus-reality split; a licensed photo is used as the focal image when there is one.
@@ -18,13 +24,14 @@ from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-from shared.look import ThumbnailLook
+from shared.look import EXPERIMENT_DESIGNS, ThumbnailLook
 
 SIZE = (1280, 720)
 W, H = SIZE
 DURATION_ZONE = (1020, 600, W, H)  # x0, y0, x1, y1 - YouTube's duration badge
 MARGIN = 60
 MAX_FONT = 220
+BIG_FONT = 420  # spec 0025: big_word and big_number fill most of the frame (live CB-6 samples)
 MIN_FONT = 48
 JPEG_QUALITY = 90  # well under YouTube's 2 MB thumbnail limit at 1280x720
 
@@ -87,9 +94,9 @@ def _measure(draw, lines, font, gap) -> tuple[int, int, list[int]]:
     return max(widths), line_h * len(lines) + gap * (len(lines) - 1), widths
 
 
-def _fit(draw, lines, font_path, box: Box):
+def _fit(draw, lines, font_path, box: Box, max_size: int = MAX_FONT):
     x0, y0, x1, y1 = box
-    size = MAX_FONT
+    size = max_size
     while True:
         font = ImageFont.truetype(font_path, size)
         gap = size // 10
@@ -100,17 +107,18 @@ def _fit(draw, lines, font_path, box: Box):
 
 
 def draw_hook(draw, hook: str, accent_word: str, look: ThumbnailLook, box: Box, *, stacked: bool,
-              align: str = "left", ink: str | None = None, boxes: list | None = None) -> Box:
+              align: str = "left", ink: str | None = None, boxes: list | None = None,
+              max_size: int = MAX_FONT) -> Box:
     """Sets the hook inside `box`, the accent word in the accent colour; returns the drawn bounds.
     Two lines when one line would get too small (more than MAX words cannot reach here)."""
     words = hook.upper().split()
     accent = accent_word.upper().strip(".,!?;:\"'")
     lines = _lines(words, stacked)
-    font, gap, width, height, widths = _fit(draw, lines, look.hook_font_path, box)
+    font, gap, width, height, widths = _fit(draw, lines, look.hook_font_path, box, max_size)
     if not stacked and len(words) > 1:
         # Two lines only when they set the hook bigger than one line does (sample run, fix-3).
         two = [words[: (len(words) + 1) // 2], words[(len(words) + 1) // 2:]]
-        fit2 = _fit(draw, two, look.hook_font_path, box)
+        fit2 = _fit(draw, two, look.hook_font_path, box, max_size)
         if fit2[0].size > font.size:
             lines, (font, gap, width, height, widths) = two, fit2
     x0, y0, x1, y1 = box
@@ -212,10 +220,66 @@ LAYOUT_GEOMETRY: dict[str, dict] = {
 }
 
 
+CLAIM_GREY = "#9A9A9A"  # spec 0025, before_after: the faded claim half
+
+
+def _experiment(look: ThumbnailLook, design: str, hook: str, accent_word: str, focal: bytes | None,
+                fallback: Fallback | None) -> Rendered:
+    """Spec 0025, CB-2: the four experimental designs, in the channel's palette and hook font.
+    Nothing drawn reaches DURATION_ZONE; only the background or the focal image shows there."""
+    img = Image.new("RGB", SIZE, _rgb(look.background))
+    draw = ImageDraw.Draw(img)
+    boxes: list[Box] = []
+    fb = fallback or Fallback("shape")
+    if design == "big_word":
+        word = (accent_word or hook).strip()
+        draw_hook(draw, word, word, look, (MARGIN, 50, W - MARGIN, 500), stacked=False, align="center", boxes=boxes,
+                  max_size=BIG_FONT)
+        _fallback_art(draw, Fallback("shape"), (MARGIN - 20, 500, MARGIN + 200, H - 10), look, boxes)
+    elif design == "full_illustration":
+        if focal is None:
+            raise ValueError("full_illustration needs a focal image (spec 0025, CB-4: design 1 is used instead)")
+        _paste_cover(img, focal, (0, 0, W, H))
+    elif design == "big_number":
+        if not fb.number:
+            raise ValueError("big_number needs a number (spec 0025, CB-4: design 1 is used instead)")
+        art = (800, 60, W - MARGIN, 560)  # the small focal image, above the duration zone
+        if focal is not None:
+            _paste_cover(img, focal, art)
+        else:
+            _fallback_art(draw, Fallback("shape"), art, look, boxes)
+        # every word of the number in the accent colour ("$455 BILLION", live sample run 2, L-6)
+        draw_hook(draw, fb.number, fb.number, look, (MARGIN, 20, 760, 520), stacked=False, align="center", boxes=boxes,
+                  ink=look.accent, max_size=BIG_FONT)
+        label = (accent_word or "").strip()
+        if label:
+            draw_hook(draw, label, "", look, (MARGIN, 530, 760, 650), stacked=False, align="center", boxes=boxes)
+    elif design == "before_after":
+        if not (fb.left and fb.right):
+            raise ValueError("before_after needs both sides")
+        _panel(draw, (0, 0, 600, H), CLAIM_GREY, boxes)
+        _panel(draw, (680, 0, W, DURATION_ZONE[1] - 1), look.accent, boxes)
+        draw_hook(draw, fb.left, "", look, (MARGIN, 80, 560, 560), stacked=True, align="center",
+                  ink="#FFFFFF", boxes=boxes)
+        draw_hook(draw, fb.right, "", look, (720, 60, W - MARGIN, 540), stacked=True, align="center",
+                  ink="#FFFFFF", boxes=boxes)
+        arrow = [(596, 300), (640, 300), (640, 260), (700, 360), (640, 460), (640, 420), (596, 420)]
+        draw.polygon(arrow, fill=_rgb(look.ink))
+        boxes.append((596, 260, 700, 460))
+    else:
+        raise ValueError(f"unknown thumbnail design {design!r}")
+    out = BytesIO()
+    img.save(out, format="JPEG", quality=JPEG_QUALITY)
+    return Rendered(out.getvalue(), boxes)
+
+
 def render_variant(look: ThumbnailLook, layout: str, hook: str, accent_word: str,
                    focal: bytes | None = None, fallback: Fallback | None = None) -> Rendered:
     """One 1280x720 JPEG variant. `focal` is the generated image or a licensed photo; without it
-    `fallback` (default: the channel's shape) is drawn in the focal area."""
+    `fallback` (default: the channel's shape) is drawn in the focal area. `layout` may also be one
+    of the spec 0025 experimental designs."""
+    if layout in EXPERIMENT_DESIGNS:
+        return _experiment(look, layout, hook, accent_word, focal, fallback)
     if layout not in LAYOUT_GEOMETRY:
         raise ValueError(f"unknown thumbnail layout {layout!r}")
     g = LAYOUT_GEOMETRY[layout]
