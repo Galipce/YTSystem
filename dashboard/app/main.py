@@ -512,7 +512,8 @@ async def approve_video(video_id: str):
 @app.post("/review/{video_id}/thumbnail/{n}")
 async def select_thumbnail(video_id: str, n: int):
     """Spec 0023, requirement 8: the owner picks one of the three variants (n = 1..3); the upload
-    sends the selected one (thumbnail_path follows it). Only while the video waits in review."""
+    sends the selected one (thumbnail_path follows it). Only while the video waits in review.
+    Spec 0025: a video with one thumbnail shows no picker; n other than 1 changes nothing."""
     async with get_session() as session:
         video = await session.get(Video, uuid.UUID(video_id))
         variants = (getattr(video, "thumbnail_variants", None) or []) if video is not None else []

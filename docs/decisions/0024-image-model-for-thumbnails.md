@@ -37,7 +37,8 @@ quality check.
 ## Consequences
 - About US$0.036 per image with the prompt allowance → the cap buys about 280 images a month;
   2 long-form videos a day × 3 variants, one remake now and then, is about 190. Under the cap with
-  room for retries.
+  room for retries. *Note 2026-12-17 (spec 0025):* one thumbnail per video now, at most one image
+  each and none for the no-image designs — about 40-60 images a month.
 - The cap is hard: a price is reserved before each request and refused if it would pass the cap;
   past it every variant is a fallback composition (no generated image), the owner gets one
   Telegram message a day, and production continues.
