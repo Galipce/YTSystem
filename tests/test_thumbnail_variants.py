@@ -603,3 +603,27 @@ async def test_a_blank_name_does_not_refuse_an_honest_spec(tmp_path):
     llm.answers.append(spec(hook="Half GONE"))
     t = await make(video(), llm, design="big_number", tmp_path=tmp_path)
     assert "Samsung" in llm.calls[1]["prompt"] and t["design"] == "top_banner"
+
+
+# --- live sample run 2 (VERIFY round 3, fix-4) ----------------------------------------------------
+
+async def test_a_quoted_empty_person_is_nobody(tmp_path):
+    """L-5: the model writes person '""' - no refusal, no Commons search, on either channel."""
+    commons = Commons(PHOTO)
+    llm = LLM(spec(hook="$4B GONE", person='""', names=['""'], fallback={"kind": "number", "number": "$4B"}))
+    t = await make(video(), llm, commons=commons, design="big_number", tmp_path=tmp_path)
+    assert len(llm.calls) == 1 and commons.searched == []
+    assert (t["design"], t["fallback"], t["image_source"]) == ("big_number", False, "gemini:gemini-3.1-flash-lite-image")
+    llm = LLM(mp_spec(person='""'))
+    t = await make(mp_video(), llm, commons=commons, slug="mind_patterns", tmp_path=tmp_path)
+    assert len(llm.calls) == 1 and not t["fallback"] and commons.searched == []
+
+
+async def test_a_number_in_words_is_no_big_number(tmp_path):
+    """L-6: "one and a half percent" is honest but no big number - asked again, then design 1."""
+    v = video(script=SCRIPT + " Growth fell to one and a half percent.")
+    words_number = spec(hook="Growth FELL", accent="FELL", fallback={"kind": "number", "number": "one and a half percent"})
+    llm = LLM(words_number, words_number, spec(hook="Apple LEFT", accent="LEFT"))
+    t = await make(v, llm, design="big_number", tmp_path=tmp_path)
+    assert "digits" in llm.calls[1]["prompt"]
+    assert (t["design"], t["fallback"]) == ("top_banner", True)

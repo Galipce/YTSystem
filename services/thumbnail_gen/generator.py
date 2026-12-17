@@ -441,6 +441,9 @@ def _design_problems(spec: dict, video: Video, slug: str, design: str) -> list[s
     fb = _fallback_from(spec.get("fallback"), slug)
     if design == "big_number" and not (fb.kind == "number" and fb.number):
         problems.append("big_number needs fallback kind number with a figure the script writes")
+    elif design == "big_number" and not re.search(r"\d", fb.number):
+        # a number in words ("one and a half percent") is no big number (live sample run 2, L-6)
+        problems.append("big_number needs a figure written with digits, as the script writes it")
     if design == "before_after":
         sides = [words(fb.left), words(fb.right)] if fb.kind == "split" else []
         if not sides or not all(1 <= len(side) <= BEFORE_AFTER_MAX_WORDS for side in sides):
@@ -449,13 +452,25 @@ def _design_problems(spec: dict, video: Video, slug: str, design: str) -> list[s
     return problems
 
 
+def _cleaned(spec):
+    """The answer with every `person` / `names` entry that holds no letter or digit cleared: the
+    model writes '""' (two quote characters) for "nobody" (live sample runs, L-5)."""
+    if not isinstance(spec, dict):
+        return spec
+    spec = dict(spec)
+    person = spec.get("person")
+    spec["person"] = person if isinstance(person, str) and re.search(r"\w", person) else ""
+    spec["names"] = [n for n in list(spec.get("names") or []) if isinstance(n, str) and re.search(r"\w", n)]
+    return spec
+
+
 async def _one_spec(llm, video: Video, slug: str, look, design: str) -> dict | None:
     """One thumbnail spec for `design`; a refused one is asked for again once, then None (the
     caller falls back). A failed request is None too - production never stops on it."""
     system = _thumbnail_prompt_path(slug).read_text(encoding="utf-8")
     request = _design_request(video, look, design)
     try:
-        spec = await llm.generate_json(prompt=request, schema=SPEC_SCHEMA, system=system, max_tokens=2048)
+        spec = _cleaned(await llm.generate_json(prompt=request, schema=SPEC_SCHEMA, system=system, max_tokens=2048))
     except Exception as exc:  # a missing spec never stops production (0023 requirement 7)
         logger.warning("thumbnail_gen: %s request failed for %s: %r", design, video.id, exc)
         return None
@@ -464,9 +479,9 @@ async def _one_spec(llm, video: Video, slug: str, look, design: str) -> dict | N
         return spec
     logger.warning("thumbnail_gen: %s %s refused (%s) - asking once more", video.id, design, "; ".join(problems))
     try:
-        spec = await llm.generate_json(prompt=request + f"\nYour thumbnail was refused: {'; '.join(problems)}. "
-                                                        "Return it again, fixed.",
-                                       schema=SPEC_SCHEMA, system=system, max_tokens=2048)
+        spec = _cleaned(await llm.generate_json(
+            prompt=request + f"\nYour thumbnail was refused: {'; '.join(problems)}. Return it again, fixed.",
+            schema=SPEC_SCHEMA, system=system, max_tokens=2048))
         problems = _design_problems(spec, video, slug, design) if isinstance(spec, dict) else ["no spec"]
     except Exception as exc:
         problems = [f"remake failed: {exc!r}"]
