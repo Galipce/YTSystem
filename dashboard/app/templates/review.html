@@ -33,6 +33,8 @@
     .thumb-variant.selected .thumb-pick { border-color: var(--status-good); }
     .thumb-pick:focus-visible { outline: 3px solid var(--series-1); outline-offset: 2px; }
     .thumb-variant figcaption { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.3rem; }
+    .thumb-single { margin-top: 0.6rem; max-width: 480px; }
+    .thumb-single img { width: 100%; border-radius: 5px; display: block; }
   </style>
 </head>
 <body>
@@ -59,8 +61,20 @@
       <div class="review-meta">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
         {% if v.contains_synthetic_media %}<span class="pill muted">AI-generated content</span>{% endif %}
       </div>
+      {# spec 0025: one thumbnail, used as is - shown without a selector, with its design #}
+      {% if v.thumbnail_variants and v.thumbnail_variants|length == 1 %}
+      {% set t = v.thumbnail_variants[0] %}
+      <figure class="thumb-variant thumb-single" id="video-{{ v.id }}">
+        <img src="/media/{{ t.path }}" alt="Thumbnail ({{ t.design or t.layout }}): {{ t.hook }}">
+        <figcaption>
+          Thumbnail &middot; design {{ t.design or t.layout }}{% if t.slot %} (slot {{ t.slot }} of 5){% endif %}
+          {% if t.fallback %}<span class="pill muted">fallback</span>{% endif %}
+          <a href="/media/{{ t.path }}" download>Download full size</a>
+          {% if t.credit %}<span class="hint">{{ t.credit }}</span>{% endif %}
+        </figcaption>
+      </figure>
       {# spec 0023: three thumbnail variants side by side; the selected one is uploaded #}
-      {% if v.thumbnail_variants %}
+      {% elif v.thumbnail_variants %}
       {% set count = v.thumbnail_variants|length %}
       <div class="thumb-variants" role="group" aria-label="Thumbnail variants" id="video-{{ v.id }}">
         {% for t in v.thumbnail_variants %}
