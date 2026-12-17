@@ -574,3 +574,25 @@ def test_no_count_or_length_constraint_is_sent_to_claude():
 
     text = json.dumps(thumb.SPEC_SCHEMA)
     assert "minItems" not in text and "maxItems" not in text and "maxLength" not in text
+
+
+# --- live CB-6 samples (VERIFY round 2, fix-2) ----------------------------------------------------
+
+def test_the_spec_schema_has_no_enum():
+    """L-1: the CLI answers nothing when an answer breaks an enum (Known trap A-8)."""
+    import json
+
+    assert "enum" not in json.dumps(thumb.SPEC_SCHEMA)
+
+
+@pytest.mark.parametrize("kind", ["word", "big_word", "", None])
+def test_an_unknown_fallback_kind_is_the_neutral_shape(kind):
+    assert thumb._fallback_from({"kind": kind}, "delta_ledger").kind == "shape"
+    assert thumb._fallback_from({"kind": kind}, "mind_patterns").kind == "shape"
+
+
+async def test_a_blank_name_does_not_refuse_an_honest_spec(tmp_path):
+    """L-2: names [""] refused an honest big_number."""
+    llm = LLM(spec(hook="$4B GONE", names=["", "  "], fallback={"kind": "number", "number": "$4B"}))
+    t = await make(video(), llm, design="big_number", tmp_path=tmp_path)
+    assert len(llm.calls) == 1 and (t["design"], t["fallback"]) == ("big_number", False)

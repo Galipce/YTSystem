@@ -325,7 +325,10 @@ DESIGN_NOTES = {
                     f"and right = the reality, 1-{BEFORE_AFTER_MAX_WORDS} words each; image_prompt is ignored",
 }
 
-SPEC_SCHEMA = {  # no count or length constraint: those are enforced in code (A-8, review r3 M-1)
+# No count, length or enum constraint: the Claude CLI turns an answer that breaks one into no
+# output (Known trap A-8; live CB-6 samples, big_word answered a kind outside the enum). Kinds and
+# directions are checked in code (_fallback_from).
+SPEC_SCHEMA = {
     "type": "object",
     "properties": {
         "framing": {"type": "string"},
@@ -337,9 +340,9 @@ SPEC_SCHEMA = {  # no count or length constraint: those are enforced in code (A-
         "fallback": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "enum": list(FALLBACK_KINDS)},
+                "kind": {"type": "string", "description": " | ".join(FALLBACK_KINDS)},
                 "number": {"type": "string"},
-                "direction": {"type": "string", "enum": ["up", "down"]},
+                "direction": {"type": "string", "description": "up | down"},
                 "left": {"type": "string"},
                 "right": {"type": "string"},
             },
@@ -409,7 +412,9 @@ def _spec_problems(spec: dict, video: Video, slug: str) -> list[str]:
         # Mind Patterns is never a photograph and names no person (AC-5, A-10): refused, so nothing
         # about the person reaches Commons or the image model (review r5, Low-1).
         problems.append("Mind Patterns variants name no person: person must be empty")
-    names = list(spec.get("names") or []) + ([spec["person"]] if (spec.get("person") or "").strip() else [])
+    # a blank entry is no name (live CB-6 samples: names [""] refused an honest big_number)
+    names = [n for n in list(spec.get("names") or []) if isinstance(n, str) and n.strip()]
+    names += [spec["person"]] if (spec.get("person") or "").strip() else []
     texts = [spec.get("hook") or ""] + _fallback_from(spec.get("fallback"), slug).texts()
     problems += honesty_problems(texts, names, video.script or "")
     return problems
