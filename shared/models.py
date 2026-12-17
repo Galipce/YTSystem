@@ -106,7 +106,7 @@ class Video(Base):
     edit_coherence_passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # quality_gate: vision-LLM check that the cut hangs together, see docs/decisions/0019
     thumbnail_path: Mapped[str | None] = mapped_column(Text, nullable=True)  # thumbnail_gen output, relative to data/media/
     thumbnail_concept: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0023: idea_gen {focal_subject, hook, accent_word, style}; NULL = made before 0023 (one thumbnail, no selector)
-    thumbnail_variants: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0023: thumbnail_gen [{path, hook, accent_word, layout, framing, fallback, image_source, credit}], three for a long-form video
+    thumbnail_variants: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0023: thumbnail_gen [{path, hook, accent_word, layout, framing, fallback, image_source, credit}]: three for a spec 0023 long-form video, one since spec 0025 (+ design, slot 1-5, made_at)
     thumbnail_selected: Mapped[int | None] = mapped_column(Integer, nullable=True)  # spec 0023: index into thumbnail_variants the owner picked at review (0 = first, the default); thumbnail_path follows it
     search_term: Mapped[str | None] = mapped_column(String(120), nullable=True)  # spec 0024: the search term the idea targets and the long-form title leads with; NULL = written before 0024 (old title rules apply)
     search_demand: Mapped[str | None] = mapped_column(String(16), nullable=True)  # spec 0024: shared.search_demand - "found" | "not_found" (3 attempts failed) | "not_checked" (suggestion source did not answer)

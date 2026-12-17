@@ -215,3 +215,44 @@ def test_a_look_without_the_thumbnail_system_is_refused(tmp_path):
         (tmp_path / "config" / "channels" / "x" / "look.yaml").write_text(src.replace(old, new, 1), encoding="utf-8")
         with pytest.raises(ValueError, match=match):
             L.load_look("x", tmp_path)
+
+
+# --- Spec 0025, CB-2 / PB-1: five designs per channel, the two experiments its own ---------------
+
+def test_five_designs_per_channel():
+    assert MP.thumbnail.designs == ("left_stack", "right_stack", "center_low", "big_word", "full_illustration")
+    assert DL.thumbnail.designs == ("top_banner", "left_block", "split", "big_number", "before_after")
+    for look in (MP, DL):
+        assert len(set(look.thumbnail.designs)) == 5
+        assert set(look.thumbnail.experiments) <= set(L.EXPERIMENT_DESIGNS)
+        assert not set(look.thumbnail.layouts) & set(L.EXPERIMENT_DESIGNS)
+
+
+def test_experiments_not_shared(tmp_path):
+    assert not set(MP.thumbnail.experiments) & set(DL.thumbnail.experiments)
+    assert not [d for i, d in L.shared_look(MP, DL) if "experimental" in d]
+    for slug in ("mind_patterns", "delta_ledger"):
+        target = tmp_path / "config" / "channels" / slug
+        target.mkdir(parents=True)
+        shutil.copy(Path(L.ROOT) / "config" / "channels" / slug / "look.yaml", target / "look.yaml")
+    path = tmp_path / "config" / "channels" / "delta_ledger" / "look.yaml"
+    path.write_text(path.read_text(encoding="utf-8").replace("experiments: [big_number,", "experiments: [big_word,", 1),
+                    encoding="utf-8")
+    shared = L.shared_look(L.load_look("mind_patterns", tmp_path), L.load_look("delta_ledger", tmp_path))
+    assert ("thumbnail system", "same experimental design big_word") in shared
+
+
+def test_a_look_with_wrong_experiments_is_refused(tmp_path):
+    (tmp_path / "config" / "channels" / "x").mkdir(parents=True)
+    src = (Path(L.ROOT) / "config" / "channels" / "mind_patterns" / "look.yaml").read_text(encoding="utf-8")
+    old = "experiments: [big_word, full_illustration]"
+    for new in ("experiments: [big_word]", "experiments: [big_word, big_word]",
+                "experiments: [big_word, left_block]", "experiments: []"):
+        (tmp_path / "config" / "channels" / "x" / "look.yaml").write_text(src.replace(old, new, 1), encoding="utf-8")
+        with pytest.raises(ValueError, match="experiments"):
+            L.load_look("x", tmp_path)
+    # an experimental design is never accepted as one of the three 0023 layouts
+    bad = src.replace("layouts: [left_stack, right_stack, center_low]", "layouts: [left_stack, right_stack, big_word]", 1)
+    (tmp_path / "config" / "channels" / "x" / "look.yaml").write_text(bad, encoding="utf-8")
+    with pytest.raises(ValueError, match="layouts"):
+        L.load_look("x", tmp_path)

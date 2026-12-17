@@ -90,7 +90,8 @@ def long_description(video) -> str:
     credits = thumbnail_credits(video)
     if credits:
         # Spec 0023, requirement 5 (plan R-5): the credit of every variant that uses a licensed
-        # photo - the owner may load variants 2-3 in Studio's Test & Compare.
+        # photo - the owner may load variants 2-3 in Studio's Test & Compare (spec 0025: one
+        # thumbnail per new video, so at most one credit).
         description = f"{description}\n\n" + "\n".join(credits)
     return _with_block(description, block)
 

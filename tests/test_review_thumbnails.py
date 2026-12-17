@@ -176,3 +176,37 @@ def test_the_home_page_renders_without_a_database(monkeypatch):
     monkeypatch.setattr(main, "get_session", broken)
     r = TestClient(main.app).get("/", auth=(USER, PASSWORD))
     assert r.status_code == 200 and "Spend this month: unavailable" in r.text
+
+
+# --- Spec 0025, CB-5: one thumbnail, used as is - no selector ------------------------------------
+
+def single(**over):
+    v = _video()
+    v.thumbnail_variants = [{"path": f"{v.id}/thumbnail-1.jpg", "hook": "$4B GONE", "accent_word": "GONE",
+                             "layout": "big_number", "design": "big_number", "slot": 4, "made_at": "2026-12-20",
+                             "fallback": False, "image_source": "gemini:x", "credit": None}]
+    v.thumbnail_selected = 0
+    v.thumbnail_path = v.thumbnail_variants[0]["path"]
+    for k, val in over.items():
+        setattr(v, k, val)
+    return v
+
+
+def test_single_thumbnail_no_selector():
+    v = single()
+    html = card(v)
+    assert _buttons(html) == [] and 'class="thumb-pick"' not in html and f"/review/{v.id}/thumbnail/" not in html
+    assert html.count(f'src="/media/{v.id}/thumbnail-1.jpg"') == 1  # shown once, not again below
+    assert "design big_number (slot 4 of 5)" in html
+    assert f'<a href="/media/{v.id}/thumbnail-1.jpg" download>Download full size</a>' in html
+    assert 'alt="Thumbnail (big_number): $4B GONE"' in html
+    assert 'class="pill muted">fallback<' not in html
+
+
+def test_single_thumbnail_marks_a_fallback_and_shows_a_credit():
+    v = single()
+    v.thumbnail_variants[0].update(fallback=True, design="top_banner", layout="top_banner",
+                                   credit="Thumbnail photo: Jane Doe / Wikimedia Commons, CC BY-SA 4.0")
+    html = card(v)
+    assert 'class="pill muted">fallback<' in html and "design top_banner (slot 4 of 5)" in html
+    assert "Jane Doe / Wikimedia Commons" in html

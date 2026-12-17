@@ -45,7 +45,7 @@ VidPulse (sibling deployment on the same VPS: video quality score), Telegram (op
 | `services/originality_gate` | Embedding similarity gate (BR-2) | `ORIGINALITY_PASSED` / originality score |
 | `services/asset_gen` | Scene split, stock/AI visuals, TTS narration | `ASSETS_READY`, the manifest |
 | `services/assembler` | ffmpeg assembly, hook text, CTA overlay, Shorts cut | `ASSEMBLED`, rendered files |
-| `services/thumbnail_gen` | Spec 0023: three variants per long-form video from the idea's thumbnail concept (`shared/thumbnail_concept.py` rules + honesty check, `shared/thumbnail_render.py` composition in the channel's `look.yaml` style, fallback compositions); a video without a concept keeps one thumbnail | `thumbnail_variants`, `thumbnail_selected`, `thumbnail_path` |
+| `services/thumbnail_gen` | Spec 0025 (on spec 0023): ONE thumbnail per long-form video from the idea's thumbnail concept, in the channel's next design - five per channel in `look.yaml` (three layouts + two experiments), rotating by slot (`shared/thumbnail_concept.py` rules + honesty check, `shared/thumbnail_render.py` composition, fallback compositions); 0023 videos keep their three variants; a video without a concept keeps one thumbnail | `thumbnail_variants`, `thumbnail_selected`, `thumbnail_path` |
 | `services/quality_gate` | VidPulse score + edit coherence (BR-3) | quality fields, `REJECTED` |
 | `services/metadata_gen` | Titles (A/B), description, tags, chapters, localizations | `PENDING_REVIEW` |
 | `services/uploader` | Resumable unlisted upload + thumbnail (BR-5, BR-6) | `UPLOADED`, `youtube_video_id` |

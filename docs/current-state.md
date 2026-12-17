@@ -152,6 +152,18 @@ channel hygiene)** - home server:
       by v.created_at limit 5"`. Per video, record: the term is a company, product or event name
       (AC-2); within the script's first 75 words the actor's claim and the figure that tests it
       both appear (AC-6b).
+**Deploy note, spec 0025 (one thumbnail per video, five designs in rotation)** - home server:
+1. Before the deploy (CB-6): render the samples of the two experimental designs per channel from a
+   checkout of the branch, as in the 0023 note below (`python -m scripts.thumbnail_samples --out /out
+   --designs experiments`, 3 topics × 2 designs per channel, at most 6 images); the owner approves them; the
+   approval line goes into plan 0025's Build evidence.
+2. No migration, no `.env` change. Rebuild `thumbnail_gen` and `dashboard` (and every image that
+   reads `shared/`), `docker compose up -d`, then stop uploader/competitor_scout as usual.
+3. What changes: a new long-form video gets one thumbnail, uploaded as is (no picker); per channel
+   the designs rotate slot 1→5 (Mind Patterns: left_stack, right_stack, center_low, big_word,
+   full_illustration; Delta Ledger: top_banner, left_block, split, big_number, before_after); the
+   review card shows the design and slot. Videos with three variants keep them and their picker.
+   The per-design views comparison is a later spec (about 30 days of data).
 
 **Deploy note, spec 0023 (strong thumbnails: three variants per long-form video)** - home server:
 1. Before the deploy (AC-11): the owner puts `GEMINI_API_KEY` (an AI Studio key on a billing-enabled

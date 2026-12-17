@@ -1,10 +1,12 @@
 """Generates a YouTube thumbnail for one ASSEMBLED video.
 
-Spec 0023: a long-form video whose idea carries a thumbnail concept gets THREE variants
-(make_variants: a focal image from the image model or a licensed Commons photo, the hook set by
-shared/thumbnail_render.py, a fallback composition when no image can be had); thumbnail_path is
-variant 1 until the owner picks another at review. A video without a concept (made before the
-deploy) keeps the path below, unchanged (plan 0023, A-3).
+Spec 0025: a long-form video whose idea carries a thumbnail concept gets ONE thumbnail
+(make_thumbnail), used as is: the channel's five designs (look.yaml: three 0023 layouts, then two
+experiments) take turns video by video (next_design: rotation slots 1-5 per channel). The 0023
+machinery stays: a focal image from the image model or a licensed Commons photo, the hook set by
+shared/thumbnail_render.py, the honesty check, a fallback composition when no image can be had.
+Videos made under spec 0023 keep their three variants. A video without a concept (made before
+0023) keeps the path below, unchanged (plan 0023, A-3).
 
 Before spec 0023: a Kie.ai image
 + a short (1-3 word) bold text overlay burned in with Pillow — an
@@ -17,10 +19,12 @@ import logging
 import re
 import subprocess
 import uuid
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
 import httpx
+from sqlalchemy import select
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from shared.commons_client import CommonsClient
@@ -285,9 +289,8 @@ def burn_text(image_bytes: bytes, text: str, accent_color: tuple[int, int, int] 
     return out.getvalue()
 
 
-# --- Spec 0023: three variants from the idea's thumbnail concept --------------------------------
+# --- Spec 0023 / 0025: one thumbnail from the idea's thumbnail concept ---------------------------
 
-VARIANT_COUNT = 3
 # The guard every focal-image prompt carries (requirement 5, plan R-9): the image model never
 # draws text, a logo, a real person's likeness, or a photo-like picture of a real event or place.
 IMAGE_GUARD = (
@@ -296,53 +299,73 @@ IMAGE_GUARD = (
     "16:9 composition."
 )
 FALLBACK_KINDS = ("shape", "number", "chart", "split")
+# Spec 0025: designs that never use a focal image (no image is requested for them, CB-2 / PB-2).
+NO_IMAGE_DESIGNS = ("big_word", "before_after")
+SLOTS = 5  # the channel's five designs: look.thumbnail.designs, slot n = designs[n - 1]
+SLOT_LOOKBACK = 20  # recent thumbnails read to find the channel's last slot
+BEFORE_AFTER_MAX_WORDS = 2
 
-VARIANTS_SCHEMA = {
+# What Claude is told about the design it makes the thumbnail for (prompts v3 say the rest).
+DESIGN_NOTES = {
+    "left_stack": "the hook stacked on the left, the focal image on the right",
+    "right_stack": "the focal image on the left, the hook stacked on the right",
+    "center_low": "the focal image over the whole frame, the hook centred low",
+    "top_banner": "the hook in a banner across the top, the focal image below",
+    "left_block": "the hook on a dark block on the left, the focal image on the right",
+    "split": "the focal image on the left, the hook on a panel on the right",
+    "big_word": "EXPERIMENT - no image: the accent word alone fills most of the frame on the channel's "
+                "flat colour; image_prompt is ignored",
+    "full_illustration": "EXPERIMENT - the focal illustration fills the whole frame with NO text; make the "
+                         "image tell the idea on its own (hook and accent word are still required, not drawn)",
+    "big_number": "EXPERIMENT - a number from the script fills most of the frame beside a small image, the "
+                  "accent word as a one-word label under it: fallback kind \"number\" with that number, "
+                  "written exactly as the script writes it",
+    "before_after": "EXPERIMENT - no image: the frame split in two with an arrow, the claim on a faded grey "
+                    "half and the reality on an accent half: fallback kind \"split\" with left = the claim "
+                    f"and right = the reality, 1-{BEFORE_AFTER_MAX_WORDS} words each; image_prompt is ignored",
+}
+
+# No count, length or enum constraint: the Claude CLI turns an answer that breaks one into no
+# output (Known trap A-8; live CB-6 samples, big_word answered a kind outside the enum). Kinds and
+# directions are checked in code (_fallback_from).
+SPEC_SCHEMA = {
     "type": "object",
     "properties": {
-        "variants": {
-            "type": "array",  # no minItems/maxItems: the count is enforced in code (A-8, review r3 M-1)
-            "items": {
-                "type": "object",
-                "properties": {
-                    "framing": {"type": "string"},
-                    "image_prompt": {"type": "string"},
-                    "hook": {"type": "string"},
-                    "accent_word": {"type": "string"},
-                    "names": {"type": "array", "items": {"type": "string"}},
-                    "person": {"type": "string"},
-                    "fallback": {
-                        "type": "object",
-                        "properties": {
-                            "kind": {"type": "string", "enum": list(FALLBACK_KINDS)},
-                            "number": {"type": "string"},
-                            "direction": {"type": "string", "enum": ["up", "down"]},
-                            "left": {"type": "string"},
-                            "right": {"type": "string"},
-                        },
-                        "required": ["kind"],
-                    },
-                },
-                "required": ["framing", "image_prompt", "hook", "accent_word", "names", "person", "fallback"],
+        "framing": {"type": "string"},
+        "image_prompt": {"type": "string"},
+        "hook": {"type": "string"},
+        "accent_word": {"type": "string"},
+        "names": {"type": "array", "items": {"type": "string"}},
+        "person": {"type": "string"},
+        "fallback": {
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "description": " | ".join(FALLBACK_KINDS)},
+                "number": {"type": "string"},
+                "direction": {"type": "string", "description": "up | down"},
+                "left": {"type": "string"},
+                "right": {"type": "string"},
             },
-        }
+            "required": ["kind"],
+        },
     },
-    "required": ["variants"],
+    "required": ["framing", "image_prompt", "hook", "accent_word", "names", "person", "fallback"],
 }
 
 
-def _variants_prompt_path(slug: str) -> Path:
-    return ROOT / "prompts" / "thumbnail_gen" / f"{slug}_v2.md"
+def _thumbnail_prompt_path(slug: str) -> Path:
+    return ROOT / "prompts" / "thumbnail_gen" / f"{slug}_v3.md"
 
 
-def _variant_request(video: Video, look, extra: str = "") -> str:
+def _design_request(video: Video, look, design: str, extra: str = "") -> str:
     concept = video.thumbnail_concept or {}
     return (
         f"Title: {video.title}\n"
         f"Concept: {video.concept_anchor}\n"
         f"Thumbnail concept: focal subject = {concept.get('focal_subject')!r}; hook = {concept.get('hook')!r}; "
         f"accent word = {concept.get('accent_word')!r}; style = {concept.get('style')!r}\n"
-        f"Channel styles: {', '.join(look.styles)}\n\n"
+        f"Channel styles: {', '.join(look.styles)}\n"
+        f"Design: {design} - {DESIGN_NOTES[design]}\n\n"
         f"Script (every number and name on a thumbnail must appear in it word for word):\n{video.script or ''}\n"
         f"{extra}"
     )
@@ -389,7 +412,10 @@ def _spec_problems(spec: dict, video: Video, slug: str) -> list[str]:
         # Mind Patterns is never a photograph and names no person (AC-5, A-10): refused, so nothing
         # about the person reaches Commons or the image model (review r5, Low-1).
         problems.append("Mind Patterns variants name no person: person must be empty")
-    names = list(spec.get("names") or []) + ([spec["person"]] if (spec.get("person") or "").strip() else [])
+    # an entry with no letter or digit is no name (live CB-6 samples: the model wrote names ['""'],
+    # two quote characters, which refused an honest big_number - review round 2, finding 1)
+    names = [n for n in list(spec.get("names") or []) if isinstance(n, str) and re.search(r"\w", n)]
+    names += [spec["person"]] if (spec.get("person") or "").strip() else []
     texts = [spec.get("hook") or ""] + _fallback_from(spec.get("fallback"), slug).texts()
     problems += honesty_problems(texts, names, video.script or "")
     return problems
@@ -409,39 +435,60 @@ def _safe_fallback_hook(video: Video) -> tuple[str, str]:
     return " ".join(kept[:MAX_HOOK_WORDS]), accent
 
 
-async def _variant_specs(llm, video: Video, slug: str, look) -> list[dict | None]:
-    """Three variant specs; each one failing the checks is asked for again once, then left None
-    (it becomes a fallback variant). A failed request leaves all three None."""
+def _design_problems(spec: dict, video: Video, slug: str, design: str) -> list[str]:
+    """Spec 0025, plan step 3: the 0023 checks (hook, person, honesty) plus the design's own."""
+    problems = _spec_problems(spec, video, slug)
+    fb = _fallback_from(spec.get("fallback"), slug)
+    if design == "big_number" and not (fb.kind == "number" and fb.number):
+        problems.append("big_number needs fallback kind number with a figure the script writes")
+    elif design == "big_number" and not re.search(r"\d", fb.number):
+        # a number in words ("one and a half percent") is no big number (live sample run 2, L-6)
+        problems.append("big_number needs a figure written with digits, as the script writes it")
+    if design == "before_after":
+        sides = [words(fb.left), words(fb.right)] if fb.kind == "split" else []
+        if not sides or not all(1 <= len(side) <= BEFORE_AFTER_MAX_WORDS for side in sides):
+            problems.append(f"before_after needs fallback kind split with left and right of "
+                            f"1-{BEFORE_AFTER_MAX_WORDS} words each")
+    return problems
+
+
+def _cleaned(spec):
+    """The answer with every `person` / `names` entry that holds no letter or digit cleared: the
+    model writes '""' (two quote characters) for "nobody" (live sample runs, L-5)."""
+    if not isinstance(spec, dict):
+        return spec
+    spec = dict(spec)
+    person = spec.get("person")
+    spec["person"] = person if isinstance(person, str) and re.search(r"\w", person) else ""
+    spec["names"] = [n for n in list(spec.get("names") or []) if isinstance(n, str) and re.search(r"\w", n)]
+    return spec
+
+
+async def _one_spec(llm, video: Video, slug: str, look, design: str) -> dict | None:
+    """One thumbnail spec for `design`; a refused one is asked for again once, then None (the
+    caller falls back). A failed request is None too - production never stops on it."""
+    system = _thumbnail_prompt_path(slug).read_text(encoding="utf-8")
+    request = _design_request(video, look, design)
     try:
-        answer = await llm.generate_json(prompt=_variant_request(video, look), schema=VARIANTS_SCHEMA,
-                                         system=_variants_prompt_path(slug).read_text(encoding="utf-8"),
-                                         max_tokens=4096)
-        specs = list((answer or {}).get("variants") or [])[:VARIANT_COUNT]
-    except Exception as exc:  # a missing spec never stops production (requirement 7)
-        logger.warning("thumbnail_gen: variant request failed for %s: %r", video.id, exc)
-        return [None] * VARIANT_COUNT
-    specs += [None] * (VARIANT_COUNT - len(specs))
-    out = []
-    for n, spec in enumerate(specs, start=1):
-        problems = _spec_problems(spec, video, slug) if isinstance(spec, dict) else ["no spec"]
-        if problems:
-            logger.warning("thumbnail_gen: %s variant %d refused (%s) - asking once more", video.id, n, "; ".join(problems))
-            try:
-                redo = await llm.generate_json(
-                    prompt=_variant_request(video, look, f"\nYour variant {n} was refused: {'; '.join(problems)}. "
-                                                         f"Return three variants; only variant {n} is used."),
-                    schema=VARIANTS_SCHEMA, system=_variants_prompt_path(slug).read_text(encoding="utf-8"),
-                    max_tokens=4096)
-                remade = list((redo or {}).get("variants") or [])
-                spec = remade[n - 1] if len(remade) >= n else None  # a short answer is no spec
-                problems = _spec_problems(spec, video, slug) if isinstance(spec, dict) else ["no spec"]
-            except Exception as exc:
-                problems = [f"remake failed: {exc!r}"]
-            if problems:
-                logger.warning("thumbnail_gen: %s variant %d refused again (%s) - fallback", video.id, n, "; ".join(problems))
-                spec = None
-        out.append(spec)
-    return out
+        spec = _cleaned(await llm.generate_json(prompt=request, schema=SPEC_SCHEMA, system=system, max_tokens=2048))
+    except Exception as exc:  # a missing spec never stops production (0023 requirement 7)
+        logger.warning("thumbnail_gen: %s request failed for %s: %r", design, video.id, exc)
+        return None
+    problems = _design_problems(spec, video, slug, design) if isinstance(spec, dict) else ["no spec"]
+    if not problems:
+        return spec
+    logger.warning("thumbnail_gen: %s %s refused (%s) - asking once more", video.id, design, "; ".join(problems))
+    try:
+        spec = _cleaned(await llm.generate_json(
+            prompt=request + f"\nYour thumbnail was refused: {'; '.join(problems)}. Return it again, fixed.",
+            schema=SPEC_SCHEMA, system=system, max_tokens=2048))
+        problems = _design_problems(spec, video, slug, design) if isinstance(spec, dict) else ["no spec"]
+    except Exception as exc:
+        problems = [f"remake failed: {exc!r}"]
+    if problems:
+        logger.warning("thumbnail_gen: %s %s refused again (%s) - fallback", video.id, design, "; ".join(problems))
+        return None
+    return spec
 
 
 async def _focal(spec: dict, look, video: Video, images: ImageClient | None, commons: CommonsClient):
@@ -477,47 +524,87 @@ def _image_client() -> ImageClient | None:
         return None
 
 
-async def make_variants(video: Video, slug: str, llm=None, images: ImageClient | None = None,
-                        commons: CommonsClient | None = None, out_dir: Path | None = None) -> list[dict]:
-    """Spec 0023: three rendered variants for a long-form video with a thumbnail concept.
-    Always three: a variant that cannot be made honestly, or without an image, is a fallback."""
+async def make_thumbnail(video: Video, slug: str, design: str, slot: int | None = None, llm=None,
+                         images: ImageClient | None = None, commons: CommonsClient | None = None,
+                         out_dir: Path | None = None) -> list[dict]:
+    """Spec 0025: the one thumbnail of a long-form video with a thumbnail concept, in `design`
+    (the slot's design; the samples pass one directly). Returns the one-entry variant list.
+    CB-4: big_number without an honest number becomes design 1 (a new design-1 spec); a design
+    that cannot be drawn (full_illustration without an image, before_after without its sides)
+    becomes design 1's fallback composition; any other design without an image uses its own
+    fallback composition. At most one focal image is requested (an image only after a spec passes)."""
     look = load_look(slug).thumbnail
     llm = llm or LLMClient()
     commons = commons or CommonsClient()
     out_dir = out_dir or (MEDIA_ROOT / str(video.id))
     out_dir.mkdir(parents=True, exist_ok=True)
-    specs = await _variant_specs(llm, video, slug, look)
-    variants = []
-    for n, spec in enumerate(specs, start=1):
-        layout = look.layouts[n - 1]  # three distinct layouts: the variants differ in layout
-        if spec is None:
-            hook, accent = _safe_fallback_hook(video)
-            focal, source, credit = None, "fallback:refused-twice", None
-            fb = _fallback_from(None, slug)
-            framing = "fallback composition"
-        else:
-            hook, accent = spec["hook"], spec["accent_word"]
-            focal, source, credit = await _focal(spec, look, video, images, commons)
-            fb = _fallback_from(spec.get("fallback"), slug)
-            framing = spec.get("framing") or ""
-        if slug == "mind_patterns" and fb.kind == "shape":
-            fb = Fallback("word", left=accent)  # the hook's own accent word, not one shape on every card
-        rendered = await asyncio.to_thread(render_variant, look, layout, hook, accent, focal, fb)
-        path = out_dir / f"thumbnail-{n}.jpg"
-        path.write_bytes(rendered.data)
-        variants.append({
-            "path": f"{video.id}/thumbnail-{n}.jpg",
-            "hook": " ".join(hook.split()),
-            "accent_word": accent,
-            "layout": layout,
-            "framing": framing,
-            "fallback": focal is None,  # no generated image and no photo: marked "fallback" on the card
-            "image_source": source,
-            "names": list((spec or {}).get("names") or []),
-            "photo": credit,
-            "credit": (credit or {}).get("credit"),
-        })
-    return variants
+    first = look.designs[0]
+    used, replaced = design, False
+    spec = await _one_spec(llm, video, slug, look, design)
+    if spec is None and design == "big_number":  # CB-4 (a): no honest number - design 1 instead
+        used, replaced = first, True
+        spec = await _one_spec(llm, video, slug, look, used)
+    focal, source, credit = None, "fallback:refused-twice", None
+    if spec is not None and used not in NO_IMAGE_DESIGNS:
+        focal, source, credit = await _focal(spec, look, video, images, commons)
+    elif spec is not None:
+        source = "no-image-design"
+    if (used == "full_illustration" and focal is None) or (used == "before_after" and spec is None):
+        used, replaced = first, True  # CB-4 (b): cannot be drawn - design 1's fallback composition
+    from_spec = spec is not None and not (design == "full_illustration" and replaced)
+    if from_spec:
+        hook, accent = spec["hook"], spec["accent_word"]
+        fb, framing = _fallback_from(spec.get("fallback"), slug), spec.get("framing") or ""
+    else:  # the concept's honest hook on a fallback composition (0023's replacement rule)
+        hook, accent = _safe_fallback_hook(video)
+        fb, framing = _fallback_from(None, slug), "fallback composition"
+    if slug == "mind_patterns" and fb.kind == "shape" and used in look.layouts:
+        fb = Fallback("word", left=accent)  # the hook's own accent word, not one shape on every card
+    rendered = await asyncio.to_thread(render_variant, look, used, hook, accent, focal, fb)
+    (out_dir / "thumbnail-1.jpg").write_bytes(rendered.data)
+    image_design = used not in NO_IMAGE_DESIGNS
+    return [{
+        "path": f"{video.id}/thumbnail-1.jpg",
+        "hook": " ".join(hook.split()),
+        "accent_word": accent,
+        "layout": used,  # the design actually drawn (0023 readers show it)
+        "design": used,
+        "slot": slot,
+        "made_at": datetime.now(timezone.utc).isoformat(),
+        "framing": framing,
+        # marked "fallback" on the card: an image design without an image, a replaced design, or a
+        # spec refused twice
+        "fallback": replaced or spec is None or (image_design and focal is None),
+        "image_source": source,
+        "names": list(spec.get("names") or []) if from_spec else [],
+        "photo": credit,  # a licensed photo's record only when it is shown (_focal gives None otherwise)
+        "credit": (credit or {}).get("credit"),
+    }]
+
+
+def _last_thumbnails_query(channel_id, video_id, limit: int = SLOT_LOOKBACK):
+    """Columns only (plan R-6, no JSON path in SQL): the channel's recent thumbnail lists."""
+    return (
+        select(Video.thumbnail_variants)
+        .where(Video.channel_id == channel_id, Video.thumbnail_variants.is_not(None), Video.id != video_id)
+        .order_by(Video.created_at.desc()).limit(limit)
+    )
+
+
+async def next_design(session, video: Video, look) -> tuple[int, str]:
+    """Spec 0025, CB-3: the slot after the channel's last one (the newest made_at among its recent
+    one-thumbnail videos), whatever design that video fell back to; slot 1 when there is none.
+    Nothing is written here: a run that fails before its commit leaves its slot for the retry."""
+    rows = (await session.execute(_last_thumbnails_query(video.channel_id, video.id))).scalars().all()
+    entries = [vs[0] for vs in rows
+               if isinstance(vs, list) and len(vs) == 1 and isinstance(vs[0], dict)
+               and vs[0].get("slot") in range(1, SLOTS + 1)]
+    if not entries:
+        slot = 1
+    else:
+        last = max(entries, key=lambda e: str(e.get("made_at") or ""))
+        slot = last["slot"] % SLOTS + 1
+    return slot, look.designs[slot - 1]
 
 
 async def run_thumbnail_gen() -> str | None:
@@ -532,11 +619,13 @@ async def run_thumbnail_gen() -> str | None:
 
         llm = LLMClient()
         if getattr(video, "thumbnail_concept", None):
-            # Spec 0023: three variants; variant 1 is selected until the owner picks another.
-            variants = await make_variants(video, channel.slug, llm=llm, images=_image_client())
+            # Spec 0025: one thumbnail, the channel's next design; used as is (no pick at review).
+            slot, design = await next_design(session, video, load_look(channel.slug).thumbnail)
+            variants = await make_thumbnail(video, channel.slug, design, slot=slot, llm=llm, images=_image_client())
+            v = variants[0]
             video.thumbnail_variants = variants
             video.thumbnail_selected = 0
-            video.thumbnail_path = variants[0]["path"]
+            video.thumbnail_path = v["path"]
             video.claimed_at = None
             session.add(
                 StateTransition(
@@ -544,8 +633,8 @@ async def run_thumbnail_gen() -> str | None:
                     video_id=video.id,
                     from_state=VideoState.ASSEMBLED,
                     to_state=VideoState.ASSEMBLED,
-                    reason="thumbnail_gen: 3 variants - " + "; ".join(
-                        f"{n}: {v['hook']!r} {v['layout']} {v['image_source']}" for n, v in enumerate(variants, 1)),
+                    reason=f"thumbnail_gen: slot {slot} {design} -> {v['design']}: {v['hook']!r} {v['image_source']}"
+                           + (" (fallback)" if v["fallback"] else ""),
                 )
             )
             await session.commit()

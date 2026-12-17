@@ -1,13 +1,14 @@
-"""Spec 0023, requirement 9 / AC-11 - the samples the owner approves before the deploy: three
-real topics per channel, three variants each, made exactly as production will make them
-(services/thumbnail_gen make_variants: Claude's variant specs, the honesty check, the image
-model under the monthly ledger, licensed Commons photos, fallbacks).
+"""Spec 0023 AC-11 / spec 0025 CB-6 - the samples the owner approves before the deploy: three
+real topics per channel, one thumbnail per design, made exactly as production will make them
+(services/thumbnail_gen make_thumbnail: Claude's spec for the design, the honesty check, the image
+model under the monthly ledger, licensed Commons photos, fallbacks). --designs experiments (the
+default) renders each channel's two experimental designs; --designs all renders all five.
 
 The topics are the channel's latest long-form videos that have a script. They were made before
 spec 0023, so each first gets a thumbnail concept from Claude under the same rules idea_gen now
 enforces (an unusable concept is asked for once more, like a refused idea). Nothing is written to
 the videos: the files go to --out (outside the repo; on the server data/thumbnail_samples/, plan
-R-8) with an index.html for the review. About 18 images (~US$0.65).
+R-8) with an index.html for the review. Experiments: at most 6 images (~US$0.25); all: ~24.
 
 Run on the server (needs the database, claude_text and the image key). Before the deploy the
 running image is the old code and migration 0038 is not applied, so mount a checkout of this
@@ -32,7 +33,7 @@ from sqlalchemy import select
 from services.idea_gen.generator import _thumbnail_schema
 from decimal import Decimal
 
-from services.thumbnail_gen.generator import _image_client, make_variants
+from services.thumbnail_gen.generator import _image_client, make_thumbnail
 from shared.db import get_session
 from shared.image_client import ImageCapReached, ImageClient
 from shared.llm_client import LLMClient
@@ -100,14 +101,19 @@ async def _concept(llm, video, styles) -> dict | None:
     return None
 
 
-async def run(out: Path, no_ledger: bool = False, budget: float = 1.5) -> int:
+def _designs(look, which: str) -> tuple[str, ...]:
+    return look.experiments if which == "experiments" else look.designs
+
+
+async def run(out: Path, no_ledger: bool = False, budget: float = 1.5, which: str = "experiments") -> int:
     out.mkdir(parents=True, exist_ok=True)
     llm = LLMClient()
     ledger = BudgetLedger(Decimal(str(budget))) if no_ledger else None
     images = ImageClient(ledger=ledger) if no_ledger else _image_client()
     sections = []
     for slug in CHANNELS:
-        styles = load_look(slug).thumbnail.styles
+        look = load_look(slug).thumbnail
+        styles = look.styles
         for video in await _topics(slug, TOPICS):
             concept = await _concept(llm, video, styles)
             if concept is None:
@@ -115,10 +121,15 @@ async def run(out: Path, no_ledger: bool = False, budget: float = 1.5) -> int:
                 continue
             sample = SimpleNamespace(id=f"{slug}-{video.id}", title=video.title, concept_anchor=video.concept_anchor,
                                      script=video.script, main_actor=video.main_actor, thumbnail_concept=concept)
-            variants = await make_variants(sample, slug, llm=llm, images=images, out_dir=out / sample.id)
+            variants = []
+            for design in _designs(look, which):
+                one = (await make_thumbnail(sample, slug, design, llm=llm, images=images,
+                                            out_dir=out / sample.id / design))[0]
+                one["path"] = f"{sample.id}/{design}/thumbnail-1.jpg"  # relative to index.html
+                variants.append(one)
             cells = "".join(
                 f'<td><img src="{html.escape(v["path"])}" width="420"><br>{html.escape(v["hook"])} - '
-                f'{v["layout"]} - {html.escape(v["image_source"])}{" - FALLBACK" if v["fallback"] else ""}'
+                f'{v["design"]} - {html.escape(v["image_source"])}{" - FALLBACK" if v["fallback"] else ""}'
                 f'{("<br><small>" + html.escape(v["credit"]) + "</small>") if v["credit"] else ""}</td>'
                 for v in variants
             )
@@ -139,8 +150,10 @@ def main(argv=None) -> int:
     parser.add_argument("--out", required=True, help="output folder outside the repo")
     parser.add_argument("--no-ledger", action="store_true", help="before migration 0038: count spend here")
     parser.add_argument("--budget", type=float, default=1.5, help="--no-ledger: stop buying images above this")
+    parser.add_argument("--designs", choices=("experiments", "all"), default="experiments",
+                        help="spec 0025: the two experimental designs per channel, or all five")
     args = parser.parse_args(argv)
-    return asyncio.run(run(Path(args.out), args.no_ledger, args.budget))
+    return asyncio.run(run(Path(args.out), args.no_ledger, args.budget, args.designs))
 
 
 if __name__ == "__main__":

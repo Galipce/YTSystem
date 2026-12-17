@@ -2,7 +2,24 @@
 
 Picks the oldest `ASSEMBLED` video with no `thumbnail_path` yet.
 
-## Three variants (spec 0023)
+## One thumbnail, five designs in rotation (spec 0025)
+
+Since spec 0025 a long-form video with a thumbnail concept gets ONE thumbnail, used as is
+(`make_thumbnail`). Each channel has five designs (`look.yaml`: `layouts` = slots 1-3, the 0023
+layouts; `experiments` = slots 4-5, two of `big_word`, `full_illustration`, `big_number`,
+`before_after`, never shared). `next_design` gives the slot after the channel's last one (newest
+`made_at` among its recent one-thumbnail videos; columns-only query) - a fallback never shifts the
+order. One Claude request (`prompts/thumbnail_gen/<slug>_v3.md`) asks for the spec of that design;
+the checks below apply, plus the design's own (big_number: a number the script writes;
+before_after: both sides, 1-2 words). `big_word` and `before_after` request no image. CB-4:
+big_number without an honest number → a design-1 spec; full_illustration without an image or
+before_after without its sides → design 1's fallback composition with the concept's honest hook;
+any other design without an image → its own fallback composition. At most one image per video.
+Writes `thumbnail-1.jpg`, `thumbnail_variants` = one entry (+ `design`, `slot`, `made_at`),
+`thumbnail_selected = 0`, `thumbnail_path`. The review card shows it without a picker. The
+three-variant flow below is how spec 0023 videos were made; they keep their variants.
+
+## Three variants (spec 0023, superseded for new videos by spec 0025)
 
 A long-form video whose idea carries a thumbnail concept (`videos.thumbnail_concept`, set by
 idea_gen under `shared/thumbnail_concept.py`'s rules) gets three variants:

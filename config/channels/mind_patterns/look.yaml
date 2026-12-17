@@ -12,6 +12,8 @@ thumbnail:
   # idea's thumbnail concept may pick (no two channels share one); layouts: three of left_stack |
   # right_stack | center_low | top_banner | left_block | split; image_style: preamble of every
   # focal-image prompt; hook_font: archivo-black | alfa-slab-one | a dejavu font.
+  # Spec 0025: one thumbnail per video, rotating through the three layouts then the two
+  # experiments (two of big_word | full_illustration | big_number | before_after, none shared).
   hook_font: archivo-black
   accent: "#FFC23D"
   palette:
@@ -20,6 +22,7 @@ thumbnail:
     shape: "#6C4BD8"
   styles: [symbolic-figure, symbolic-object, symbolic-scene]
   layouts: [left_stack, right_stack, center_low]
+  experiments: [big_word, full_illustration]
   image_style: >-
     Symbolic, non-photographic editorial illustration: flat shapes with soft grain, deep indigo
     and warm amber light, one central figure, object or scene that stands for a psychological

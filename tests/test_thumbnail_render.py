@@ -143,3 +143,105 @@ def test_the_word_fallback_never_touches_the_hook(layout):
     *art, hook = r.boxes
     for box in art:
         assert not (box[0] < hook[2] and box[2] > hook[0] and box[1] < hook[3] and box[3] > hook[1]), (layout, box, hook)
+
+
+# --- Spec 0025, CB-1 / CB-2: the four experimental designs ---------------------------------------
+
+def experiment_cases():
+    for slug in CHANNELS:
+        look = L.load_look(slug).thumbnail
+        for design in L.EXPERIMENT_DESIGNS:  # any channel's look can draw any design
+            yield slug, look, design
+
+
+def _experiment(look, design, focal=True):
+    return R.render_variant(look, design, "Habit LOOP", "LOOP", focal=solid() if focal else None,
+                            fallback=R.Fallback("split", number="73%", left="AI SAVES", right="JOBS GONE"))
+
+
+@pytest.mark.parametrize("focal", [True, False], ids=["focal", "no-focal"])
+@pytest.mark.parametrize("slug,look,design", list(experiment_cases()))
+def test_new_designs_clear_duration_zone(slug, look, design, focal):
+    if design == "full_illustration" and not focal:
+        pytest.skip("full_illustration without an image is never drawn (CB-4: design 1 instead)")
+    rendered = _experiment(look, design, focal)
+    img = Image.open(BytesIO(rendered.data))
+    assert img.size == (1280, 720) and img.format == "JPEG"
+    assert not [b for b in rendered.boxes if R.overlaps_duration_zone(b)]
+    background = R._rgb(look.background)
+    x0, y0, x1, y1 = R.DURATION_ZONE
+    for x in range(x0 + 4, x1, 23):
+        for y in range(y0 + 4, y1, 17):
+            px = img.getpixel((x, y))
+            assert _near(px, (30, 160, 70)) or _near(px, background), (slug, design, (x, y), px)
+
+
+def test_big_word_has_no_focal():
+    look = L.load_look("mind_patterns").thumbnail
+    with_image = _experiment(look, "big_word", focal=True)
+    without = _experiment(look, "big_word", focal=False)
+    assert with_image.data == without.data, "big_word never uses a focal image"
+    img = Image.open(BytesIO(without.data)).convert("RGB")
+    accent = R._rgb(look.accent)
+    hits = sum(_near(img.getpixel((x, y)), accent, 30) for x in range(60, 1220, 10) for y in range(50, 500, 10))
+    assert hits > 400, "the accent word fills most of the frame"
+
+
+def test_full_illustration_has_no_text():
+    look = L.load_look("mind_patterns").thumbnail
+    rendered = _experiment(look, "full_illustration")
+    assert rendered.boxes == []
+    img = Image.open(BytesIO(rendered.data)).convert("RGB")
+    for x in range(0, 1280, 61):
+        for y in range(0, 720, 47):
+            assert _near(img.getpixel((x, y)), (30, 160, 70)), (x, y)
+    with pytest.raises(ValueError, match="focal"):
+        R.render_variant(look, "full_illustration", "Habit LOOP", "LOOP", focal=None)
+
+
+def test_big_number_layout():
+    look = L.load_look("delta_ledger").thumbnail
+    rendered = _experiment(look, "big_number")
+    number, label = rendered.boxes[-2], rendered.boxes[-1]
+    assert (number[2] - number[0]) > 450, "the number fills most of its side"
+    assert label[1] >= number[3] - 10, "the one-word label sits under the number"
+    img = Image.open(BytesIO(rendered.data)).convert("RGB")
+    assert _near(img.getpixel((1000, 300)), (30, 160, 70)), "the small focal image on the right"
+    with pytest.raises(ValueError, match="number"):
+        R.render_variant(look, "big_number", "Habit LOOP", "LOOP", focal=solid(), fallback=R.Fallback("number"))
+
+
+def test_before_after_layout():
+    look = L.load_look("delta_ledger").thumbnail
+    rendered = _experiment(look, "before_after", focal=False)
+    img = Image.open(BytesIO(rendered.data)).convert("RGB")
+    assert _near(img.getpixel((20, 20)), R._rgb(R.CLAIM_GREY)), "the claim half is faded grey"
+    assert _near(img.getpixel((1260, 20)), R._rgb(look.accent)), "the reality half is in the accent colour"
+    assert _near(img.getpixel((660, 360)), R._rgb(look.ink)), "an arrow between the halves"
+    assert rendered.data == _experiment(look, "before_after", focal=True).data, "no focal image"
+    with pytest.raises(ValueError, match="both sides"):
+        R.render_variant(look, "before_after", "Habit LOOP", "LOOP", fallback=R.Fallback("split", left="ONLY"))
+
+
+def test_big_number_and_big_word_fill_most_of_the_frame():
+    """L-3 (live CB-6 samples): "45" and "LABEL" were set at the 220 px cap."""
+    dl = L.load_look("delta_ledger").thumbnail
+    number = R.render_variant(dl, "big_number", "45 STAYED", "STAYED", focal=solid(),
+                              fallback=R.Fallback("number", number="45")).boxes[-2]
+    assert number[3] - number[1] > 280, number
+    mp = L.load_look("mind_patterns").thumbnail
+    word = R.render_variant(mp, "big_word", "The LABEL", "LABEL").boxes[0]
+    assert word[2] - word[0] > 1000 or word[3] - word[1] > 280, word  # width-bound for a long word
+
+
+def test_a_multi_word_number_is_all_in_the_accent_colour():
+    """L-6: "$455 BILLION" was drawn in ink, only a matching single word took the accent."""
+    dl = L.load_look("delta_ledger").thumbnail
+    r = R.render_variant(dl, "big_number", "Payment RAN", "RAN", focal=solid(),
+                         fallback=R.Fallback("number", number="$455 BILLION"))
+    img = Image.open(BytesIO(r.data)).convert("RGB")
+    x0, y0, x1, y1 = r.boxes[-2]
+    pixels = [img.getpixel((x, y)) for x in range(x0, x1, 4) for y in range(y0, y1, 4)]
+    ink = sum(_near(p, R._rgb(dl.ink), 30) for p in pixels)
+    accent = sum(_near(p, R._rgb(dl.accent), 30) for p in pixels)
+    assert accent > 200 and ink < accent // 10, (accent, ink)
