@@ -412,8 +412,9 @@ def _spec_problems(spec: dict, video: Video, slug: str) -> list[str]:
         # Mind Patterns is never a photograph and names no person (AC-5, A-10): refused, so nothing
         # about the person reaches Commons or the image model (review r5, Low-1).
         problems.append("Mind Patterns variants name no person: person must be empty")
-    # a blank entry is no name (live CB-6 samples: names [""] refused an honest big_number)
-    names = [n for n in list(spec.get("names") or []) if isinstance(n, str) and n.strip()]
+    # an entry with no letter or digit is no name (live CB-6 samples: the model wrote names ['""'],
+    # two quote characters, which refused an honest big_number - review round 2, finding 1)
+    names = [n for n in list(spec.get("names") or []) if isinstance(n, str) and re.search(r"\w", n)]
     names += [spec["person"]] if (spec.get("person") or "").strip() else []
     texts = [spec.get("hook") or ""] + _fallback_from(spec.get("fallback"), slug).texts()
     problems += honesty_problems(texts, names, video.script or "")

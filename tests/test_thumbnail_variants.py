@@ -592,7 +592,14 @@ def test_an_unknown_fallback_kind_is_the_neutral_shape(kind):
 
 
 async def test_a_blank_name_does_not_refuse_an_honest_spec(tmp_path):
-    """L-2: names [""] refused an honest big_number."""
-    llm = LLM(spec(hook="$4B GONE", names=["", "  "], fallback={"kind": "number", "number": "$4B"}))
+    """L-2 / review round 2, finding 1: the live answer held names ['""'] (two quote characters)."""
+    llm = LLM(spec(hook="$4B GONE", names=['""', "", "  ", "''"], fallback={"kind": "number", "number": "$4B"}))
     t = await make(video(), llm, design="big_number", tmp_path=tmp_path)
     assert len(llm.calls) == 1 and (t["design"], t["fallback"]) == ("big_number", False)
+    # a real undeclared name is still refused
+    llm = LLM(spec(hook="$4B GONE", names=['""', "Samsung"], fallback={"kind": "number", "number": "$4B"}),
+              spec(hook="$4B GONE", names=["Samsung"], fallback={"kind": "number", "number": "$4B"}))
+    llm.answers.append(spec(hook="Half GONE"))  # the design-1 spec after big_number is refused twice
+    llm.answers.append(spec(hook="Half GONE"))
+    t = await make(video(), llm, design="big_number", tmp_path=tmp_path)
+    assert "Samsung" in llm.calls[1]["prompt"] and t["design"] == "top_banner"
