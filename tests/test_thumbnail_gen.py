@@ -139,9 +139,9 @@ async def test_a_video_without_a_thumbnail_concept_gets_one_thumbnail(wired, mon
     _clip(wired.dir / "scene_0.mp4")
 
     async def no_variants(*a, **k):
-        raise AssertionError("a video without a concept never gets variants")
+        raise AssertionError("a video without a concept never gets a spec 0025 thumbnail")
 
-    monkeypatch.setattr(thumb, "make_variants", no_variants)
+    monkeypatch.setattr(thumb, "make_thumbnail", no_variants)
     await thumb.run_thumbnail_gen()
     assert wired.video.thumbnail_path == f"{wired.video.id}/thumbnail.jpg"
     assert getattr(wired.video, "thumbnail_variants", None) is None
