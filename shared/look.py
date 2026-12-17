@@ -24,6 +24,8 @@ FONTS = {
 LAYOUTS = ("bottom_left_box", "top_band")
 # Spec 0023: the variant layouts shared/thumbnail_render.py draws; a channel names three of its own.
 VARIANT_LAYOUTS = ("left_stack", "right_stack", "center_low", "top_banner", "left_block", "split")
+# Spec 0025: the experimental designs; a channel names two of its own, no two channels share one.
+EXPERIMENT_DESIGNS = ("big_word", "full_illustration", "big_number", "before_after")
 HOOK_POSITIONS = {"lower": "h*0.72", "upper": "h*0.12"}
 
 
@@ -40,8 +42,14 @@ class ThumbnailLook:
     ink: str = "#FFFFFF"  # palette: the hook's other words
     shape: str = "#808080"  # palette: fallback shapes, chart lines, panels
     image_style: str = ""  # preamble of every focal-image prompt
-    layouts: tuple[str, ...] = ()  # three of VARIANT_LAYOUTS, one per variant
+    layouts: tuple[str, ...] = ()  # three of VARIANT_LAYOUTS: rotation slots 1-3 (spec 0025)
     hook_font: str = "dejavu-sans-bold"  # a key of FONTS
+    experiments: tuple[str, ...] = ()  # spec 0025: two of EXPERIMENT_DESIGNS, rotation slots 4-5
+
+    @property
+    def designs(self) -> tuple[str, ...]:
+        """Spec 0025: the five designs in rotation order (slot n = designs[n - 1])."""
+        return self.layouts + self.experiments
 
     @property
     def font_path(self) -> str:
@@ -121,6 +129,9 @@ def load_look(slug: str, root: Path = ROOT) -> Look:
     layouts = tuple(t.get("layouts") or ())
     if len(layouts) != 3 or len(set(layouts)) != 3 or any(x not in VARIANT_LAYOUTS for x in layouts):
         raise ValueError(f"{path}: thumbnail layouts must be three distinct of {VARIANT_LAYOUTS} (spec 0023)")
+    experiments = tuple(t.get("experiments") or ())
+    if len(experiments) != 2 or len(set(experiments)) != 2 or any(x not in EXPERIMENT_DESIGNS for x in experiments):
+        raise ValueError(f"{path}: thumbnail experiments must be two distinct of {EXPERIMENT_DESIGNS} (spec 0025)")
     image_style = " ".join(str(t.get("image_style") or "").split())
     if not image_style:
         raise ValueError(f"{path}: thumbnail image_style is required (spec 0023)")
@@ -136,6 +147,7 @@ def load_look(slug: str, root: Path = ROOT) -> Look:
             image_style=image_style,
             layouts=layouts,
             hook_font=_font(t.get("hook_font"), path),
+            experiments=experiments,
         ),
         VideoLook(_font(v["font"], path), _colour(v["text"], path), _colour(v["box"], path), opacity,
                   v["hook_position"], clip, (str(card).strip() or None) if card else None),
@@ -152,6 +164,9 @@ def shared_look(a: Look, b: Look) -> list[tuple[str, str]]:
     # Spec 0023, requirement 3: no two channels share a thumbnail style.
     for style in sorted(set(a.thumbnail.styles) & set(b.thumbnail.styles)):
         out.append(("thumbnail system", f"same thumbnail style {style}"))
+    # Spec 0025: each channel's two experimental designs are its own.
+    for design in sorted(set(a.thumbnail.experiments) & set(b.thumbnail.experiments)):
+        out.append(("thumbnail system", f"same experimental design {design}"))
     if a.thumbnail.image_style.casefold() == b.thumbnail.image_style.casefold():
         out.append(("thumbnail system", "same focal-image style"))
     if (a.video.font, a.video.text) == (b.video.font, b.video.text):
