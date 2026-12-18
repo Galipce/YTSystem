@@ -25,7 +25,8 @@ from sqlalchemy import select
 from shared import measurement as m
 from shared.config import settings
 from shared.db import get_session
-from shared.models import Channel, PublishedVideo, ScorecardSend, StudioExport, StudioVideoStat, Video
+from shared.models import (Channel, MeasurementWindow, PublishedVideo, ScorecardSend, StudioExport, StudioVideoStat,
+                           Video)
 from shared.notify import notify_telegram
 from shared.studio_export import StudioExport as ParsedExport
 from shared.studio_export import StudioExportError
@@ -38,6 +39,8 @@ CHANGES_MAX_PAGES = 10  # 1,000 commits
 TELEGRAM_LIMIT = 4000  # Telegram refuses over 4096 characters; a margin for safety
 ANALYTICS_LAG_DAYS = 2  # YouTube Analytics is a couple of days behind; the scorecard says so
 NO_STUDIO = "no Studio data this week"
+NO_RETENTION = "no data yet"  # spec 0024: a video without retention data yet - never a number
+RETENTION_AT_S = 30
 UNAVAILABLE = "unavailable"
 PUBLIC = "public"
 # creatorContentType values exactly as the Analytics API returns them (checked live 2026-12-12).
@@ -69,22 +72,46 @@ def today_local(now: datetime | None = None) -> date:
     return (now or datetime.now(timezone.utc)).astimezone(m.TZ).date()
 
 
+async def current_window(session) -> m.Window:
+    """Spec 0024 (Requirement 1): the latest restart recorded in measurement_windows, or the
+    original spec 0021 window when none is recorded."""
+    rows = (await session.execute(
+        select(MeasurementWindow.start, MeasurementWindow.reason, MeasurementWindow.recorded_on)
+        .order_by(MeasurementWindow.start)
+    )).all()
+    if not rows:
+        return m.ORIGINAL
+    previous = m.WINDOW_START if len(rows) == 1 else rows[-2].start
+    last = rows[-1]
+    return m.Window(start=last.start, restarted_from=previous, reason=last.reason, recorded_on=last.recorded_on)
+
+
+def window_of(payload: dict) -> m.Window:
+    """The window a stored payload was built in (payloads from before spec 0024 have none)."""
+    w = payload.get("window")
+    if not w:
+        return m.ORIGINAL
+    return m.Window(start=date.fromisoformat(w["start"]),
+                    restarted_from=date.fromisoformat(w["restarted_from"]) if w.get("restarted_from") else None,
+                    reason=w.get("reason") or "")
+
+
 # --- Storing an upload ------------------------------------------------------------------------
 
-def check_export_for(channel: Channel, export: ParsedExport) -> None:
+def check_export_for(channel: Channel, export: ParsedExport, window: m.Window = m.ORIGINAL) -> None:
     """Refusals that need the channel: the wrong channel's file, or a range that starts after
     the window (impressions are counted over the export's range, so it must cover the window)."""
     if export.channel_name and export.channel_name.strip().lower() != channel.name.strip().lower():
         raise StudioExportError(f"this export is for {export.channel_name!r}, not {channel.name!r}")
-    if export.range_start > m.WINDOW_START:
+    if export.range_start > window.start:
         raise StudioExportError(
-            f"the export starts on {export.range_start} - pick a range that starts on or before {m.WINDOW_START}"
+            f"the export starts on {export.range_start} - pick a range that starts on or before {window.start}"
         )
 
 
 async def store_export(session, channel: Channel, file_name: str, export: ParsedExport) -> uuid.UUID:
     """One transaction: the export and all its rows, or nothing."""
-    check_export_for(channel, export)
+    check_export_for(channel, export, await current_window(session))
     row = StudioExport(
         id=uuid.uuid4(), channel_id=channel.id, range_start=export.range_start,
         range_end=export.range_end, file_name=(file_name or "export.zip")[:255],
@@ -141,7 +168,8 @@ async def latest_export(session, channel: Channel) -> tuple[StudioExport | None,
 
 # --- The card (pure) --------------------------------------------------------------------------
 
-def window_videos(facts: dict[str, VideoFact], stats: dict, until: date) -> list[VideoFact]:
+def window_videos(facts: dict[str, VideoFact], stats: dict, until: date,
+                  window: m.Window = m.ORIGINAL) -> list[VideoFact]:
     """Every video published in the window up to `until`: the database's, plus export rows the
     database does not know (kind by length)."""
     seen = dict(facts)
@@ -150,9 +178,41 @@ def window_videos(facts: dict[str, VideoFact], stats: dict, until: date) -> list
             kind = "short" if (s.duration_s or 0) <= SHORT_MAX_S else "long"
             seen[vid] = VideoFact(vid, kind, s.published_on, s.title or "")
     return sorted(
-        (f for f in seen.values() if m.in_window(f.published_on) and f.published_on <= until),
+        (f for f in seen.values() if window.in_window(f.published_on) and f.published_on <= until),
         key=lambda f: (f.published_on, f.youtube_video_id),
     )
+
+
+def retention_at(curve: list[tuple[float, float]] | None, duration_s: int | None,
+                 at_s: int = RETENTION_AT_S) -> float | None:
+    """Spec 0024 (Requirement 7): the share (%) still watching at `at_s` seconds - the curve's
+    point at that moment or the nearest one before it (YouTube reports every 1% of the length:
+    a 584 s video -> the 0.05 point, 29.2 s; a 200 s video -> 0.15, 30 s). None = no data yet:
+    no curve, no length, or no point at or before `at_s` (a video over 50 minutes)."""
+    if not curve or not duration_s or duration_s <= 0:
+        return None
+    target = at_s / duration_s
+    before = [watch for ratio, watch in curve if ratio <= target + 1e-9]
+    if not before:
+        return None
+    return round(100.0 * before[-1], 1)
+
+
+def retention_lines(card: dict) -> list[str]:
+    """The "still watching at 30 s" lines - shared by the message and the page."""
+    rows = card.get("retention")
+    if rows is None:  # a card built before spec 0024
+        return []
+    out = []
+    for r in rows:
+        if r.get("error"):
+            value = UNAVAILABLE
+        else:
+            value = NO_RETENTION if r["pct"] is None else f"{r['pct']:.1f}%"
+        out.append(f"Still watching at 30 s - {r['title'] or r['id']}: {value}")
+    median = card.get("retention_median")
+    out.append(f"Still watching at 30 s - channel median: {NO_RETENTION if median is None else f'{median:.1f}%'}")
+    return out
 
 
 def share(traffic: dict[str, int] | None) -> float | None:
@@ -167,17 +227,17 @@ def share(traffic: dict[str, int] | None) -> float | None:
 def build_card(
     *, channel: Channel, facts: dict[str, VideoFact], export_as_of: date | None, stats: dict, today: date,
     final: bool, privacy: dict[str, str] | None, traffic: dict[str, int] | None, shorts_views: int | None,
-    subscribers_gained: int | None, ypp: dict,
+    subscribers_gained: int | None, ypp: dict, window: m.Window = m.ORIGINAL, retention: dict | None = None,
 ) -> dict:
     """One channel's numbers. `privacy` None = the status check failed (nothing is left out for
     it); `traffic` is over `traffic_ids(card)`; every other None reads "unavailable"."""
     until = today - timedelta(days=1)
-    published = window_videos(facts, stats, until)
+    published = window_videos(facts, stats, until, window)
     long_form = [f for f in published if f.kind == "long"]
     shorts = [f for f in published if f.kind == "short"]
     studio_ok = export_as_of is not None and export_as_of >= today - timedelta(days=7)
 
-    candidates = [f for f in long_form if m.in_judged_weeks(f.published_on)] if final else long_form
+    candidates = [f for f in long_form if window.in_judged_weeks(f.published_on)] if final else long_form
     left_out = []
     kept = []
     for f in candidates:
@@ -217,6 +277,19 @@ def build_card(
         "ypp": ypp,
         "missing": missing_inputs(studio_ok, privacy, metrics),
     }
+    if retention is not None:
+        # Spec 0024 (Requirement 7): every long-form video in the window; the median ignores a
+        # video with no data yet (and one whose read failed).
+        rows = []
+        for f in long_form:
+            value = retention.get(f.youtube_video_id, {"pct": None})
+            rows.append({"id": f.youtube_video_id, "title": f.title, "pct": value.get("pct"),
+                         "error": bool(value.get("error"))})
+        card["retention"] = rows
+        card["retention_median"] = (
+            None if m.median(r["pct"] for r in rows if not r["error"]) is None
+            else round(m.median(r["pct"] for r in rows if not r["error"]), 1)
+        )
     if final and channel.slug == m.DECIDING_CHANNEL:
         card["decision"] = m.decide(metrics)
     return card
@@ -274,7 +347,10 @@ def ypp_lines(ypp: dict) -> list[str]:
 def render_text(payload: dict) -> str:
     final = payload["kind"] == "final"
     head = "📊 YTSystem - week-8 decision report" if final else f"📊 YTSystem scorecard - week {payload['week']} of {m.WEEKS}"
-    out = [head, f"Window {m.WINDOW_START} - {m.WINDOW_END} · YouTube Analytics as of {payload['analytics_as_of']}"]
+    window = window_of(payload)
+    out = [head, f"Window {window.start} - {window.end} · YouTube Analytics as of {payload['analytics_as_of']}"]
+    if window.restarted:
+        out.append(window.restart_note())
     for card in payload["cards"]:
         out.append("")
         role = " (decides)" if card["slug"] == m.DECIDING_CHANNEL else " (comparison only)" if final else ""
@@ -285,6 +361,7 @@ def render_text(payload: dict) -> str:
         out.append(f"Long-form published: {card['long_published']} · counted ({scope}): {card['counted']}")
         for label, value, status in metric_lines(card):
             out.append(f"- {label}: {value} → {status}")
+        out.extend(retention_lines(card))
         out.append(f"Shorts published: {card['shorts_published']} · Views of those Shorts: {num(card['shorts_views'])}")
         out.append(f"Subscribers gained in the window: {num(card['subscribers_gained'])}")
         out.append("Partner Programme: " + " · ".join(ypp_lines(card["ypp"])))
@@ -376,17 +453,18 @@ async def _safe(label: str, coro):
         return None
 
 
-async def gather_card(session, channel: Channel, today: date, final: bool, client) -> dict:
+async def gather_card(session, channel: Channel, today: date, final: bool, client,
+                      window: m.Window = m.ORIGINAL) -> dict:
     facts = await channel_facts(session, channel)
     export, stats = await latest_export(session, channel)
     until = today - timedelta(days=1)
-    published = window_videos(facts, stats, until)
+    published = window_videos(facts, stats, until, window)
     long_ids = [f.youtube_video_id for f in published if f.kind == "long"
-                and (not final or m.in_judged_weeks(f.published_on))]
+                and (not final or window.in_judged_weeks(f.published_on))]
     privacy = await _safe("privacy", client.get_video_privacy(long_ids)) if long_ids else {}
 
     analytics_end = (today - timedelta(days=ANALYTICS_LAG_DAYS)).isoformat()
-    start = m.WINDOW_START.isoformat()
+    start = window.start.isoformat()
     public_ids = [vid for vid in long_ids if privacy is None or privacy.get(vid) == PUBLIC]
     traffic = await _safe("traffic", client.get_traffic_source_views(public_ids, start, analytics_end)) \
         if public_ids else None
@@ -399,6 +477,7 @@ async def gather_card(session, channel: Channel, today: date, final: bool, clien
         (today - timedelta(days=365)).isoformat(), analytics_end))
     quarter = await _safe("shorts views", client.get_content_type_totals(
         (today - timedelta(days=90)).isoformat(), analytics_end))
+    retention = await gather_retention(client, [f for f in published if f.kind == "long"], analytics_end)
     ypp = {
         "subscribers": await _safe("subscriber count", client.get_my_subscriber_count()),
         "watch_hours": None if year is None else
@@ -408,24 +487,52 @@ async def gather_card(session, channel: Channel, today: date, final: bool, clien
     return build_card(
         channel=channel, facts=facts, export_as_of=export.range_end if export else None, stats=stats, today=today,
         final=final, privacy=privacy, traffic=traffic, shorts_views=shorts_views, subscribers_gained=subs_gained, ypp=ypp,
+        window=window, retention=retention,
     )
 
 
+async def gather_retention(client, long_form: list[VideoFact], analytics_end: str) -> dict[str, dict]:
+    """{video_id: {"pct": float | None, "error": bool}} for every long-form video in the window.
+    Lengths: one Data API call per 50 videos; curves: one Analytics call per video, since publish."""
+    if not long_form:
+        return {}
+    ids = [f.youtube_video_id for f in long_form]
+    durations = await _safe("video lengths", client.get_video_durations(ids))
+    out: dict[str, dict] = {}
+    for f in long_form:
+        if durations is None:
+            out[f.youtube_video_id] = {"pct": None, "error": True}
+            continue
+        start = f.published_on.isoformat() if f.published_on else analytics_end
+        if start > analytics_end:  # published after the last day Analytics has: no data yet
+            out[f.youtube_video_id] = {"pct": None, "error": False}
+            continue
+        curve = await _safe("retention curve", client.get_retention_curve(f.youtube_video_id, start, analytics_end))
+        if curve is None:
+            out[f.youtube_video_id] = {"pct": None, "error": True}
+            continue
+        out[f.youtube_video_id] = {"pct": retention_at(curve, durations.get(f.youtube_video_id)), "error": False}
+    return out
+
+
 async def build_payload(session, today: date, week: int, final: bool, changes_since: date,
-                        client_factory=YouTubeClient, changes_fetcher=fetch_changes) -> dict:
+                        client_factory=YouTubeClient, changes_fetcher=fetch_changes,
+                        window: m.Window | None = None) -> dict:
+    window = window or await current_window(session)
     channels = (await session.execute(
         select(Channel).where(Channel.status == "active").order_by(Channel.slug)
     )).scalars().all()
     channels = sorted(channels, key=lambda c: c.slug != m.DECIDING_CHANNEL)  # the deciding channel first
-    cards = [await gather_card(session, ch, today, final, client_factory(ch)) for ch in channels]
-    until = min(today, m.REPORT_DAY)
+    cards = [await gather_card(session, ch, today, final, client_factory(ch), window) for ch in channels]
+    until = min(today, window.report_day)
     payload = {
         "kind": "final" if final else "weekly",
         "week": week,
         "sent_on": today.isoformat(),
         "analytics_as_of": (today - timedelta(days=ANALYTICS_LAG_DAYS)).isoformat(),
+        "window": window.as_dict(),
         "cards": cards,
-        "changes": await changes_fetcher(m.WINDOW_START if final else changes_since, until),
+        "changes": await changes_fetcher(window.start if final else changes_since, until),
     }
     decision = next((c.get("decision") for c in cards if "decision" in c), None)
     if final:
@@ -465,23 +572,30 @@ async def send_if_due(now: datetime | None = None, notify=notify_telegram, clien
     """Sends the last completed week's scorecard (the final report from REPORT_DAY) once.
     Returns "sent", "failed" or None (nothing due). Never raises: the scheduler must go on."""
     today = today_local(now)
-    week = m.completed_weeks(today)
-    if week == 0:
-        return None
-    final = today >= m.REPORT_DAY
-    kind = "final" if final else "weekly"
+    week = 0
     try:
         async with session_factory() as session:
+            # Spec 0024: the current window (a restart recorded by migration 0039); sends are keyed
+            # by window, so the original window's rows neither block nor repeat in the new one.
+            window = await current_window(session)
+            week = window.completed_weeks(today)
+            if week == 0:
+                return None
+            final = today >= window.report_day
+            kind = "final" if final else "weekly"
             row = (await session.execute(
-                select(ScorecardSend).where(ScorecardSend.week == week, ScorecardSend.kind == kind)
+                select(ScorecardSend).where(ScorecardSend.window_start == window.start, ScorecardSend.week == week,
+                                            ScorecardSend.kind == kind)
             )).scalars().first()
             if row is not None and row.delivered:
                 return None
             earlier = (await session.execute(
-                select(ScorecardSend.week).where(ScorecardSend.delivered.is_(True))
+                select(ScorecardSend.week).where(ScorecardSend.window_start == window.start,
+                                                 ScorecardSend.delivered.is_(True))
             )).scalars().all()
-            changes_since = m.WINDOW_START + timedelta(weeks=max(earlier, default=0))
-            payload = await build_payload(session, today, week, final, changes_since, client_factory, changes_fetcher)
+            changes_since = window.start + timedelta(weeks=max(earlier, default=0))
+            payload = await build_payload(session, today, week, final, changes_since, client_factory, changes_fetcher,
+                                          window)
             pending = final_pending(payload)
             if pending:
                 # Review r1, H-2 / M-1: the decision is never recorded on a missing input - it
@@ -492,7 +606,8 @@ async def send_if_due(now: datetime | None = None, notify=notify_telegram, clien
             text = render_text(payload)
             # Review r1, H-1 / L-1: stored before the send - the page shows it whatever Telegram does.
             if row is None:
-                row = ScorecardSend(id=uuid.uuid4(), week=week, kind=kind, payload=payload, text=text)
+                row = ScorecardSend(id=uuid.uuid4(), window_start=window.start, week=week, kind=kind,
+                                    payload=payload, text=text)
                 session.add(row)
             else:
                 row.payload, row.text = payload, text

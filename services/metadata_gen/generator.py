@@ -27,7 +27,8 @@ from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
 from shared.concepts import find as find_concept
 from shared.concepts import load_concepts, with_source_line, without_source_line
-from shared.youtube_metadata import OFF, Topic, hard_breaks, localization_breaks, validate
+from shared.youtube_metadata import OFF, Search, Topic, hard_breaks, localization_breaks, validate
+from shared.title_rules import RECENT_WINDOW as TITLE_RECENT_WINDOW
 from shared.actors import SOURCES_MIN, TITLE_WINDOW, load_actor_rules, recent_long_form, with_sources, without_sources
 from shared.queue import trigger_idea_gen_if_room
 
@@ -40,12 +41,20 @@ MEDIA_ROOT = ROOT / "data" / "media"
 QUERY_CANDIDATES_LOOKBACK = timedelta(days=14)
 
 
-def _prompt_path(slug: str) -> Path:
+# Spec 0024: the first prompt version whose titles lead with the search term. A video made
+# before 0024 has no term and keeps the version below it (plan R-7).
+SEARCH_PROMPT_VERSION = 4
+
+
+def _prompt_path(slug: str, searched: bool = True) -> Path:
     # The channel's highest version: v2 `keyword` per variant (spec 0008); Mind Patterns v3
-    # concept-first titles (spec 0013); Delta Ledger v3 actor titles, no Sources line (spec 0017).
+    # concept-first titles (spec 0013); Delta Ledger v3 actor titles, no Sources line (spec 0017);
+    # v4 titles that start with the search term (spec 0024).
     folder = ROOT / "prompts" / "metadata_gen"
     versions = [int(m.group(1)) for p in folder.glob(f"{slug}_v*.md")
                 if (m := re.fullmatch(rf"{re.escape(slug)}_v(\d+)\.md", p.name))]
+    if not searched:
+        versions = [v for v in versions if v < SEARCH_PROMPT_VERSION]
     return folder / f"{slug}_v{max(versions, default=2)}.md"
 
 
@@ -116,8 +125,8 @@ METADATA_SCHEMA = {
 }
 
 
-def _system_prompt(slug: str) -> str:
-    prompt = _prompt_path(slug).read_text(encoding="utf-8")
+def _system_prompt(slug: str, searched: bool = True) -> str:
+    prompt = _prompt_path(slug, searched).read_text(encoding="utf-8")
     sources = _sources_path(slug).read_text(encoding="utf-8")
     return f"{prompt}\n\n---\n\n# config/channels/{slug}/sources.yaml\n\n```yaml\n{sources}\n```"
 
@@ -271,6 +280,7 @@ def _fields(video, result_json: dict, chapters: list[dict], localizations: dict 
         youtube_video_id=None,
         localizations=localizations,
         sources=getattr(video, "sources", None),
+        search_term=getattr(video, "search_term", None),
     )
 
 
@@ -332,6 +342,37 @@ def _topic_section(topic: Topic) -> str:
         f"{recent}\n"
         '- Do not write a "Sources:" block or line - the system adds the script\'s own list.'
     )
+
+
+def _search_section(search: Search) -> str:
+    """Spec 0024: what the titles must do - checked by code after the answer."""
+    recent = "\n".join(f"- {t}" for t, _ in search.recent) or "(none)"
+    return (
+        "\n\n## Title rules (checked by code - spec 0024)\n"
+        f"- Search term: {search.term} - EVERY title variant starts with it, word for word (letter case may differ).\n"
+        '- Never the shapes "Why ... Quietly ..." or "<Name> Said/Says ... . What/Did/Do/Does ...?".\n'
+        '- Never use the word "quietly" in any title or the Shorts title.\n'
+        "- After the search term, no title variant may start with the same three words as any of these "
+        "recent titles (after their own search term):\n"
+        f"{recent}"
+    )
+
+
+async def _recent_titles(session, channel_id, exclude_id) -> tuple[tuple[str, str | None], ...]:
+    """Spec 0024: the channel's last 10 long-form titles, newest first, each with its own search
+    term (None for a video made before 0024)."""
+    recent = await recent_long_form(session, channel_id, TITLE_RECENT_WINDOW, exclude_id=exclude_id)
+    rows = (await session.execute(
+        select(Video.title, Video.metadata_titles, Video.search_term)
+        .where(Video.channel_id == channel_id, Video.search_term.is_not(None))
+    )).all()
+    terms: dict[str, str] = {}
+    for title, variants, term in rows:
+        texts = [title] + ([variants[0].get("text")] if variants else [])
+        for text in texts:
+            if text:
+                terms[text] = term
+    return tuple((t, terms.get(t)) for _, t in recent if t)
 
 
 def _reject_without_request(session, video, reason: str, mark: dict) -> None:
@@ -404,6 +445,15 @@ async def run_metadata_gen() -> str | None:
             topic = Topic(actor=video.main_actor, sources=tuple(sources),
                           recent_titles=tuple(t for _, t in recent if t), rules=actor_rules)
 
+        # Spec 0024: a video with a search term - its titles lead with the term and follow no
+        # template; the concept-first and actor-in-first-4 title rules no longer apply to it.
+        search = None
+        term = (getattr(video, "search_term", None) or "").strip()
+        if term:
+            search = Search(term=term,
+                            recent=await _recent_titles(session, video.channel_id, video.id))
+        searched = search is not None
+
         manifest = video.assets_manifest
         scenes = manifest["scenes"]
         video_dir = MEDIA_ROOT / str(video.id)
@@ -418,7 +468,8 @@ async def run_metadata_gen() -> str | None:
         scene_summaries = "\n".join(
             f"{i} (starts {scene_starts[i]:.0f}s): {s['narration']}" for i, s in enumerate(scenes)
         )
-        specific_candidates = await _video_specific_candidates(video.concept_anchor or video.title)
+        specific_candidates = await _video_specific_candidates(
+            (search.term if searched else None) or video.concept_anchor or video.title)
         query_candidates = await _recent_query_candidates(channel.niche)
         prompt = (
             f"Title: {video.title}\nSub-niche: {video.sub_niche}\n"
@@ -430,7 +481,7 @@ async def run_metadata_gen() -> str | None:
             f"## Scenes (index (start timestamp): narration)\n{scene_summaries}\n\n"
             f"## Shorts cut - spoken narration (write shorts_title/shorts_description ABOUT this, don't reuse it)\n"
             f"{video.shorts_segment}"
-            + (_topic_section(topic) if topic is not None else "")
+            + (_search_section(search) if searched else _topic_section(topic) if topic is not None else "")
         )
 
         llm = LLMClient()
@@ -449,7 +500,7 @@ async def run_metadata_gen() -> str | None:
         #
         # Matches the other large-output call in this same module.
         result_json = await llm.generate_json(
-            prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(channel.slug), max_tokens=16384
+            prompt=prompt, schema=METADATA_SCHEMA, system=_system_prompt(channel.slug, searched), max_tokens=16384
         )
 
         chapters = _chapters(result_json, scene_starts)
@@ -462,12 +513,13 @@ async def run_metadata_gen() -> str | None:
         # Spec 0013: the channel's topic rules count the same way (a concept
         # that is not on the list was rejected above, before any request).
         regenerated = []
-        main_breaks = hard_breaks(_fields(video, result_json, chapters, None), concept=concept, topic=topic)
+        main_breaks = hard_breaks(_fields(video, result_json, chapters, None), concept=concept, topic=topic,
+                                  search=search)
         if main_breaks:
             result_json = await llm.generate_json(
                 prompt=prompt + _fix_note(main_breaks),
                 schema=METADATA_SCHEMA,
-                system=_system_prompt(channel.slug),
+                system=_system_prompt(channel.slug, searched),
                 max_tokens=16384,
             )
             chapters = _chapters(result_json, scene_starts)
@@ -498,7 +550,8 @@ async def run_metadata_gen() -> str | None:
             if dropped:
                 gone = {b.field.split(".")[1] for b in dropped}
                 localizations = {k: v for k, v in localizations.items() if k not in gone} or None
-        validation = validate(_fields(video, result_json, chapters, localizations), concept=concept, topic=topic)
+        validation = validate(_fields(video, result_json, chapters, localizations), concept=concept, topic=topic,
+                              search=search)
         if dropped:
             validation["warnings"] += [f"{b} - language dropped" for b in dropped]
             if validation["status"] == "passed":

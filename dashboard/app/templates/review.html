@@ -61,6 +61,10 @@
       <div class="review-meta">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
         {% if v.contains_synthetic_media %}<span class="pill muted">AI-generated content</span>{% endif %}
       </div>
+      {# spec 0024: the search term the idea targets; a missing demand is said in words, not colour #}
+      {% if v.search_term %}
+      <div class="review-meta search-term">Search term: {{ v.search_term }}{% if v.search_demand == "not_found" %} &middot; <strong>no search demand found</strong>{% elif v.search_demand == "not_checked" %} &middot; <strong>search demand not checked</strong>{% endif %}</div>
+      {% endif %}
       {# spec 0025: one thumbnail, used as is - shown without a selector, with its design #}
       {% if v.thumbnail_variants and v.thumbnail_variants|length == 1 %}
       {% set t = v.thumbnail_variants[0] %}

@@ -13,6 +13,7 @@ from pathlib import Path
 import yaml
 from sqlalchemy import select
 
+from shared import search_demand
 from shared.concepts import AREAS, Concept, active_sub_niches, load_concepts, unused_concepts
 from shared.concepts import find as find_concept
 from shared.actors import WINDOW as ACTOR_WINDOW
@@ -41,6 +42,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LOOKBACK = timedelta(days=7)
 RECENT_BRIEFS_LIMIT = 10
 PUBLISHED_TITLES_LIMIT = 200
+SEARCH_ATTEMPTS = 3  # spec 0024, Requirement 3
+SEARCH_TERM_MAX_WORDS = 5  # plan R-6: a company, product or event name with an optional qualifier
 
 
 def _prompt_path(slug: str) -> Path:
@@ -107,10 +110,18 @@ def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_n
     else:
         # Spec 0014: a channel without a concept list names its anchor's main actor - the opening
         # of the script must name it (shared/format_rules.py, requirement 4).
-        extra = {"main_actor": {
+        extra = {"search_term": {
+            "type": "string",
+            "description": "The term a viewer would type into YouTube search to find this video: a company, product or event name, with an optional qualifier (e.g. \"tsmc arizona\", \"xeon\"). At most 5 words. The title starts with it.",
+        }, "main_actor": {
             "type": "string",
             "maxLength": 120,
             "description": "The one company, organization or person the anchor's claim is about - a short name as the narration would say it (e.g. \"Nvidia\", \"the Federal Reserve\", \"Sam Altman\").",
+        }}
+    if concept_names is not None:
+        extra = {"search_term": {
+            "type": "string",
+            "description": "The chosen concept's name as people search it on YouTube - the concept name, or one of its common names, nothing added (e.g. \"temporal discounting\"). The title starts with it.",
         }}
     return {
         "type": "object",
@@ -309,6 +320,62 @@ def _actor_refusal(brief: dict, recent: list[tuple[str | None, str]], rules) -> 
     return None
 
 
+def _term_refusal(brief: dict) -> str | None:
+    """Spec 0024 (plan R-6): a channel without a concept list names a term of at most 5 words.
+    Whether it is a company, product or event name is a prompt rule, read at VERIFY."""
+    term = (brief.get("search_term") or "").strip()
+    if not term:
+        return "no search term named"
+    words = len(term.split())
+    if words > SEARCH_TERM_MAX_WORDS:
+        return f"search term has {words} words (at most {SEARCH_TERM_MAX_WORDS})"
+    return None
+
+
+def _concept_term_refusal(brief: dict, concepts: list[Concept]) -> str | None:
+    """Spec 0024 (plan R-5): on a channel with a concept list the term is the chosen concept's
+    name or one of its aliases."""
+    term = (brief.get("search_term") or "").strip()
+    if not term:
+        return "no search term named"
+    chosen = find_concept(concepts, brief.get("concept_anchor"))
+    if chosen is None or find_concept([chosen], term) is None:
+        return f"search term {term!r} is not the concept's name or one of its names"
+    return None
+
+
+def _no_demand_context(terms: list[str]) -> str:
+    if not terms:
+        return ""
+    lines = "\n".join(f"- {t}" for t in terms)
+    return ("## Search terms with no search demand on YouTube - YouTube suggests nothing that starts with "
+            f"them; choose a different topic and term\n{lines}\n\n")
+
+
+async def _one_idea(client, slug: str, prompt: str, schema: dict, refusal, describe, hint: str) -> dict | None:
+    """Today's refusal loop (specs 0013, 0017, 0023): one retry in the same trigger. None = two
+    ideas refused."""
+    for attempt in (1, 2):
+        brief = await client.generate_json(prompt=prompt, schema=schema, system=_system_prompt(slug))
+        reason = refusal(brief)
+        if reason is None:
+            return brief
+        logger.warning("idea_gen: channel %s idea refused (attempt %d of 2): %s - %s", slug, attempt, describe(brief), reason)
+        prompt += f"\n\n## Your previous idea was refused: {reason}. {hint}"
+    return None
+
+
+async def _hold_until_next_slot(channel_id, slug: str, now: datetime | None) -> None:
+    # At most one retry per trigger; the channel then waits for its next scheduled idea slot
+    # (specs 0013, 0017). Logged only - no Telegram message.
+    until = next_idea_slot(now or datetime.now(timezone.utc))
+    async with get_session() as session:
+        row = await get_channel(session, channel_id)
+        row.idea_refused_until = until
+        await session.commit()
+    logger.warning("idea_gen: channel %s - two ideas refused, no idea until %s", slug, until.isoformat())
+
+
 async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> str | None:
     async with get_session() as session:
         # Spec 0011: two triggers can queue this channel's idea before either
@@ -348,59 +415,73 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
 
     client = LLMClient()
     concept = None
-    if concepts is None and actor_rules is None:
-        brief = await client.generate_json(
-            prompt=user_prompt, schema=_brief_schema(channel.slug, styles=styles), system=_system_prompt(channel.slug)
-        )
-        concept_source = brief["concept_source"]
-    elif concepts is None:
-        schema = _brief_schema(channel.slug, styles=styles)
-        prompt = _recent_actors_context(recent) + user_prompt
-        for attempt in (1, 2):
-            brief = await client.generate_json(prompt=prompt, schema=schema, system=_system_prompt(channel.slug))
-            reason = _actor_refusal(brief, recent, actor_rules) or _thumbnail_refusal(brief, styles)
-            if reason is None:
-                break
-            logger.warning(
-                "idea_gen: channel %s idea refused (attempt %d of 2): main_actor=%r - %s",
-                channel.slug, attempt, brief.get("main_actor"), reason,
+    # Spec 0024 (Requirements 2-3): each idea that passes today's refusals is one search attempt.
+    # A term YouTube suggests (or a source that does not answer) ends the loop; after 3 failed
+    # attempts the first attempt's idea is used and marked "no search demand found".
+    first = None
+    chosen, demand = None, search_demand.NOT_FOUND
+    failed_terms: list[str] = []
+    failed_concepts: set[str] = set()
+    for search_attempt in range(1, SEARCH_ATTEMPTS + 1):
+        if concepts is None and actor_rules is None:
+            brief = await _one_idea(
+                client, channel.slug, _no_demand_context(failed_terms) + user_prompt,
+                _brief_schema(channel.slug, styles=styles), _term_refusal,
+                lambda b: f"search_term={b.get('search_term')!r}", "Name a usable search term.",
             )
-            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose a different main actor or fix the thumbnail concept."
-        else:
-            # Requirement 2: at most one retry per trigger; the channel then waits for its next
-            # scheduled idea slot (as spec 0013). Logged only - no Telegram message.
-            until = next_idea_slot(now or datetime.now(timezone.utc))
-            async with get_session() as session:
-                row = await get_channel(session, channel_id)
-                row.idea_refused_until = until
-                await session.commit()
-            logger.warning("idea_gen: channel %s - two ideas refused, no idea until %s", channel.slug, until.isoformat())
-            return None
-        concept_source = brief["concept_source"]
-    else:
-        sub_niches = active_sub_niches(channel.slug)
-        schema = _brief_schema(channel.slug, [c.name for c in unused], [s["name"] for s in sub_niches], styles)
-        prompt = _offer_context(unused, sub_niches) + user_prompt
-        for attempt in (1, 2):
-            brief = await client.generate_json(prompt=prompt, schema=schema, system=_system_prompt(channel.slug))
-            reason = _refusal(brief, concepts, unused, sub_niches) or _thumbnail_refusal(brief, styles)
-            if reason is None:
-                break
-            logger.warning(
-                "idea_gen: channel %s idea refused (attempt %d of 2): concept=%r sub_niche=%r - %s",
-                channel.slug, attempt, brief.get("concept_anchor"), brief.get("sub_niche"), reason,
+        elif concepts is None:
+            brief = await _one_idea(
+                client, channel.slug, _recent_actors_context(recent) + _no_demand_context(failed_terms) + user_prompt,
+                _brief_schema(channel.slug, styles=styles),
+                lambda b: _actor_refusal(b, recent, actor_rules) or _term_refusal(b) or _thumbnail_refusal(b, styles),
+                lambda b: f"main_actor={b.get('main_actor')!r}",
+                "Choose a different main actor or fix the thumbnail concept.",
             )
-            prompt += f"\n\n## Your previous idea was refused: {reason}. Choose again from the offered lists only, with a usable thumbnail concept."
         else:
-            # Requirement 3: at most one retry per trigger; the channel then waits for the
-            # next scheduled idea slot instead of starting a replacement at once. Logged only.
-            until = next_idea_slot(now or datetime.now(timezone.utc))
-            async with get_session() as session:
-                row = await get_channel(session, channel_id)
-                row.idea_refused_until = until
-                await session.commit()
-            logger.warning("idea_gen: channel %s - two ideas refused, no idea until %s", channel.slug, until.isoformat())
-            return None
+            sub_niches = active_sub_niches(channel.slug)
+            offered = [c for c in unused if c.name not in failed_concepts]
+            if not offered:
+                break
+
+            def refusal(b, offered=offered, sub_niches=sub_niches):
+                picked = find_concept(concepts, b.get("concept_anchor"))
+                if picked is not None and picked.name in failed_concepts:
+                    return f"concept {picked.name} had no search demand"
+                return (_refusal(b, concepts, offered, sub_niches) or _concept_term_refusal(b, concepts)
+                        or _thumbnail_refusal(b, styles))
+
+            brief = await _one_idea(
+                client, channel.slug, _offer_context(offered, sub_niches) + _no_demand_context(failed_terms) + user_prompt,
+                _brief_schema(channel.slug, [c.name for c in offered], [s["name"] for s in sub_niches], styles),
+                refusal, lambda b: f"concept={b.get('concept_anchor')!r} sub_niche={b.get('sub_niche')!r}",
+                "Choose again from the offered lists only, with a usable thumbnail concept.",
+            )
+        if brief is None:
+            if first is None:
+                await _hold_until_next_slot(channel_id, channel.slug, now)
+                return None
+            break  # a later attempt found no usable idea: the first one is used (Requirement 3)
+        first = first or brief
+        term = brief["search_term"].strip()
+        result = await search_demand.check(term)
+        if result != search_demand.NOT_FOUND:
+            chosen, demand = brief, result
+            break
+        failed_terms.append(term)
+        if concepts is not None:
+            failed_concepts.add(find_concept(concepts, brief["concept_anchor"]).name)
+        logger.warning("idea_gen: channel %s search attempt %d of %d - no search demand for %r",
+                       channel.slug, search_attempt, SEARCH_ATTEMPTS, term)
+    if first is None:  # no unused concept left to offer (review round 1 L-3): hold, as two refusals do
+        await _hold_until_next_slot(channel_id, channel.slug, now)
+        return None
+    if chosen is None:
+        chosen, demand = first, search_demand.NOT_FOUND
+        logger.warning("idea_gen: channel %s - no searched term in %d attempts, using the first idea (%r)",
+                       channel.slug, len(failed_terms), chosen["search_term"])
+    brief = chosen
+    concept_source = brief["concept_source"]
+    if concepts is not None:
         concept = find_concept(concepts, brief["concept_anchor"])
         brief["concept_anchor"] = concept.name
         concept_source = concept.source_line.removeprefix("Source: ")
@@ -427,6 +508,8 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
                 concept_anchor=brief["concept_anchor"][:255],  # DB column cap - schema's maxLength=150 should keep this well clear, this is just a backstop
                 main_actor=((brief.get("main_actor") or "").strip()[:120] or None) if concept is None else None,
                 brief=brief_text,
+                search_term=brief["search_term"].strip()[:120],
+                search_demand=demand,
                 # Spec 0023: NULL only for a channel without refusal rules whose answer had no usable
                 # concept - that video keeps the one-thumbnail path.
                 thumbnail_concept=normalize_concept(brief.get("thumbnail")) if _thumbnail_refusal(brief, styles) is None else None,

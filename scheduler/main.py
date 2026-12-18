@@ -22,6 +22,7 @@ from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
 from shared.queue import IDEA_CRON_HOURS, enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
 from shared.scorecard import send_if_due as send_scorecard_if_due
+from shared import audio_backfill, channel_changes
 
 logger = logging.getLogger(__name__)
 
@@ -770,6 +771,25 @@ async def send_scorecard(ctx) -> None:
         logger.exception("scheduler: scorecard run failed - tried again tomorrow")
 
 
+async def run_audio_backfill(ctx) -> None:
+    """Spec 0024 (Requirement 9): English audio language on every existing video, at most 100
+    per channel per day and never below the 7,000-unit floor (shared/audio_backfill.py). A
+    failure is logged and tried again tomorrow - no production stage depends on it."""
+    try:
+        await audio_backfill.run()
+    except Exception:
+        logger.exception("scheduler: audio backfill failed - tried again tomorrow")
+
+
+async def apply_channel_changes(ctx) -> None:
+    """Spec 0024 (Requirement 12): applies an owner-approved channel-change list, within the
+    quota floor; a list that did not finish resumes here the next day."""
+    try:
+        await channel_changes.apply_approved()
+    except Exception:
+        logger.exception("scheduler: channel changes failed - tried again tomorrow")
+
+
 async def trigger_analytics_collector(ctx) -> None:
     await enqueue("collect_analytics", queue_name="analytics_collector")
 
@@ -845,6 +865,8 @@ class WorkerSettings:
         # and the renewal is a manual browser step the owner has to do.
         cron(check_youtube_tokens, hour={7}, minute={0}),
         cron(send_scorecard, hour={6}, minute={0}),  # spec 0021: 09:00 Istanbul, sends once per week
+        cron(run_audio_backfill, hour={11}, minute={0}),  # spec 0024: until every video declares English
+        cron(apply_channel_changes, hour={11}, minute={30}),  # spec 0024: an approved list, resumed daily
         cron(trigger_analytics_collector, hour={21}, minute={0}),
         cron(trigger_performance_analyzer, hour={21}, minute={30}),
         # Catch-up sweep for missed/crashed cron ticks - see self_heal_pipeline's
