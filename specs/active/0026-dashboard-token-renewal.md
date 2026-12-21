@@ -1,6 +1,6 @@
 # Spec 0026 — Renew a channel's YouTube connection from the dashboard
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0026-plan.md`
 - Self-critique: done
