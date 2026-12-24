@@ -1,6 +1,6 @@
 # Spec 0028 — Story Diamond: every script carries value, emotion, curiosity and proof (mini)
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0028-plan.md`
 - Self-critique: done
