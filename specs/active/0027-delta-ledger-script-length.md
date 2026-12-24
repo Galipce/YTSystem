@@ -1,6 +1,6 @@
 # Spec 0027 — Delta Ledger script length: at least 8 minutes, rewrites build on the draft (mini)
 
-- Status: Draft
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0027-plan.md`
 - Self-critique: done
