@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     claude_daily_request_cap: int = 100      # attempts per UTC day, all services
     claude_max_concurrent: int = 1           # CLI runs at the same time, system-wide - keep 1 (B-11)
     claude_call_timeout_s: float = 120.0     # one CLI run; past it the process is killed
-    # Spec 0010 (B-19): the most a single request may ask for (asset_gen's scene breakdown).
+    # Spec 0010 (B-19): the most a single request may ask for (asset_gen's scene breakdown; script_gen since spec 0027).
     claude_call_timeout_max_s: float = 360.0
 
     # Spec 0011 (owner, 2026-12-08): per active channel, one video in

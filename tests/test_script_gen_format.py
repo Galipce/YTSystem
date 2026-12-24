@@ -77,6 +77,7 @@ async def env(tmp_path, monkeypatch):
     e.factory, e.originality, e.replacements, e.video_id = factory, [], [], None
 
     async def claim(s, *conditions, **kwargs):
+        e.claim_kwargs = kwargs
         return e.video_id
 
     async def fake_enqueue_up_to(*a, **k):
@@ -134,12 +135,12 @@ async def test_mind_patterns_length_bounds(env, n, rewrites):
     assert video.state == VideoState.SCRIPTED and video.format_rules == F.MARK
 
 
-@pytest.mark.parametrize("n, ok", [(1599, False), (1600, True), (2300, True), (2301, False)])
+@pytest.mark.parametrize("n, ok", [(1299, False), (1300, True), (2300, True), (2301, False)])
 async def test_delta_ledger_length_bounds(env, n, ok):
     await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
     _, claude, video, _ = await env.run([answer(dl_script(n), sources=DL_SOURCES),
                                          answer(dl_script(n), sources=DL_SOURCES)])
-    assert "1600-2300 words" in claude.prompts[0] and "Main actor to name in the first 75 words: Nvidia" in claude.prompts[0]
+    assert "1300-2300 words" in claude.prompts[0] and "Main actor to name in the first 75 words: Nvidia" in claude.prompts[0]
     assert video.state == (VideoState.SCRIPTED if ok else VideoState.REJECTED)
     assert len(claude.prompts) == (1 if ok else 2)
 
@@ -215,7 +216,8 @@ def test_both_channels_use_the_v2_script_prompt():
     # Plan 0017, A-1: Delta Ledger moved to v3 (its sources, spec 0017); its v1 and v2 stay in place.
     # Plan 0019, A-4: both moved one version on (the episode structure comes with the request).
     # Spec 0024: both moved one version on again (the number-first / concept-within-40 opening).
-    for slug, version in (("mind_patterns", 4), ("delta_ledger", 5)):
+    # Spec 0027: Delta Ledger to v6 (at least 8 minutes, a word target).
+    for slug, version in (("mind_patterns", 4), ("delta_ledger", 6)):
         path = script_gen._prompt_path(slug)
         assert path.name == f"{slug}_v{version}.md"
         assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))
@@ -271,3 +273,87 @@ async def test_a_background_opening_is_rewritten_on_both_channels(env, slug, ope
     _, claude, video, _ = await env.run([first, second])
     assert len(claude.prompts) == 2 and "opens with background" in claude.prompts[1]
     assert video.state == VideoState.SCRIPTED
+
+
+# --- Spec 0027: the rewrite builds on the previous script; Delta Ledger is at least 8 minutes ----
+
+
+async def test_a_short_script_is_rewritten_from_itself_with_the_missing_words(env):
+    # The live bug: ~65 Delta Ledger scripts rejected since 2026-12-12, the rewrite as short as the
+    # draft, because the request never held the draft.
+    await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
+    draft = answer(dl_script(1100) + " Zanzibar-marker.", shorts="Two million chips. Not yet.", sources=DL_SOURCES)
+    _, claude, video, _ = await env.run([draft, answer(dl_script(1700), sources=DL_SOURCES)])
+    rewrite = claude.prompts[1]
+    for value in (draft["script"], draft["shorts_segment"], draft["cta_line"], "FY2026 Q3 10-Q"):
+        assert value in rewrite
+    assert "The previous script has 1101 words: add at least 199 words, aim for about 699 more" in rewrite
+    assert "return every field in full" in rewrite
+    assert "Zanzibar-marker" not in claude.prompts[0]
+    assert video.state == VideoState.SCRIPTED
+
+
+async def test_mind_patterns_rewrite_also_holds_the_previous_script(env):
+    await env.add("mind_patterns")
+    _, claude, _, _ = await env.run([answer(mp_script(600) + " Zanzibar-marker."), answer(mp_script())])
+    assert "Zanzibar-marker" in claude.prompts[1]
+    assert "The previous script has 601 words: add at least 59 words, aim for about 59 more" in claude.prompts[1]
+
+
+async def test_a_rewrite_for_another_reason_does_not_ask_for_more_words(env):
+    await env.add("mind_patterns")
+    _, claude, _, _ = await env.run([answer(mp_script(1200)), answer(mp_script())])
+    assert "length: 1200 words" in claude.prompts[1]
+    assert "add at least" not in claude.prompts[1]
+
+
+async def test_delta_ledger_is_asked_to_aim_above_the_minimum(env):
+    await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
+    _, claude, _, _ = await env.run([answer(dl_script(), sources=DL_SOURCES)])
+    assert "Aim for about 1800 words; a script under 1300 words is refused." in claude.prompts[0]
+
+
+async def test_mind_patterns_request_has_no_target(env):
+    await env.add("mind_patterns")
+    _, claude, _, _ = await env.run([answer(mp_script())])
+    assert "- `script` length: 660-940 words.\n" in claude.prompts[0] and "Aim for about" not in claude.prompts[0]
+
+
+def test_the_word_minimum_is_over_eight_minutes_at_the_fastest_measured_voice():
+    fastest_words_a_minute = 159  # 13 Delta Ledger videos, 2026-12-11..23: 145-159
+    assert F.load_format("delta_ledger").words_min / fastest_words_a_minute >= 8
+
+
+async def test_every_script_request_asks_for_the_long_time_limit(env, monkeypatch):
+    # The live bug's second half: 67 of 114 script jobs died on the 120 s / 300 s limits.
+    limits = []
+    original = FakeClaude.generate_json
+
+    async def record(self, prompt, schema, system, **kwargs):
+        limits.append(kwargs.get("time_limit_s"))
+        return await original(self, prompt, schema, system, **kwargs)
+
+    monkeypatch.setattr(FakeClaude, "generate_json", record)
+    await env.add("mind_patterns")
+    await env.run([answer(mp_script(500)), answer(mp_script())])
+    assert limits == [360, 360]
+
+
+async def test_the_claim_holds_as_long_as_the_job_may_run(env):
+    # A video whose job just died is not taken again at once, spending the allowance twice.
+    from services.script_gen.main import WorkerSettings
+
+    await env.add("mind_patterns")
+    await env.run([answer(mp_script())])
+    assert env.claim_kwargs["grace_seconds"] >= WorkerSettings.job_timeout
+
+
+def test_the_job_outlives_both_requests_with_their_retries():
+    from services.script_gen.main import WorkerSettings
+    from shared.config import settings
+    from shared.llm_client import LLMClient
+
+    assert script_gen.SCRIPT_TIME_LIMIT_S <= settings.claude_call_timeout_max_s
+    one_attempt = LLMClient._claude_code_wait(script_gen.SCRIPT_TIME_LIMIT_S)
+    assert WorkerSettings.job_timeout >= 2 * (2 * one_attempt + 2)
+    assert WorkerSettings.max_jobs == 1

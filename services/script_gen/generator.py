@@ -8,6 +8,7 @@ gets one rewrite with every reason; still breaking, the video is REJECTED and re
 under these rules.
 """
 
+import json
 import logging
 import re
 import uuid
@@ -54,6 +55,15 @@ RECENT_ANGLES_LOOKBACK = 10
 # prompt-only target). Both live channels have format.yaml since spec 0014; the columns are
 # dropped later (backlog B-23).
 MAX_LENGTH_RETRIES = 2
+
+
+# Spec 0027: a full Delta Ledger script often needs more than the 120 s a Claude request gets by
+# default - 67 of 114 script jobs died on a timeout in the ten days to 2026-12-24, each spending
+# requests of the daily allowance. claude_text caps this at CLAUDE_CALL_TIMEOUT_MAX_S.
+SCRIPT_TIME_LIMIT_S = 360
+# A slow stage's claim holds as long as its job may run (services/script_gen/main.py, job_timeout):
+# a video whose job just failed is not taken again at once, ahead of the other channel's.
+CLAIM_GRACE_SECONDS = 1560
 
 
 SCRIPT_SCHEMA = {
@@ -190,9 +200,41 @@ def format_breaks(result: dict, fmt: F.Format, subject_names: list[str], concept
     return out
 
 
+def _length_line(fmt: F.Format) -> str:
+    line = f"- `script` length: {fmt.words_min}-{fmt.words_max} words."
+    if fmt.words_target:
+        line += f" Aim for about {fmt.words_target} words; a script under {fmt.words_min} words is refused."
+    return line + "\n"
+
+
+def _rewrite_prompt(user_prompt: str, previous: dict, breaks: list[str], fmt: F.Format | None) -> str:
+    """The one rewrite request (spec 0014). Spec 0027: it carries the previous answer - without it
+    the model wrote a new script from nothing, short again - and, when the script was too short,
+    how many words are missing."""
+    words = F.word_count(previous.get("script"))
+    length_help = ""
+    if fmt is not None and words < fmt.words_min:
+        goal = fmt.words_target or fmt.words_min
+        length_help = (
+            f"\n\nThe previous script has {words} words: add at least {fmt.words_min - words} words, aim for "
+            f"about {goal - words} more. Keep what already works and develop it with new sourced or concrete "
+            "substance: another example, another data point, a deeper walk-through of the mechanism."
+        )
+    return (
+        f"{user_prompt}\n\n## Your previous answer\n\n"
+        f"```json\n{json.dumps(previous, ensure_ascii=False, indent=1)}\n```\n\n"
+        "## Your previous script broke these rules - fix every one\n\n"
+        + "\n".join(f"- {b}" for b in breaks)
+        + length_help
+        + "\n\nRevise the previous answer and return every field in full, not only the changed parts. "
+        "Do not pad with filler or repetition and do not cut the payoff: change the "
+        "substance or the opening so every rule holds."
+    )
+
+
 async def run_script_gen() -> str | None:
     async with get_session() as session:
-        video_id = await claim_oldest_video(session, Video.state == VideoState.IDEA)
+        video_id = await claim_oldest_video(session, Video.state == VideoState.IDEA, grace_seconds=CLAIM_GRACE_SECONDS)
         if video_id is None:
             return None
         video = await session.get(Video, video_id)
@@ -208,7 +250,7 @@ async def run_script_gen() -> str | None:
         if fmt is not None:
             format_section = (
                 f"## Format (checked by code - spec 0014)\n\n"
-                f"- `script` length: {fmt.words_min}-{fmt.words_max} words.\n"
+                + _length_line(fmt)
                 + (f"- Main actor to name in the first 75 words: {video.main_actor}\n" if video.main_actor else "")
                 # Spec 0024 (requirement 6): the strongest number or claim first.
                 + ("- The first sentence contains a number.\n" if with_sources else "")
@@ -237,7 +279,7 @@ async def run_script_gen() -> str | None:
         async def ask(prompt: str) -> dict:
             return await client.generate_json(
                 prompt=prompt, schema=_schema(with_sources), system=_system_prompt(channel.slug), max_tokens=6144,
-                effort="medium",
+                effort="medium", time_limit_s=SCRIPT_TIME_LIMIT_S,
             )
 
         result_json = await ask(user_prompt)
@@ -257,12 +299,7 @@ async def run_script_gen() -> str | None:
                 # Requirement 2/4/6: one rewrite for every break together (AC-7) - spec 0017's
                 # sources count the same way.
                 logger.warning("script_gen: video %s breaks the format rules - one rewrite: %s", video.id, "; ".join(breaks))
-                result_json = await ask(
-                    f"{user_prompt}\n\n## Your previous script broke these rules - fix every one\n\n"
-                    + "\n".join(f"- {b}" for b in breaks)
-                    + "\n\nDo not pad with filler or repetition and do not cut the payoff: change the "
-                    "substance or the opening so every rule holds."
-                )
+                result_json = await ask(_rewrite_prompt(user_prompt, result_json, breaks, fmt))
                 breaks = all_breaks(result_json)
             if breaks:
                 video.state = VideoState.REJECTED

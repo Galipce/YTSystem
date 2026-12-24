@@ -26,12 +26,13 @@ def script(opening, rest_words=200):
 
 def test_channel_ranges_are_the_specs():
     assert (MP.words_min, MP.words_max) == (660, 940)
-    assert (DL.words_min, DL.words_max) == (1600, 2300)
+    assert (DL.words_min, DL.words_max, DL.words_target) == (1300, 2300, 1800)  # spec 0027
     assert MP.seconds_bounds == (189.0, 330.0)  # 3:09-5:30
     assert DL.seconds_bounds == (486.0, 858.0)  # 8:06-14:18
+    assert MP.words_target is None
 
 
-@pytest.mark.parametrize("fmt, inside, outside", [(MP, (660, 940), (659, 941)), (DL, (1600, 2300), (1599, 2301))])
+@pytest.mark.parametrize("fmt, inside, outside", [(MP, (660, 940), (659, 941)), (DL, (1300, 2300), (1299, 2301))])
 def test_length_bounds(fmt, inside, outside):
     assert all(F.length_break(fmt, n) is None for n in inside)
     for n in outside:

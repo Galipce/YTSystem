@@ -114,7 +114,7 @@ async def test_script_prompt_carries_the_structure_and_rules_still_run(env):
                                          answer(dl_script(), sources=DL_SOURCES)])
     first = claude.prompts[0]
     assert f"## Episode structure (spec 0019): {DL[0].name}" in first and DL[0].outline in first
-    assert "1600-2300 words" in first and "Main actor to name in the first 75 words: Nvidia" in first
+    assert "1300-2300 words" in first and "Main actor to name in the first 75 words: Nvidia" in first
     rewrite = claude.prompts[1]
     assert DL[0].outline in rewrite
     assert "length: 900 words" in rewrite and "sources: 0 distinct named sources" in rewrite

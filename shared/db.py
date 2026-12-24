@@ -99,12 +99,12 @@ async def claim_oldest_video(
     job re-claimed a video ~18 minutes into another quality_gate job's
     still-running attempt on the exact same row, because 120s had long
     since elapsed. Callers on a slow stage (asset_gen, assembler,
-    quality_gate - anything that can legitimately run tens of minutes to
+    quality_gate, script_gen since spec 0027 - anything that can legitimately run tens of minutes to
     hours) MUST pass a grace_seconds matching that stage's own realistic
     duration - reuse the same stale_minutes value already defined for
     that stage in scheduler/main.py's STALE_CHECKS (converted to
     seconds), don't invent a new number. The 120s default stays fine for
-    fast stages (script_gen, originality_gate, thumbnail_gen,
+    fast stages (originality_gate, thumbnail_gen,
     metadata_gen) where it was never the wrong number, only for the slow
     ones. A false-negative window on a genuinely fresh, never-claimed
     video (delaying its first claim by up to grace_seconds) is an

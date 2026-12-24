@@ -1,5 +1,6 @@
 """Spec 0010 (B-19): one request may ask claude_text for a longer time limit, capped by the
-service; asset_gen's scene breakdown is the only caller that does; everything else unchanged.
+service; asset_gen's scene breakdown and (spec 0027) script_gen are the only callers that do;
+everything else unchanged.
 
 The service is the real claude_text app in-process with a fake CLI starter that records the time
 limit it is given; the client side records its request through an httpx.MockTransport."""
@@ -233,7 +234,8 @@ async def test_both_breakdowns_ask_for_the_long_limit(monkeypatch):
 
 
 def test_no_other_caller_asks_for_a_limit():
-    """CB-3: only asset_gen's two breakdown calls pass `time_limit_s`."""
+    """CB-3: only asset_gen's two breakdown calls pass `time_limit_s` - and, since spec 0027
+    (CB-6), script_gen's one request function."""
     # Review round 1, I-2: every Python file outside tests/ (dashboard, scheduler, scripts too),
     # and any call passing the keyword, not only calls named generate_json. The client's own
     # plumbing in shared/llm_client.py is the one other place allowed to pass it on.
@@ -249,7 +251,8 @@ def test_no_other_caller_asks_for_a_limit():
                 name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "?")
                 callers.append((path.relative_to(ROOT).as_posix(), name))
     outside_client = sorted(c for c in callers if c[0] != "shared/llm_client.py")
-    assert outside_client == [("services/asset_gen/generator.py", "generate_json")] * 2
+    assert outside_client == [("services/asset_gen/generator.py", "generate_json")] * 2 + [
+        ("services/script_gen/generator.py", "generate_json")]
     assert {name for path, name in callers if path == "shared/llm_client.py"} == {"_claude_code"}
 
 

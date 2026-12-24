@@ -293,13 +293,21 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
+**Deploy note, spec 0027 (Delta Ledger script length)** - home server, no migration: `git pull`,
+`docker compose build script_gen`, `docker compose up -d script_gen` (the only service that reads
+the word range). A format change inside the spec 0021 window: the owner
+chose on 2026-12-24 to restart the window with the Story Diamond change, so deploy the two together.
+Watch for Delta Ledger: `script_gen: format rules still broken` lines (65 of about 77 scripts
+between 2026-12-12 and 2026-12-24), failed `generate_script` jobs (67 of 114 in ten days) and
+`narrated length` rejections (1,300 words at the fastest measured voice leave only ~5 s above 8:06).
+
 **Deploy note, spec 0014 (format: length and hooks)** — home server, both channels stay paused:
 1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0033:
    `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).
 2. `docker compose up -d --build` for every service (`shared/` changed; the assembler image now
    carries `config/channels/`), then `docker compose stop uploader competitor_scout`.
 3. Nothing else: the ranges live in `config/channels/<slug>/format.yaml` (Mind Patterns 660–940
-   words / 3:30–5:00, Delta Ledger 1,600–2,300 / 9–13 min); a new range is an edit there plus a
+   words / 3:30–5:00, Delta Ledger 1,300–2,300 / 9–13 min since spec 0027); a new range is an edit there plus a
    deploy. Only scripts written after deploy are checked; the old `channels.script_*` length columns
    are not read any more (B-23).
 
