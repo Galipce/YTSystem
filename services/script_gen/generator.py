@@ -63,6 +63,7 @@ MAX_LENGTH_RETRIES = 2
 SCRIPT_TIME_LIMIT_S = 360
 # A slow stage's claim holds as long as its job may run (services/script_gen/main.py, job_timeout):
 # a video whose job just failed is not taken again at once, ahead of the other channel's.
+# Under the 30 min after which self-heal calls an IDEA video stale (scheduler/main.py, STALE_CHECKS).
 CLAIM_GRACE_SECONDS = 1560
 
 

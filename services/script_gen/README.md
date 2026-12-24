@@ -10,7 +10,7 @@ Updates the video's `script` column and advances its state to
 `SCRIPTED` (+ a `state_transitions` row).
 
 Spec 0014 (BR-22): for a channel with `config/channels/<slug>/format.yaml`
-the prompt is `prompts/script_gen/<slug>_v2.md` and the answer is checked
+the prompt is `prompts/script_gen/<slug>_v<n>.md` and the answer is checked
 by code (`shared/format_rules.py`) — word range, the first 75 words, the
 Shorts' first sentence. Any break gets one rewrite with every reason, on top
 of the previous answer (spec 0027);

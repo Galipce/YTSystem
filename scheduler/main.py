@@ -387,7 +387,9 @@ async def _release_stranded(session, now: datetime) -> None:
 
 
 STALE_CHECKS = [
-    (VideoState.IDEA, None, "script_gen", "generate_script", 20),  # services/script_gen/generator.py
+    # 30: past script_gen's 26 min claim (CLAIM_GRACE_SECONDS, spec 0027), so a re-trigger after a
+    # failed job can claim the video instead of only restarting the wait.
+    (VideoState.IDEA, None, "script_gen", "generate_script", 30),  # services/script_gen/generator.py
     (
         VideoState.SCRIPTED,
         lambda: Video.originality_score.is_(None),

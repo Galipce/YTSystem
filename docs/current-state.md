@@ -294,8 +294,9 @@ stay paused:
    deploy.
 
 **Deploy note, spec 0027 (Delta Ledger script length)** - home server, no migration: `git pull`,
-`docker compose build script_gen`, `docker compose up -d script_gen` (the only service that reads
-the word range). A format change inside the spec 0021 window: the owner
+`docker compose build script_gen scheduler`, `docker compose up -d script_gen scheduler` (script_gen
+is the only reader of the word range; the scheduler waits 30 minutes before it re-triggers one). The
+server's `.env` must not set `CLAUDE_CALL_TIMEOUT_MAX_S` under 360. A format change inside the spec 0021 window: the owner
 chose on 2026-12-24 to restart the window with the Story Diamond change, so deploy the two together.
 Watch for Delta Ledger: `script_gen: format rules still broken` lines (65 of about 77 scripts
 between 2026-12-12 and 2026-12-24), failed `generate_script` jobs (67 of 114 in ten days) and

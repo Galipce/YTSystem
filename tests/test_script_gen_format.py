@@ -348,6 +348,14 @@ async def test_the_claim_holds_as_long_as_the_job_may_run(env):
     assert env.claim_kwargs["grace_seconds"] >= WorkerSettings.job_timeout
 
 
+def test_self_heal_waits_until_the_claim_is_over():
+    # Review 0027 L-1: a re-trigger inside the claim finds nothing and restarts the wait.
+    from scheduler.main import STALE_CHECKS
+
+    [minutes] = [check[4] for check in STALE_CHECKS if check[0] == VideoState.IDEA]
+    assert minutes * 60 > script_gen.CLAIM_GRACE_SECONDS
+
+
 def test_the_job_outlives_both_requests_with_their_retries():
     from services.script_gen.main import WorkerSettings
     from shared.config import settings
