@@ -221,6 +221,12 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
+**Deploy note, spec 0026 (renew a YouTube connection from the dashboard)** - home server, no migration:
+`docker compose build dashboard scheduler`, `docker compose up -d --no-deps dashboard scheduler`. Optional: the
+owner sets `DASHBOARD_PUBLIC_URL` in the server's `.env`; without it the Telegram alert names the page in
+words. Read back: `/youtube-connections` shows both channels connected; the first real renewal is the
+last proof (all tests use a fake Google).
+
 **Deploy note, spec 0014 (format: length and hooks)** — home server, both channels stay paused:
 1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0033:
    `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).
@@ -317,7 +323,7 @@ no engagement — three weeks after 2026-08-05.
 `competitor_scout` (yt-dlp, zero quota) · Shorts cut + separate Shorts upload and metadata ·
 metadata localizations · scheduled publish time column · stock-first visuals with relevance and
 edit-coherence checks, scene re-sourcing · AI-visual ceiling 0.6 · self-heal, stranded sweep,
-coherence-reject revival · one video in production per channel, 2/day and 2 waiting (spec 0011) · daily YouTube refresh-token check ·
+coherence-reject revival · one video in production per channel, 2/day and 2 waiting (spec 0011) · daily YouTube refresh-token check, renewed from the dashboard's `/youtube-connections` page (spec 0026; the setup script never overwrites a stored token) ·
 Telegram ops alerts · dashboard diagnosis page. Latest migration: `0027` (`alembic/versions/`).
 Cadence: a channel's next idea starts when its video reaches review or is dropped, or on the 10-minute
 sweep (spec 0011; the 6 h idea cron is a backstop); production stages chain; analytics 21:00;
