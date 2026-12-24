@@ -168,8 +168,8 @@ def _decode(value) -> str | None:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
-ALREADY_USED = ("this address was already used - the connection state below shows whether it worked; if not, "
-                "start a new renewal")
+ALREADY_USED = ("this address was already used - reload this page in a few seconds; if the channel is still "
+                "disconnected, start a new renewal")
 
 
 def _refuse(channel, message: str) -> Outcome:

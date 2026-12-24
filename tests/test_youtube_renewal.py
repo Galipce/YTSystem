@@ -37,10 +37,14 @@ class FakeRedis:
         self.data: dict[str, bytes] = {}
         self.ttl: dict[str, int] = {}
 
+    # Each call yields once, as a real connection does: without it two submits never interleave
+    # and the claim's atomicity (SET NX) would go untested.
     async def get(self, key):
+        await asyncio.sleep(0)
         return self.data.get(key)
 
     async def set(self, key, value, ex=None, nx=False):
+        await asyncio.sleep(0)
         if nx and key in self.data:
             return None
         self.data[key] = value.encode() if isinstance(value, str) else value
@@ -53,6 +57,7 @@ class FakeRedis:
             self.data.pop(key, None)
 
     async def incrby(self, key, units):
+        await asyncio.sleep(0)
         value = int(self.data.get(key, b"0")) + units
         self.data[key] = str(value).encode()
         return value
@@ -307,6 +312,15 @@ def test_the_same_address_works_after_google_was_unreachable(env):
     env["google"].code_raises = None
     assert _complete(env, _returned(params["state"]))[1] is None
     assert env["stored"] == [(env["dl"].id, NEW_TOKEN)]
+
+
+def test_an_address_stays_used_after_a_timeout(env):
+    pasted, _ = _case_code_exchange_times_out(env)  # Google may have taken the code
+    _complete(env, pasted)
+    env["google"].code_raises = None
+    msg, error, _ = _complete(env, pasted)
+    assert msg is None and "already used" in error and "reload this page in a few seconds" in error
+    assert _exchanges(env) == 1 and env["stored"] == []
 
 
 def test_full_permissions_are_accepted(env):
