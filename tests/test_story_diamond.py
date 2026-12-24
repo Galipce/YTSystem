@@ -58,6 +58,13 @@ def test_both_prompts_forbid_invention(slug):
     assert "Never name or announce the corners in the narration" in text
 
 
+def test_the_opening_figure_must_test_the_claim():
+    text = _prompt("delta_ledger")  # A-2: 6 of 8 real openings passed the number check without it
+    assert "It is the claim's own figure or the figure that tests the claim" in text
+    assert "State the testing figure itself; do not promise it" in text
+    assert "never invent one" in text
+
+
 @pytest.mark.parametrize("slug", SLUGS)
 def test_the_structure_still_decides_the_order(slug):
     text = _prompt(slug)

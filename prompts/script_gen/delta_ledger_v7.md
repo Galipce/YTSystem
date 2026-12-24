@@ -91,13 +91,21 @@ direction (when it gives one) only colours its content. Whatever the structure, 
      "hey guys", "make sure to subscribe";
    - **the first sentence contains at least one number** — a figure in digits ("$12 billion",
      "73%", "2 million") or a spelled-out number or ratio word ("two-thirds", "half", "percent",
-     "billion"). Lead with the strongest number or claim in the story (spec 0024);
+     "billion"). **It is the claim's own figure or the figure that tests the claim** - never an
+     unrelated size of the company (its revenue, its headcount) and never just a year, a page
+     count or "two parts" put there to satisfy the check;
    - **the script does not open with background or history** — never "In <year>…", "Back in…",
      "For decades…", "To understand…" or "Let's start with…" (spec 0024). The history can come
      later; the first sentence is today's claim.
    Read by a person, not code: **the first 75 words state both the actor's claim and the figure
    that tests it** — "TSMC promised Arizona chips by 2024. Its own filing shows 2027." The
    viewer must know in 30 seconds what was claimed and which number is about to check it.
+   **State the testing figure itself; do not promise it** ("the 10-K is where that gets tested").
+   Holding it back for later loses the viewer; the story after it is why the gap exists. Wrong:
+   "Duolingo earned $748 million in 2024, and its CEO says AI now does the contractor work" - the
+   revenue tests nothing. If the sourced material holds no figure that tests the claim, say plainly
+   within the first 75 words that the company publishes none, and name the document that was
+   checked; never invent one.
 2. **Named, sourced evidence** — every claim of fact names who published it; evidence is short
    and declarative, roughly one new named actor every 60-90 seconds of narration. Visual grounding
    for evidence is document/data-graphic (an earnings-call quote card, a filing excerpt, a data
