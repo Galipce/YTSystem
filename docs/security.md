@@ -35,6 +35,11 @@
   dashboard, it never opens it). Comparison is constant-time and case-sensitive.
 - Basic credentials need HTTPS between browser and dashboard (deploy check).
 - YouTube OAuth scopes are the minimum the services use (upload, read analytics).
+- The dashboard's `/youtube-connections` page (spec 0026) is the one web path that writes a
+  credential: a channel's refresh token, only after the pasted code belongs to a renewal this page
+  started for that channel within 10 minutes (state + PKCE, accepted once), Google granted every
+  permission asked for, and the new token reaches that same YouTube channel. The token, client secret and code never appear in a page, message or log; a
+  failed save reports the error type only (a database error carries its bound values).
 
 ## Dependencies
 - New dependencies must be open source with a license that allows commercial use, free of charge,

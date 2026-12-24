@@ -85,13 +85,18 @@ async def check_youtube_tokens(ctx) -> None:
     for slug, detail in dead:
         logger.error("token check: %s cannot refresh its YouTube token - %s", slug, detail)
 
+    # Spec 0026: renewal happens on the dashboard - link it when its address is configured.
+    if settings.dashboard_public_url:
+        where = settings.dashboard_public_url.rstrip("/") + "/youtube-connections"
+    else:
+        where = "the dashboard's YouTube connections page (/youtube-connections)"
     await notify_telegram(
         "🔑 YTSystem: "
         + ", ".join(slug for slug, _ in dead)
         + " cannot refresh their YouTube token. Uploads and analytics for "
-        "those channels are stopped until it is renewed "
-        "(config/get_youtube_token.py, then scripts/bootstrap_channels.py). "
-        "The consent screen is in production, so this means the access was "
+        "those channels are stopped until it is renewed. Renew it here: "
+        + where
+        + " . The consent screen is in production, so this means the access was "
         "revoked or the OAuth client changed."
     )
 

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YTSystem — YouTube connections</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <style>
+    nav.top { margin-bottom: 1rem; }
+    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
+    nav.top a:hover { text-decoration: underline; }
+    .banner { padding: 0.65rem 1rem; border-radius: 8px; margin-bottom: 1.25rem; font-size: 0.85rem; font-weight: 600; }
+    .banner.success { background: var(--status-good-wash); color: var(--status-good-text); border: 1px solid var(--status-good); }
+    .banner.error { background: var(--status-bad-wash); color: var(--status-bad); border: 1px solid var(--status-bad); }
+    .conn .head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+    .conn .name { font-weight: 600; color: var(--text-primary); }
+    .conn .handle { font-size: 0.82rem; color: var(--text-secondary); }
+    .state { font-weight: 600; font-size: 0.9rem; }
+    .state.working { color: var(--status-good-text); }
+    .state.dead { color: var(--status-bad); }
+    .state.unknown { color: var(--text-secondary); }
+    .steps { margin: 0.8rem 0; padding-left: 1.2rem; font-size: 0.9rem; }
+    .steps li { margin-bottom: 0.4rem; }
+    .consent { color: var(--series-1); font-weight: 600; word-break: break-all; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin: 0.6rem 0 0.3rem; }
+    textarea { width: 100%; box-sizing: border-box; min-height: 4rem; font: inherit; font-size: 0.85rem; }
+    .btn { padding: 0.55rem 1.1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.85rem; background: var(--series-1); color: white; margin-top: 0.5rem; }
+    .btn.primary { background: var(--status-bad); }
+    details { margin-top: 0.6rem; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/videos">All videos</a><a href="/review">Review queue</a></nav>
+    <h1>YouTube connections</h1>
+    <p class="subtitle">Each channel's YouTube access, checked live when this page opens (spec 0026). A disconnected channel cannot upload or read analytics until it is renewed here.</p>
+  </header>
+
+  {% if msg %}<div class="banner success" role="status">✓ {{ msg }}</div>{% endif %}
+  {% if error %}<div class="banner error" role="alert">✗ {{ error }}</div>{% endif %}
+
+  {% if not rows %}
+  <section class="card"><p>No channel has YouTube keys yet.</p></section>
+  {% endif %}
+
+  {% for row in rows %}
+  {% set c = row.channel %}
+  <section class="card conn" id="{{ c.slug }}">
+    <div class="head">
+      <div><span class="name">{{ c.name }}</span> <span class="handle">{{ c.youtube_handle or '' }}</span></div>
+      {% if row.state.kind == 'working' %}
+      <span class="state working">Connected{% if c.youtube_handle %} as {{ c.youtube_handle }}{% endif %}</span>
+      {% elif row.state.kind == 'dead' %}
+      <span class="state dead">Disconnected: {{ row.state.reason }}</span>
+      {% else %}
+      <span class="state unknown">Could not check: {{ row.state.reason }}</span>
+      {% endif %}
+    </div>
+
+    {% if row.consent_url %}
+    <ol class="steps">
+      <li><a class="consent" href="{{ row.consent_url }}" target="_blank" rel="noopener">Open Google consent for {{ c.name }}</a> and sign in with {{ c.name }}'s Google account (its brand account). If Google warns the app is unverified: Advanced &rarr; continue. Allow every permission.</li>
+      <li>Google then sends the browser to a <code>localhost:8765</code> page that says it cannot connect. That is expected.</li>
+      <li>Copy the whole address from the browser bar and paste it below within 10 minutes.</li>
+    </ol>
+    <form method="post" action="/youtube-connections/{{ c.slug }}/complete">
+      <label for="pasted-{{ c.slug }}">Address from the browser bar after consent</label>
+      <textarea id="pasted-{{ c.slug }}" name="pasted" required autocomplete="off" spellcheck="false"></textarea>
+      <button class="btn" type="submit">Finish renewal</button>
+    </form>
+    {% else %}
+    <form method="post" action="/youtube-connections/{{ c.slug }}/start">
+      <button class="btn{% if row.state.kind != 'working' %} primary{% endif %}" type="submit">Renew connection</button>
+    </form>
+    <details>
+      <summary>Already allowed access? Paste the address here</summary>
+      <form method="post" action="/youtube-connections/{{ c.slug }}/complete">
+        <label for="pasted-late-{{ c.slug }}">Address from the browser bar after consent</label>
+        <textarea id="pasted-late-{{ c.slug }}" name="pasted" required autocomplete="off" spellcheck="false"></textarea>
+        <button class="btn" type="submit">Finish renewal</button>
+      </form>
+    </details>
+    {% endif %}
+  </section>
+  {% endfor %}
+</body>
+</html>
