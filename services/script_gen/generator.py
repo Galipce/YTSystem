@@ -276,7 +276,8 @@ async def run_script_gen() -> str | None:
                 + (f"- Main actor to name in the first 75 words: {video.main_actor}\n" if video.main_actor else "")
                 # Spec 0024 (requirement 6): the strongest number or claim first.
                 + ("- The first sentence contains a number: the claim's own figure or the one that tests it. "
-                   "The first 75 words state both the claim and the figure that tests it.\n" if with_sources else "")
+                   "The first 75 words state both the claim and the figure that tests it. If the material holds "
+                   "no such figure, never invent one: say the claim came with zero figures.\n" if with_sources else "")
                 + (f"- The concept ({video.concept_anchor}) is named within the first 40 words.\n"
                    if load_concepts(channel.slug) is not None else "")
                 + '- Never open with background or history: no "In <year>", "Back in", "For decades", '

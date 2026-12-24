@@ -206,7 +206,8 @@ def hook_breaks(script: str | None, concept_names: list[str] | None = None, numb
             out.append(f'opening: opens with background ("{label} ...") - lead with today\'s claim')
             break
     if number_first and not has_number(first_sentence(script)):
-        out.append("opening: the first sentence states no number - lead with the claim's own figure or the one that tests it")
+        out.append("opening: the first sentence states no number - lead with the claim's own figure or the one that "
+                   "tests it; if the material holds none, say the claim came with zero figures")
     if concept_names is not None:
         words = (script or "").split()
         names = [n for n in concept_names if n and n.strip()]

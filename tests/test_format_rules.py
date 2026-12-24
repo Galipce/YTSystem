@@ -170,7 +170,8 @@ def test_a_number_counts_in_the_first_sentence(sentence):
 def test_a_first_sentence_without_a_number_is_refused():
     script = "Everyone says Nvidia cannot lose this year. It sold 4 million chips."  # the number is in sentence 2
     assert F.hook_breaks(script, number_first=True) == [
-        "opening: the first sentence states no number - lead with the claim's own figure or the one that tests it"]
+        "opening: the first sentence states no number - lead with the claim's own figure or the one that tests it; "
+        "if the material holds none, say the claim came with zero figures"]
     assert F.hook_breaks(script, number_first=False) == []  # Mind Patterns has no number rule
 
 

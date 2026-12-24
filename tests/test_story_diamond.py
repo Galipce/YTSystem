@@ -14,6 +14,7 @@ import pytest
 import sqlalchemy as sa
 
 from services.script_gen import generator as script_gen
+from shared import format_rules as F
 from shared import measurement as m
 from shared import story_diamond as D
 from shared.models import MeasurementWindow, VideoState
@@ -62,7 +63,16 @@ def test_the_opening_figure_must_test_the_claim():
     text = _prompt("delta_ledger")  # A-2: 6 of 8 real openings passed the number check without it
     assert "It is the claim's own figure or the figure that tests the claim" in text
     assert "State the testing figure itself; do not promise it" in text
-    assert "never invent one" in text
+    assert "the structure still decides when the verdict and the strongest evidence come" in text
+
+
+def test_a_claim_without_any_figure_can_pass_honestly():
+    text = _prompt("delta_ledger")
+    example = "Acme says AI now does the work, with zero figures attached"
+    assert example in text  # the prompt's own way out passes the code check
+    assert F.hook_breaks(example + ". The rest follows.", number_first=True) == []
+    assert "holds no such figure**, never invent one" in text
+    assert "Never say that a company publishes no figure, or that a document was checked" in text
 
 
 @pytest.mark.parametrize("slug", SLUGS)
