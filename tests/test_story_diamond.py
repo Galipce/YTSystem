@@ -92,6 +92,24 @@ def test_copies_that_differ_only_in_typography_hold():
     assert D.check(SCRIPT, GOOD) == {c: "" for c in D.CORNERS}
 
 
+@pytest.mark.parametrize("in_script, copy", [
+    ("It costs you \u2014 every week.", "It costs you\u2014every week."),
+    ("It costs you\u2014every week.", "It costs you - every week."),
+    ("It costs you every week.", "\u2014 It costs you every week."),
+    ("You wait\u2026 and pay.", "You wait... and pay."),
+    ("You wait\u2026and pay.", "You wait ... and pay."),
+])
+def test_dash_and_ellipsis_spacing_do_not_matter(in_script, copy):
+    assert D.check(f"First. {in_script} Last.", {"value": copy})["value"] == ""
+
+
+def test_a_spaced_dash_counts_as_the_scripts_own_word():
+    # 74 words, one of them a lone dash: the sentence begins at word 75.
+    script = " ".join(["word"] * 73 + ["\u2014"]) + " Nobody expected this."
+    assert D.check(script, {"curiosity": "Nobody expected this."})["curiosity"] == ""
+    assert D.check("word " + script, {"curiosity": "Nobody expected this."})["curiosity"].startswith("begins at word 76")
+
+
 def test_check_finds_each_problem():
     result = D.check(SCRIPT, {**GOOD, "proof": "Kahneman proved it in 1990.", "emotion": "  ", "value": 3})
     assert result["proof"] == "the named sentence is not in the script"
