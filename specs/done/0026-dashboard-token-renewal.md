@@ -1,6 +1,6 @@
 # Spec 0026 — Renew a channel's YouTube connection from the dashboard
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0026-plan.md`
 - Self-critique: done
@@ -93,39 +93,39 @@ OAuth client (client id / secret), adding a new channel, Google verification of 
   for R-8 is configuration.
 
 ## Acceptance criteria
-- [ ] AC-1 — The renewal page lists each channel with keys and its live state: a channel whose token
+- [x] AC-1 — The renewal page lists each channel with keys and its live state: a channel whose token
   exchange succeeds shows working; one whose exchange answers `invalid_grant` shows dead with the
   reason; one whose exchange cannot be made shows "could not check"; with no channel holding keys
   the page shows the empty state.
-- [ ] AC-2 — Starting a renewal for a channel gives a consent link built from that channel's own
+- [x] AC-2 — Starting a renewal for a channel gives a consent link built from that channel's own
   client id, with offline access, forced consent, the four scopes of R-2 and a `localhost:8765`
   return address; the link differs per renewal (it cannot be replayed into another one).
-- [ ] AC-3 — Pasting the returned address of a renewal started for that channel, whose code Google
+- [x] AC-3 — Pasting the returned address of a renewal started for that channel, whose code Google
   exchanges for a refresh token belonging to the same YouTube channel, replaces the stored token,
   drops any cached access token for that channel, and shows success with the channel name.
-- [ ] AC-4 — When the new token belongs to a different YouTube channel, the paste is refused naming
+- [x] AC-4 — When the new token belongs to a different YouTube channel, the paste is refused naming
   that channel, and the stored token is byte-for-byte unchanged.
-- [ ] AC-5 — Each R-5 case (no code, unknown / other-channel / older-than-10-minutes renewal,
+- [x] AC-5 — Each R-5 case (no code, unknown / other-channel / older-than-10-minutes renewal,
   consent denied, code rejected by Google, no refresh token in the answer, channel without OAuth
   client, channel without a recorded YouTube channel id, address from a superseded renewal) is refused with its own message and leaves the stored token unchanged.
-- [ ] AC-6 — No refresh token, client secret or pasted code appears in any page, message or log
+- [x] AC-6 — No refresh token, client secret or pasted code appears in any page, message or log
   line produced by the renewal page, in success or failure.
-- [ ] AC-7 — The renewal page and its actions answer the login challenge without operator
+- [x] AC-7 — The renewal page and its actions answer the login challenge without operator
   credentials.
-- [ ] AC-8 — Channel setup leaves a channel's stored refresh token unchanged when `.env` holds a
+- [x] AC-8 — Channel setup leaves a channel's stored refresh token unchanged when `.env` holds a
   different one, and says so in its report by key name only; when the `.env` client id differs too, the report also
   says the stored token belongs to the previous client and must be renewed from the dashboard; a channel with no stored token still
   gets the `.env` token, as today.
-- [ ] AC-9 — The daily token check's alert for a dead channel contains the renewal page link when a
+- [x] AC-9 — The daily token check's alert for a dead channel contains the renewal page link when a
   dashboard address is configured, the page named in text when none is, and no longer mentions
   `config/get_youtube_token.py`.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
