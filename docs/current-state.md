@@ -221,6 +221,12 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
+**Deploy note, spec 0026 (renew a YouTube connection from the dashboard)** - home server, no migration:
+`docker compose build dashboard scheduler`, `docker compose up -d --no-deps dashboard scheduler`. Optional: the
+owner sets `DASHBOARD_PUBLIC_URL` in the server's `.env`; without it the Telegram alert names the page in
+words. Read back: `/youtube-connections` shows both channels connected; the first real renewal is the
+last proof (all tests use a fake Google).
+
 **Deploy note, spec 0014 (format: length and hooks)** — home server, both channels stay paused:
 1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0033:
    `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).
