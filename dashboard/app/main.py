@@ -657,6 +657,10 @@ async def youtube_connection_start(request: Request, slug: str):
     redis = _renewal_redis()
     try:
         url = await start_renewal(channel, redis)
+    except Exception as exc:
+        logger.error("youtube renewal: %s - not started (%s)", slug, type(exc).__name__)
+        return RedirectResponse("/youtube-connections?error=" + quote(
+            f"{channel.name}: the renewal could not be started ({type(exc).__name__}) - try again"), status_code=303)
     finally:
         await redis.aclose()
     # Rendered, not redirected: the consent link carries the renewal's state.
@@ -672,7 +676,13 @@ async def youtube_connection_complete(slug: str, pasted: str = Form("")):
         return HTMLResponse("Unknown channel", status_code=404)
     redis = _renewal_redis()
     try:
-        outcome = await complete_renewal(channel, pasted, redis)
+        try:
+            outcome = await complete_renewal(channel, pasted, redis)
+        except Exception as exc:  # the type only, as below
+            logger.error("youtube renewal: %s - not finished (%s)", slug, type(exc).__name__)
+            return RedirectResponse("/youtube-connections?error=" + quote(
+                f"{channel.name}: the renewal could not be finished ({type(exc).__name__}) - nothing was changed; "
+                "start a new renewal"), status_code=303)
         if not outcome.ok:
             return RedirectResponse("/youtube-connections?error=" + quote(f"{channel.name}: {outcome.message}"),
                                     status_code=303)
@@ -685,8 +695,13 @@ async def youtube_connection_complete(slug: str, pasted: str = Form("")):
             return RedirectResponse("/youtube-connections?error=" + quote(
                 f"{channel.name}: the new token could not be saved ({type(exc).__name__}) - the old one is "
                 "unchanged; start a new renewal"), status_code=303)
-        await finish_renewal(channel, redis)
+        message = outcome.message
+        try:
+            await finish_renewal(channel, redis)
+        except Exception as exc:  # the new token is already stored
+            logger.error("youtube renewal: %s - renewed, old access not cleared (%s)", slug, type(exc).__name__)
+            message += ". The old access could not be cleared, so uploads may fail for up to an hour"
     finally:
         await redis.aclose()
-    return RedirectResponse("/youtube-connections?msg=" + quote(f"{channel.name}: {outcome.message}"),
+    return RedirectResponse("/youtube-connections?msg=" + quote(f"{channel.name}: {message}"),
                             status_code=303)

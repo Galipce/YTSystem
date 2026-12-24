@@ -4,8 +4,10 @@ Hermetic: Google is an httpx.MockTransport, redis is an in-memory fake, the data
 monkeypatched helpers; the page is rendered from the real template through the real app (operator
 login included). Every secret below is a known fake value, searched for in everything produced.
 """
+import asyncio
 import base64
 import hashlib
+import json
 import logging
 import uuid
 from html import unescape
@@ -38,10 +40,13 @@ class FakeRedis:
     async def get(self, key):
         return self.data.get(key)
 
-    async def set(self, key, value, ex=None):
+    async def set(self, key, value, ex=None, nx=False):
+        if nx and key in self.data:
+            return None
         self.data[key] = value.encode() if isinstance(value, str) else value
         if ex is not None:
             self.ttl[key] = ex
+        return True
 
     async def delete(self, *keys):
         for key in keys:
@@ -73,6 +78,9 @@ class Google:
         self.refresh = {}          # refresh_token -> ("ok" | ("error", status, description) | "unreachable")
         self.code_answer = {"refresh_token": NEW_TOKEN, "access_token": NEW_ACCESS}
         self.code_status = 200
+        self.code_raises = None    # an httpx exception class
+        self.code_body = None      # raw text instead of code_answer
+        self.channels_body = None
         self.reached = {"id": "UC-delta", "snippet": {"title": "Delta Ledger"}}
         self.channels_status = 200
         self.channels_unreachable = False
@@ -90,12 +98,18 @@ class Google:
                     return httpx.Response(200, json={"access_token": "x", "expires_in": 3600})
                 _, status, description = answer
                 return httpx.Response(status, json={"error": "invalid_grant", "error_description": description})
+            if self.code_raises:
+                raise self.code_raises("down", request=request)
+            if self.code_body is not None:
+                return httpx.Response(200, text=self.code_body)
             return httpx.Response(self.code_status, json=self.code_answer if self.code_status == 200
                                   else {"error": "invalid_grant", "error_description": "Bad Request"})
         if request.url.path == "/youtube/v3/channels":
             if self.channels_unreachable:
                 raise httpx.ConnectError("down", request=request)
             assert request.headers["Authorization"] == f"Bearer {NEW_ACCESS}"  # the NEW token's own access
+            if self.channels_body is not None:
+                return httpx.Response(200, text=self.channels_body)
             items = [self.reached] if self.reached else []
             return httpx.Response(self.channels_status, json={"items": items})
         raise AssertionError(f"unexpected call {request.url}")
@@ -166,8 +180,31 @@ def test_page_shows_live_state_per_channel(env):
     assert "Connected as @mind_patterns" in html
     assert "Disconnected: Token has been expired or revoked." in html
     assert "Could not check: Google could not be reached (ConnectError)" in html
-    assert html.count('action="/youtube-connections/') >= 3  # every channel can be renewed
+    for slug in ("delta_ledger", "mind_patterns", "third"):  # every channel can be renewed
+        assert html.count(f'action="/youtube-connections/{slug}/start"') == 1
     assert "No channel has YouTube keys yet" not in html
+
+
+@pytest.mark.parametrize("status, kind", [(400, "dead"), (401, "dead"), (408, "unknown"), (429, "unknown"),
+                                          (500, "unknown")])
+async def test_a_busy_google_is_not_a_dead_token(env, status, kind):
+    env["google"].refresh = {OLD_TOKEN: ("error", status, "words")}
+    assert (await youtube_oauth.connection_state(env["dl"])).kind == kind
+
+
+async def test_the_live_check_goes_through_the_channels_proxy(env, monkeypatch):
+    seen, real = [], youtube_oauth._client
+    monkeypatch.setattr(youtube_oauth, "_client",
+                        lambda proxy=None, timeout=15: seen.append(proxy) or real(proxy, timeout))
+    env["dl"].youtube_proxy_url = "http://proxy.example:3128"
+    assert (await youtube_oauth.connection_state(env["dl"])).kind == "working"
+    assert seen == ["http://proxy.example:3128"]
+
+
+async def test_an_unusable_proxy_reads_as_could_not_check(env, monkeypatch):
+    monkeypatch.setattr(youtube_oauth, "HTTP_TRANSPORT", None)
+    env["dl"].youtube_proxy_url = "nonsense://proxy.example"
+    assert (await youtube_oauth.connection_state(env["dl"])).kind == "unknown"
 
 
 def test_page_empty_state(env):
@@ -227,7 +264,7 @@ def test_same_channel_token_is_stored_and_cache_dropped(env):
     assert msg == "Delta Ledger: Renewed - connected as Delta Ledger"
     assert env["stored"] == [(dl.id, NEW_TOKEN)]
     assert youtube_oauth.access_token_key(dl.id) not in redis.data
-    assert not any(k.startswith("yt_renewal") for k in redis.data)  # single use
+    assert not any(k.startswith(("yt_renewal:", "yt_renewal_latest:")) for k in redis.data)  # single use
     exchange = next(r for r in env["google"].requests if b"authorization_code" in r.content)
     form = parse_qs(exchange.content.decode())
     verifier = form["code_verifier"][0]
@@ -236,6 +273,129 @@ def test_same_channel_token_is_stored_and_cache_dropped(env):
     assert form["redirect_uri"] == ["http://localhost:8765/"]
     tracker = youtube_oauth.YouTubeQuotaTracker(redis, channel_id=str(dl.id), daily_quota_units=10000)
     assert redis.data[tracker._today_key()] == b"1"  # one channels.list, through the quota tracker
+
+
+def _exchanges(env) -> int:
+    return sum(b"authorization_code" in r.content for r in env["google"].requests)
+
+
+async def test_a_double_submit_sends_the_code_once(env):
+    _, params = _start(env)
+    pasted = _returned(params["state"])
+
+    outcomes = await asyncio.gather(*(youtube_oauth.complete_renewal(env["dl"], pasted, env["redis"])
+                                      for _ in range(2)))
+
+    assert _exchanges(env) == 1
+    assert sorted(o.ok for o in outcomes) == [False, True]
+    assert "already used" in next(o.message for o in outcomes if not o.ok)
+
+
+def test_a_late_second_submit_says_already_used(env):
+    _, params = _start(env)
+    assert _complete(env, _returned(params["state"]))[1] is None
+    _, error, _ = _complete(env, _returned(params["state"]))
+    assert "this address was already used" in error
+    assert _exchanges(env) == 1 and len(env["stored"]) == 1
+
+
+def test_the_same_address_works_after_google_was_unreachable(env):
+    env["google"].code_raises = httpx.ConnectError
+    _, params = _start(env)
+    _, error, _ = _complete(env, _returned(params["state"]))
+    assert "paste the address again" in error
+    env["google"].code_raises = None
+    assert _complete(env, _returned(params["state"]))[1] is None
+    assert env["stored"] == [(env["dl"].id, NEW_TOKEN)]
+
+
+def test_full_permissions_are_accepted(env):
+    env["google"].code_answer["scope"] = " ".join(reversed(youtube_oauth.SCOPES))
+    _, params = _start(env)
+    assert _complete(env, _returned(params["state"]))[1] is None and env["stored"]
+
+
+def test_a_full_quota_does_not_spend_the_code(env):
+    pasted, _ = _case_quota_used_up(env)
+    _complete(env, pasted)
+    assert _exchanges(env) == 0
+
+
+def test_a_failed_cache_clear_still_reports_the_renewal(env, monkeypatch):
+    _, params = _start(env)
+
+    async def down(*_keys):
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(env["redis"], "delete", down)
+    msg, error, _ = _complete(env, _returned(params["state"]))
+    assert error is None and env["stored"] == [(env["dl"].id, NEW_TOKEN)]
+    assert "Renewed" in msg and "uploads may fail for up to an hour" in msg
+
+
+def test_redis_down_is_told_and_changes_nothing(env, monkeypatch):
+    _, params = _start(env)
+
+    async def down(*_args, **_kwargs):
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(env["redis"], "get", down)
+    monkeypatch.setattr(env["redis"], "set", down)
+    msg, error, _ = _complete(env, _returned(params["state"]))
+    assert msg is None and "could not be finished (ConnectionError)" in error
+    response = env["client"].post("/youtube-connections/delta_ledger/start", auth=(USER, PASSWORD),
+                                  follow_redirects=False)
+    assert "could not be started" in unquote(response.headers["location"])
+    assert env["stored"] == [] and env["dl"].youtube_refresh_token == OLD_TOKEN
+
+
+class _DbSession:
+    """A get_session() stand-in: hands out one channel, keeps the queries and what commit saw."""
+
+    def __init__(self, channel):
+        self.channel, self.queries, self.committed = channel, [], None
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def get(self, model, key):
+        assert model is Channel and key == self.channel.id
+        return self.channel
+
+    async def execute(self, query):
+        self.queries.append(str(query.compile(compile_kwargs={"literal_binds": True})))
+        return _Result([self.channel])
+
+    async def commit(self):
+        self.committed = _columns(self.channel)
+
+
+def _columns(channel) -> dict:
+    return {c.key: getattr(channel, c.key) for c in Channel.__table__.columns}
+
+
+async def test_storing_writes_only_the_refresh_token_and_commits(monkeypatch):
+    channel = _channel("delta_ledger", "Delta Ledger", "UC-delta", "dl-secret-FAKE-5555")
+    session, before = _DbSession(channel), _columns(channel)
+    monkeypatch.setattr(main, "get_session", lambda: session)
+
+    await main._store_refresh_token(channel.id, NEW_TOKEN)
+
+    assert session.committed == {**before, "youtube_refresh_token": NEW_TOKEN}
+
+
+async def test_the_page_lists_only_channels_with_a_client(monkeypatch):
+    channel = _channel("delta_ledger", "Delta Ledger", "UC-delta", "dl-secret-FAKE-5555")
+    session = _DbSession(channel)
+    monkeypatch.setattr(main, "get_session", lambda: session)
+
+    assert await main._connection_channels() == [channel]
+
+    where = session.queries[0].split("WHERE", 1)[1]
+    assert "channels.youtube_client_id IS NOT NULL" in where and "ORDER BY channels.slug" in where
 
 
 def test_access_token_key_is_the_clients_key(env):
@@ -328,7 +488,7 @@ def _case_quota_used_up(env):
     _, params = _start(env)
     tracker = youtube_oauth.YouTubeQuotaTracker(env["redis"], channel_id=str(env["dl"].id), daily_quota_units=10000)
     env["redis"].data[tracker._today_key()] = b"10000"
-    return _returned(params["state"]), "today's YouTube quota is used up"
+    return _returned(params["state"]), "its YouTube quota is used up"
 
 
 def _case_youtube_refuses(env):
@@ -355,10 +515,46 @@ def _case_store_fails(env):
     return _returned(params["state"]), "the new token could not be saved (RuntimeError)"
 
 
+def _case_permission_left_out(env):
+    env["google"].code_answer["scope"] = " ".join(s for s in youtube_oauth.SCOPES if "analytics" not in s)
+    _, params = _start(env)
+    return _returned(params["state"]), "not every permission was allowed (missing: yt-analytics.readonly)"
+
+
+def _case_not_an_address(env):
+    _start(env)
+    return f"http://[x/?code={CODE}", "the pasted text holds no code"
+
+
+def _case_code_answer_is_html(env):
+    env["google"].code_body = "<html>hello</html>"
+    _, params = _start(env)
+    return _returned(params["state"]), "Google's answer could not be read"
+
+
+def _case_code_answer_is_a_list(env):
+    env["google"].code_body = "[]"
+    _, params = _start(env)
+    return _returned(params["state"]), "Google's answer could not be read"
+
+
+def _case_channel_answer_is_html(env):
+    env["google"].channels_body = "<html>hello</html>"
+    _, params = _start(env)
+    return _returned(params["state"]), "YouTube's answer could not be read"
+
+
+def _case_code_exchange_times_out(env):
+    env["google"].code_raises = httpx.ReadTimeout
+    _, params = _start(env)
+    return _returned(params["state"]), "Google did not answer (ReadTimeout) - start a new renewal"
+
+
 CASES = [_case_no_code, _case_unknown, _case_expired, _case_other_channels_renewal, _case_superseded,
          _case_denied, _case_code_rejected, _case_no_refresh_token, _case_no_client, _case_no_channel_id,
          _case_quota_used_up, _case_youtube_refuses, _case_youtube_unreachable, _case_reaches_no_channel,
-         _case_store_fails]
+         _case_store_fails, _case_permission_left_out, _case_not_an_address, _case_code_answer_is_html,
+         _case_code_answer_is_a_list, _case_channel_answer_is_html, _case_code_exchange_times_out]
 
 
 @pytest.mark.parametrize("case", CASES, ids=[c.__name__[6:] for c in CASES])
@@ -407,6 +603,7 @@ def test_no_secret_in_pages_or_logs(env, caplog):
     env["google"].__init__()
     env["store_fails"] = False
     href, params = _start(env)
+    verifier = json.loads(env["redis"].data[f"yt_renewal:{params['state']}"])["verifier"]
     seen.append(href)
     _, _, response = _complete(env, _returned(params["state"]))
     seen.append(unquote(response.headers["location"]))
@@ -416,7 +613,7 @@ def test_no_secret_in_pages_or_logs(env, caplog):
     assert "Renewed - connected as Delta Ledger" in everything  # the success path really ran
     for value in SECRETS:
         assert value not in everything, value
-    assert "PKCE" not in everything and params["code_challenge"] not in caplog.text
+    assert verifier not in everything and params["code_challenge"] not in caplog.text
 
 
 def test_outcome_repr_hides_the_token():

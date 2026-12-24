@@ -44,6 +44,9 @@ TOKEN_URL = "https://oauth2.googleapis.com/token"
 CHANNELS_URL = "https://www.googleapis.com/youtube/v3/channels"
 RENEWAL_TTL = 600  # seconds - "within the last 10 minutes"
 COST_CHANNELS_LIST = 1
+# What a request can raise: the network, or an unusable proxy address (httpx raises plain
+# ValueError / ImportError for those).
+REQUEST_ERRORS = (httpx.HTTPError, httpx.InvalidURL, ValueError, ImportError)
 
 # Tests swap in an httpx.MockTransport; production leaves it None (a real connection).
 HTTP_TRANSPORT: httpx.AsyncBaseTransport | None = None
@@ -57,6 +60,10 @@ def _latest_key(channel_id) -> str:
     return f"yt_renewal_latest:{channel_id}"
 
 
+def _used_key(state: str) -> str:
+    return f"yt_renewal_used:{state}"
+
+
 def access_token_key(channel_id) -> str:
     """The redis key YouTubeClient caches a channel's access token under."""
     return f"yt_access_token:{channel_id}"
@@ -68,14 +75,17 @@ def _client(proxy: str | None = None, timeout: float = 15) -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=timeout, proxy=proxy or None)
 
 
-def _google_error(response: httpx.Response) -> str:
-    """Google's own error words (e.g. "Token has been expired or revoked.") - never a value."""
+def _json_object(response: httpx.Response) -> dict | None:
     try:
         data = response.json()
     except ValueError:
-        return f"Google answered {response.status_code}"
-    if not isinstance(data, dict):
-        return f"Google answered {response.status_code}"
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _google_error(response: httpx.Response) -> str:
+    """Google's own error words (e.g. "Token has been expired or revoked.") - never a value."""
+    data = _json_object(response) or {}
     words = data.get("error_description") or data.get("error") or f"Google answered {response.status_code}"
     return str(words)[:200]
 
@@ -101,18 +111,19 @@ async def connection_state(channel) -> ConnectionState:
     if not channel.youtube_refresh_token:
         return ConnectionState("dead", "no refresh token stored")
     try:
-        async with _client(timeout=10) as client:
+        async with _client(channel.youtube_proxy_url, timeout=10) as client:
             response = await client.post(TOKEN_URL, data={
                 "client_id": channel.youtube_client_id,
                 "client_secret": channel.youtube_client_secret,
                 "refresh_token": channel.youtube_refresh_token,
                 "grant_type": "refresh_token",
             })
-    except httpx.HTTPError as exc:
+    except REQUEST_ERRORS as exc:
         return ConnectionState("unknown", f"Google could not be reached ({type(exc).__name__})")
     if response.status_code == 200:
         return ConnectionState("working")
-    if 400 <= response.status_code < 500:
+    # 408 and 429 say "ask again", not "this token is dead".
+    if 400 <= response.status_code < 500 and response.status_code not in (408, 429):
         return ConnectionState("dead", _google_error(response))
     return ConnectionState("unknown", f"Google answered {response.status_code}")
 
@@ -143,7 +154,10 @@ async def start_renewal(channel, redis) -> str:
 def parse_pasted(text: str) -> dict[str, str]:
     """{code, state, error} found in a pasted address (or bare query string); missing ones absent."""
     text = (text or "").strip()
-    query = urlsplit(text).query if "?" in text else text
+    try:
+        query = urlsplit(text).query if "?" in text else text
+    except ValueError:  # not an address at all, e.g. "http://[x/?code=1"
+        return {}
     found = parse_qs(query)
     return {key: found[key][0].strip() for key in ("code", "state", "error") if found.get(key) and found[key][0].strip()}
 
@@ -154,14 +168,19 @@ def _decode(value) -> str | None:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
+ALREADY_USED = ("this address was already used - the connection state below shows whether it worked; if not, "
+                "start a new renewal")
+
+
 def _refuse(channel, message: str) -> Outcome:
     logger.warning("youtube renewal: %s refused - %s", channel.slug, message)
     return Outcome(False, message)
 
 
 async def complete_renewal(channel, pasted: str, redis) -> Outcome:
-    """Every check of R-4/R-5; never raises, never changes anything - the caller stores an ok
-    outcome's token, then calls finish_renewal."""
+    """Every check of R-4/R-5; never changes the stored token - the caller stores an ok outcome's
+    token, then calls finish_renewal. Odd pasted text and odd Google answers are refusals; only a
+    redis failure raises, and the route tells it."""
     if not (channel.youtube_client_id and channel.youtube_client_secret):
         return _refuse(channel, "this channel has no OAuth client stored - set it up with channel setup first")
     if not channel.youtube_channel_id:
@@ -175,6 +194,8 @@ async def complete_renewal(channel, pasted: str, redis) -> Outcome:
         return _refuse(channel, "the pasted text holds no code - copy the whole address from the browser bar "
                                 "after allowing access")
     state = params.get("state", "")
+    if state and await redis.get(_used_key(state)):
+        return _refuse(channel, ALREADY_USED)
     record_raw = _decode(await redis.get(_state_key(state))) if state else None
     if not record_raw:
         return _refuse(channel, "this address does not belong to a renewal started here in the last 10 minutes "
@@ -186,6 +207,17 @@ async def complete_renewal(channel, pasted: str, redis) -> Outcome:
         return _refuse(channel, "a newer renewal was started for this channel - use the address from the newest "
                                 "consent link")
 
+    # Before the code is spent: a code works once, so a full quota must not cost a valid consent.
+    quota = YouTubeQuotaTracker(redis, channel_id=str(channel.id),
+                                daily_quota_units=channel.youtube_daily_quota_units)
+    try:
+        await quota.consume(COST_CHANNELS_LIST)
+    except QuotaExceeded:
+        return _refuse(channel, "the channel could not be confirmed today: its YouTube quota is used up - start "
+                                "a new renewal tomorrow")
+    # Atomic: of two submits (a double tap) only one may send the code to Google.
+    if not await redis.set(_used_key(state), "1", ex=RENEWAL_TTL, nx=True):
+        return _refuse(channel, ALREADY_USED)
     try:
         async with _client(channel.youtube_proxy_url) as client:
             response = await client.post(TOKEN_URL, data={
@@ -196,34 +228,44 @@ async def complete_renewal(channel, pasted: str, redis) -> Outcome:
                 "grant_type": "authorization_code",
                 "code_verifier": record.get("verifier", ""),
             })
-    except httpx.HTTPError as exc:
-        return _refuse(channel, f"Google could not be reached ({type(exc).__name__}) - try again")
+    except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+        await redis.delete(_used_key(state))  # the code never left: the same address still works
+        return _refuse(channel, f"Google could not be reached ({type(exc).__name__}) - paste the address again")
+    except REQUEST_ERRORS as exc:
+        return _refuse(channel, f"Google did not answer ({type(exc).__name__}) - start a new renewal")
     if response.status_code != 200:
         return _refuse(channel, f"Google rejected the code ({_google_error(response)}) - a code works once and "
                                 "only for minutes; start a new renewal")
-    tokens = response.json()
+    tokens = _json_object(response)
+    if tokens is None:
+        return _refuse(channel, "Google's answer could not be read - start a new renewal")
     refresh_token, access_token = tokens.get("refresh_token"), tokens.get("access_token")
     if not refresh_token or not access_token:
         return _refuse(channel, "Google returned no refresh token - start a new renewal")
+    # The consent screen lets single permissions be left out. No "scope" in the answer means
+    # "as requested" (RFC 6749, 5.1).
+    if tokens.get("scope"):
+        granted = str(tokens["scope"]).split()
+        missing = [scope.rsplit("/", 1)[-1] for scope in SCOPES if scope not in granted]
+        if missing:
+            return _refuse(channel, f"not every permission was allowed (missing: {', '.join(missing)}) - start a "
+                                    "new renewal and tick every box")
 
-    quota = YouTubeQuotaTracker(redis, channel_id=str(channel.id),
-                                daily_quota_units=channel.youtube_daily_quota_units)
-    try:
-        await quota.consume(COST_CHANNELS_LIST)
-    except QuotaExceeded:
-        return _refuse(channel, "could not confirm the channel: today's YouTube quota is used up - try again "
-                                "tomorrow")
     try:
         async with _client(channel.youtube_proxy_url) as client:
             answer = await client.get(CHANNELS_URL, params={"part": "snippet", "mine": "true"},
                                       headers={"Authorization": f"Bearer {access_token}"})
-    except httpx.HTTPError as exc:
+    except REQUEST_ERRORS as exc:
         return _refuse(channel, f"could not confirm the channel: YouTube could not be reached "
-                                f"({type(exc).__name__}) - try again later")
+                                f"({type(exc).__name__}) - start a new renewal later")
     if answer.status_code != 200:
         return _refuse(channel, f"could not confirm the channel: YouTube answered {answer.status_code} - "
-                                "try again later")
-    items = answer.json().get("items") or []
+                                "start a new renewal later")
+    found = _json_object(answer)
+    if found is None:
+        return _refuse(channel, "could not confirm the channel: YouTube's answer could not be read - start a new "
+                                "renewal later")
+    items = found.get("items") or []
     if not items:
         return _refuse(channel, "the new access reaches no YouTube channel - at consent pick the channel's own "
                                 "brand account")

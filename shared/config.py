@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # empty = the dashboard refuses every protected request (fail closed).
     dashboard_username: str = ""
     dashboard_password: str = ""
-    # The address the owner opens the dashboard at, e.g. http://<host>:8081 - the daily token
+    # The address the owner opens the dashboard at, e.g. https://<host> - the daily token
     # check's alert links the renewal page with it (spec 0026). Empty = the page is named in text.
     dashboard_public_url: str = ""
 
