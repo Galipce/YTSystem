@@ -245,7 +245,7 @@ async def test_a_delta_ledger_script_without_a_number_first_is_rewritten(env):
     _, claude, video, _ = await env.run([no_number, answer(dl_script(), sources=DL_SOURCES)])
     assert "The first sentence contains a number: the claim's own figure or the one that tests it." in claude.prompts[0]
     assert "The first 75 words state both the claim and the figure that tests it." in claude.prompts[0]
-    assert "never invent one: say the claim came with zero figures" in claude.prompts[0]
+    assert "If the material holds neither figure, never invent one: say the claim came with zero figures" in claude.prompts[0]
     assert "the first sentence states no number" in claude.prompts[1]
     assert video.state == VideoState.SCRIPTED
 
