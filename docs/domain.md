@@ -146,7 +146,10 @@ better place, one spec at a time.
   first 30 seconds) hold no greeting or preamble, a first sentence of at most 20 words, and the
   subject (Mind Patterns: the concept or an alias; Delta Ledger: the idea's main actor); the Short's
   first sentence has at most 8 words and no filler opener, and it is the on-screen text from frame 0.
-  Any break gets one rewrite (all reasons together, on top of the previous script), then the video is rejected and replaced. The
+  Any break gets one rewrite (all reasons together, on top of the previous script), then the video is rejected and replaced. A script also carries the Story Diamond (spec 0028): the
+  answer names the sentence for value, emotion, curiosity and proof, code finds each in the script
+  (curiosity within the first 75 words), and the history line says what is missing - never a rewrite
+  or a rejection by itself. The
   assembled video's length may stray at most 10% outside the range, checked before VidPulse. The
   first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
   the mark (`videos.format_rules`) are checked.

@@ -432,7 +432,8 @@ class ScorecardSend(Base):
 class MeasurementWindow(Base):
     """Spec 0024 (Requirement 1): a restart of the spec 0021 measurement window. Migration 0039
     inserts the row on the deploy day; `start` is the first Monday after it. No row = the
-    original window (2026-12-14). Only dates move: thresholds and the rule stay in code."""
+    original window (2026-12-14); the latest `start` counts (0040, spec 0028, records a second
+    restart). Only dates move: thresholds and the rule stay in code."""
 
     __tablename__ = "measurement_windows"
 

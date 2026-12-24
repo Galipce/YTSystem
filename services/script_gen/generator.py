@@ -17,6 +17,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from shared import format_rules as F
+from shared import story_diamond
 from shared.actors import SOURCES_MIN, load_actor_rules, source_lines
 from shared.concepts import find as find_concept
 from shared.concepts import load_concepts
@@ -82,6 +83,19 @@ SCRIPT_SCHEMA = {
         "cta_line": {
             "type": "string",
             "description": "One short spoken sentence (5-12 words) inviting the viewer to like/comment/subscribe, narrated as a distinct closing beat after script's own ending - see prompt Output section for why the wording must vary every time",
+        },
+        # Spec 0028. In no `required` list on purpose: the Claude CLI returns an answer that breaks
+        # a constraint as empty output, and a forgotten corner must not cost the whole script.
+        "story_diamond": {
+            "type": "object",
+            "description": "For each Story Diamond corner, the sentence of script that carries it, copied word for word",
+            "properties": {
+                "value": {"type": "string", "description": "The sentence giving the new, usable insight"},
+                "emotion": {"type": "string", "description": "The sentence that makes the viewer feel the cost"},
+                "curiosity": {"type": "string", "description": "The sentence that sets up the contrast, in the first 75 words"},
+                "proof": {"type": "string", "description": "The sentence with the named, real source or finding"},
+            },
+            "additionalProperties": False,
         },
     },
     "required": ["unique_angle", "script", "shorts_segment", "cta_line"],
@@ -201,6 +215,10 @@ def format_breaks(result: dict, fmt: F.Format, subject_names: list[str], concept
     return out
 
 
+def _corners(result: dict) -> dict[str, str]:
+    return story_diamond.check(result.get("script"), result.get("story_diamond"))
+
+
 def _length_line(fmt: F.Format) -> str:
     line = f"- `script` length: {fmt.words_min}-{fmt.words_max} words."
     if fmt.words_target:
@@ -208,7 +226,8 @@ def _length_line(fmt: F.Format) -> str:
     return line + "\n"
 
 
-def _rewrite_prompt(user_prompt: str, previous: dict, breaks: list[str], fmt: F.Format | None) -> str:
+def _rewrite_prompt(user_prompt: str, previous: dict, breaks: list[str], fmt: F.Format | None,
+                    corners: list[str] | None = None) -> str:
     """The one rewrite request (spec 0014). Spec 0027: it carries the previous answer - without it
     the model wrote a new script from nothing, short again - and, when the script was too short,
     how many words are missing."""
@@ -227,6 +246,8 @@ def _rewrite_prompt(user_prompt: str, previous: dict, breaks: list[str], fmt: F.
         "## Your previous script broke these rules - fix every one\n\n"
         + "\n".join(f"- {b}" for b in breaks)
         + length_help
+        + ("\n\n## Also missing from the Story Diamond (never invent anything to fill a corner)\n\n"
+           + "\n".join(f"- {c}" for c in corners) if corners else "")
         + "\n\nRevise the previous answer and return every field in full, not only the changed parts. "
         "Do not pad with filler or repetition and do not cut the payoff: change the "
         "substance or the opening so every rule holds."
@@ -272,7 +293,8 @@ async def run_script_gen() -> str | None:
             f"this video's angle AND its illustrative example/scenario must be genuinely "
             f"different from every one of these, not just a reworded version:\n"
             f"{recent_angles}\n\n"
-            "Write the full narration script and pick the Shorts segment per your instructions."
+            "Write the full narration script and pick the Shorts segment per your instructions. "
+            "Fill `story_diamond` with the four sentences of `script`, copied word for word."
         )
 
         client = LLMClient()
@@ -300,7 +322,8 @@ async def run_script_gen() -> str | None:
                 # Requirement 2/4/6: one rewrite for every break together (AC-7) - spec 0017's
                 # sources count the same way.
                 logger.warning("script_gen: video %s breaks the format rules - one rewrite: %s", video.id, "; ".join(breaks))
-                result_json = await ask(_rewrite_prompt(user_prompt, result_json, breaks, fmt))
+                result_json = await ask(_rewrite_prompt(
+                    user_prompt, result_json, breaks, fmt, story_diamond.missing(_corners(result_json))))
                 breaks = all_breaks(result_json)
             if breaks:
                 video.state = VideoState.REJECTED
@@ -308,7 +331,7 @@ async def run_script_gen() -> str | None:
                 session.add(StateTransition(
                     id=uuid.uuid4(), video_id=video.id, from_state=VideoState.IDEA, to_state=VideoState.REJECTED,
                     reason="script_gen: format rules still broken after one rewrite (spec 0014) - replaced: "
-                    + "; ".join(breaks),
+                    + "; ".join(breaks) + f"; {story_diamond.summary(_corners(result_json))}",
                 ))
                 await session.commit()
                 logger.warning("script_gen: video %s rejected - %s", video.id, "; ".join(breaks))
@@ -337,7 +360,8 @@ async def run_script_gen() -> str | None:
                     video_id=video.id,
                     from_state=VideoState.IDEA,
                     to_state=VideoState.SCRIPTED,
-                    reason=f"script_gen: angle={result_json['unique_angle']!r}, word_count={word_count}",
+                    reason=f"script_gen: angle={result_json['unique_angle']!r}, word_count={word_count}, "
+                    f"{story_diamond.summary(_corners(result_json))}",
                 )
             )
             await session.commit()

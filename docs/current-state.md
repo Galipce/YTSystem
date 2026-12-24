@@ -293,7 +293,15 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
-**Deploy note, spec 0027 (Delta Ledger script length)** - home server, no migration: `git pull`,
+**Deploy note, spec 0028 (Story Diamond), together with 0027** - home server: `git pull`,
+`docker compose build script_gen scheduler dashboard`, `docker compose stop script_gen` (B-46),
+`docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0040: one row in
+`measurement_windows`, no schema change; **the day it runs is the restart day**), then
+`docker compose up -d script_gen scheduler dashboard`. Read back: `SELECT start, recorded_on FROM
+measurement_windows ORDER BY start` - the last `start` is the first Monday after `recorded_on`. Watch the
+"story diamond:" part of script_gen's history lines.
+
+**Deploy note, spec 0027 (Delta Ledger script length)** - home server, no migration of its own: `git pull`,
 `docker compose build script_gen scheduler`, `docker compose up -d script_gen scheduler` (script_gen
 is the only reader of the word range; the scheduler waits 30 minutes before it re-triggers one). The
 server's `.env` must not set `CLAUDE_CALL_TIMEOUT_MAX_S` under 360. A format change inside the spec 0021 window: the owner

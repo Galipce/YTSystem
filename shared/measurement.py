@@ -3,7 +3,8 @@ week-8 decision rule. Frozen here on purpose: the spec says they are written bef
 and never change during it, so there is no setting, table or page that can edit them - a change
 is a spec change (tests/test_measurement.py pins every value to the spec).
 
-Spec 0024 (Requirement 1) restarts the window once: migration 0039 records the deploy day in
+Spec 0024 (Requirement 1) restarts the window, and spec 0028 once more (migration 0040; the latest
+restart counts): migration 0039 records the deploy day in
 `measurement_windows`, and the new window starts on the first Monday after it
 (`restart_start`). Only the dates move - thresholds, the decision rule and the judged-video
 definition below stay as spec 0021 wrote them. `Window` carries the dates; every date helper
