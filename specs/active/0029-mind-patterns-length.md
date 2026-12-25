@@ -1,6 +1,6 @@
 # Spec 0029 — Mind Patterns long-form: 6 to 8 minutes (mini)
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0029-plan.md`
 - Self-critique: done
