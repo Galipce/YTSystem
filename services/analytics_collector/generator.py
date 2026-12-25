@@ -1,9 +1,10 @@
 """Pulls real YouTube Analytics data for uploaded videos at the +48h and
 +7d marks (CLAUDE.md section 6), for both the long-form video and (when
 present) its separate Shorts upload (`kind` distinguishes the two rows
-per window). Windows are anchored to `Video.uploaded_at` (the long-form
-upload time; the Shorts cut can go up separately, but its analytics use
-the same window schedule) - each due window is fetched once, the
+per window). Windows count from the moment each cut goes public - its own
+publish slot, or the upload when it has none: a video waits for its slot
+for days, and counted from the upload most rows were stored at 0 views
+before it was public (found live 2026-12-25) - each due window is fetched once, the
 uq_video_analytics_video_window_kind constraint plus an
 on_conflict_do_nothing keeps re-runs idempotent even if the scheduler
 fires twice on the same day.
@@ -11,6 +12,7 @@ fires twice on the same day.
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -24,13 +26,21 @@ WINDOWS = {
     "7d": timedelta(days=7),
 }
 
+# YouTube Analytics counts days in Pacific time; an evening slot is already the next day in UTC.
+_ANALYTICS_DAY = ZoneInfo("America/Los_Angeles")
 
-def _due_windows(video: Video, already_collected: set[str]) -> list[str]:
+
+def _public_since(video: Video, kind: str) -> datetime:
+    slot = video.shorts_scheduled_publish_at if kind == "shorts" else video.scheduled_publish_at
+    return slot or video.uploaded_at
+
+
+def _due_windows(video: Video, already_collected: set[str], kind: str = "long") -> list[str]:
     now = datetime.now(timezone.utc)
     return [
         window
         for window, delta in WINDOWS.items()
-        if window not in already_collected and now >= video.uploaded_at + delta
+        if window not in already_collected and now >= _public_since(video, kind) + delta
     ]
 
 
@@ -51,11 +61,11 @@ async def _collect_for(client: YouTubeClient, video: Video, youtube_video_id: st
         )
         already_collected = {row[0] for row in existing.all()}
 
-    due = _due_windows(video, already_collected)
+    due = _due_windows(video, already_collected, kind)
     if not due:
         return 0
 
-    start_date = video.uploaded_at.date().isoformat()
+    start_date = _public_since(video, kind).astimezone(_ANALYTICS_DAY).date().isoformat()
     end_date = datetime.now(timezone.utc).date().isoformat()
 
     collected = 0

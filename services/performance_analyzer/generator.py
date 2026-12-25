@@ -96,6 +96,8 @@ async def run_performance_analyzer() -> int:
                 )
             )
             shorts_analytics = shorts_result.scalar_one_or_none()
+            if shorts_analytics is None and video.shorts_youtube_video_id:
+                continue  # the Short has its own publish slot; ANALYZED would stop its collection
 
         prompt = template.format(
             sub_niche=video.sub_niche or "unset",
