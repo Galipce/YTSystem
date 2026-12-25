@@ -335,7 +335,7 @@ def test_every_mind_patterns_word_count_passes_the_length_gate():
 def test_mind_patterns_prompt_says_what_the_length_is_made_of():
     text = " ".join(script_gen._prompt_path("mind_patterns").read_text(encoding="utf-8").split())
     for part in ("6-8 minutes narrated", "a deeper look at the real study", "a second, different situation",
-                 "where the pattern stops holding", "Give only the details you are sure of",
+                 "where the pattern stops holding", "Whichever you use, and also when a rewrite asks for more words, **give only the details you are sure of**",
                  "never adds a step or changes their order", "Never reach the length with filler or restatement",
                  "never with an invented study"):
         assert part in text, part

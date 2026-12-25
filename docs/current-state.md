@@ -298,7 +298,8 @@ measurement window starts then). script_gen and quality_gate both carry the rang
 switch together: fetch and fast-forward, `docker compose build script_gen quality_gate`; when no script job is
 running, `docker compose stop script_gen`; when no Mind Patterns video is in SCRIPTED, ORIGINALITY_PASSED,
 ASSETS_READY or ASSEMBLED, `docker compose up -d --no-deps script_gen quality_gate` (a video at IDEA is fine; never
-pause the channel to drain it, BR-9). Read back `load_format("mind_patterns")` in both containers. Watch
+pause the channel to drain it, BR-9; if no such moment comes before 2026-12-28, switch anyway and accept one
+rejected and replaced video). Read back `load_format("mind_patterns")` in both containers. Watch
 `format rules still broken` and `narrated length` lines.
 
 **Deploy note, spec 0028 (Story Diamond), together with 0027** - home server: `git pull`,

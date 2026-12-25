@@ -15,15 +15,17 @@ concept and one angle per video. Fill the length with real content, in
 any mix of these three:
 
 - **a deeper look at the real study** behind the concept: what people were
-  asked to do, what they did, why it surprised anyone. Give only the
-  details you are sure of; when you are not sure of a number, a procedure
-  or a quote, leave it out and deepen the mechanism or the situation
-  instead;
+  asked to do, what they did, why it surprised anyone;
 - **a second, different situation** where the same pattern shows up,
   adding something the first one did not show - never the same point again
   with new props;
 - **where the pattern stops holding**: when it is weaker, who it does not
   fit, what people confuse it with.
+
+Whichever you use, and also when a rewrite asks for more words, **give
+only the details you are sure of** - a number, a procedure, a quote, who
+the pattern does not fit. When you are not sure, leave it out and deepen
+the mechanism or the situation instead.
 
 This material goes inside the episode structure's own steps; it never adds
 a step or changes their order. Never reach the length with filler or
