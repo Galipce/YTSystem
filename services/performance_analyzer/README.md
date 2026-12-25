@@ -22,7 +22,8 @@ false-confident diagnosis on thin data.
 - `idea_gen` reads recent `PerformanceLesson` rows as extra context so
   the next brief in a sub-niche can actually learn from what happened
   (CLAUDE.md section 6's feedback loop).
-- Only processes a video once a `"7d"` analytics row exists — no video
+- Only processes a video once a `"7d"` analytics row exists - for the Short too
+when one was uploaded, since each cut counts from its own publish slot — no video
   gets classified before it has actually had a week to accumulate data.
 
 Runs as its own arq worker on the `performance_analyzer` queue;
