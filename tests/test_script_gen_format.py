@@ -20,7 +20,7 @@ def body(n, start="More"):
     return " ".join([start] + ["word"] * (n - 1))
 
 
-def mp_script(n=700, opening="Sunk cost fallacy keeps you in a job you hate."):
+def mp_script(n=1250, opening="Sunk cost fallacy keeps you in a job you hate."):
     """A Mind Patterns script of exactly n words with the given opening."""
     return f"{opening} {body(n - F.word_count(opening))}"
 
@@ -124,14 +124,14 @@ async def env(tmp_path, monkeypatch):
 # --- AC-1 / AC-2: length ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("n, rewrites", [(660, 0), (940, 0), (659, 1), (941, 1)])
+@pytest.mark.parametrize("n, rewrites", [(1100, 0), (1400, 0), (1099, 1), (1401, 1)])
 async def test_mind_patterns_length_bounds(env, n, rewrites):
     await env.add("mind_patterns")
-    result, claude, video, _ = await env.run([answer(mp_script(n)), answer(mp_script(700))])
+    result, claude, video, _ = await env.run([answer(mp_script(n)), answer(mp_script())])
     assert len(claude.prompts) == 1 + rewrites
-    assert "660-940 words" in claude.prompts[0]
+    assert "1100-1400 words" in claude.prompts[0]
     if rewrites:
-        assert f"length: {n} words, the channel's range is 660-940" in claude.prompts[1]
+        assert f"length: {n} words, the channel's range is 1100-1400" in claude.prompts[1]
     assert video.state == VideoState.SCRIPTED and video.format_rules == F.MARK
 
 
@@ -147,14 +147,14 @@ async def test_delta_ledger_length_bounds(env, n, ok):
 
 async def test_still_outside_after_rewrite_rejected_without_narration(env):
     await env.add("mind_patterns")
-    result, claude, video, reasons = await env.run([answer(mp_script(500)), answer(mp_script(1200))])
+    result, claude, video, reasons = await env.run([answer(mp_script(500)), answer(mp_script(1700))])
     assert result is None
     assert len(claude.prompts) == 2  # one rewrite, no third request
     assert video.state == VideoState.REJECTED and video.script is None and video.format_rules is None
     assert env.originality == []  # nothing goes on toward narration
     assert env.replacements == [video.channel_id]  # replaced at once (spec 0011)
     [reason] = reasons
-    assert "length: 1200 words, the channel's range is 660-940" in reason and "replaced" in reason
+    assert "length: 1700 words, the channel's range is 1100-1400" in reason and "replaced" in reason
 
 
 # --- AC-6 / AC-7: the opening and every break in one rewrite ---------------------------------
@@ -208,7 +208,7 @@ async def test_passing_script_is_marked(env):
     result, claude, video, [reason] = await env.run([answer(mp_script())])
     assert result == str(video.id) and len(claude.prompts) == 1
     assert video.format_rules == F.MARK and video.state == VideoState.SCRIPTED
-    assert "word_count=700" in reason
+    assert "word_count=1250" in reason
     assert env.originality and env.replacements == []
 
 
@@ -218,7 +218,8 @@ def test_both_channels_use_the_v2_script_prompt():
     # Spec 0024: both moved one version on again (the number-first / concept-within-40 opening).
     # Spec 0027: Delta Ledger to v6 (at least 8 minutes, a word target).
     # Spec 0028: both moved one version on (the Story Diamond).
-    for slug, version in (("mind_patterns", 5), ("delta_ledger", 7)):
+    # Spec 0029: Mind Patterns to v6 (6-8 minutes).
+    for slug, version in (("mind_patterns", 6), ("delta_ledger", 7)):
         path = script_gen._prompt_path(slug)
         assert path.name == f"{slug}_v{version}.md"
         assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))
@@ -300,13 +301,13 @@ async def test_mind_patterns_rewrite_also_holds_the_previous_script(env):
     await env.add("mind_patterns")
     _, claude, _, _ = await env.run([answer(mp_script(600) + " Zanzibar-marker."), answer(mp_script())])
     assert "Zanzibar-marker" in claude.prompts[1]
-    assert "The previous script has 601 words: add at least 59 words, aim for about 59 more" in claude.prompts[1]
+    assert "The previous script has 601 words: add at least 499 words, aim for about 649 more" in claude.prompts[1]
 
 
 async def test_a_rewrite_for_another_reason_does_not_ask_for_more_words(env):
     await env.add("mind_patterns")
-    _, claude, _, _ = await env.run([answer(mp_script(1200)), answer(mp_script())])
-    assert "length: 1200 words" in claude.prompts[1]
+    _, claude, _, _ = await env.run([answer(mp_script(1700)), answer(mp_script())])
+    assert "length: 1700 words" in claude.prompts[1]
     assert "add at least" not in claude.prompts[1]
 
 
@@ -316,10 +317,30 @@ async def test_delta_ledger_is_asked_to_aim_above_the_minimum(env):
     assert "Aim for about 1800 words; a script under 1300 words is refused." in claude.prompts[0]
 
 
-async def test_mind_patterns_request_has_no_target(env):
+async def test_mind_patterns_is_asked_to_aim_above_the_minimum(env):
     await env.add("mind_patterns")
     _, claude, _, _ = await env.run([answer(mp_script())])
-    assert "- `script` length: 660-940 words.\n" in claude.prompts[0] and "Aim for about" not in claude.prompts[0]
+    # Spec 0029 (CB-2) replaces 0027's PB-2: Mind Patterns has a target too.
+    assert "- `script` length: 1100-1400 words. Aim for about 1250 words; a script under 1100 words is refused." in claude.prompts[0]
+
+
+def test_every_mind_patterns_word_count_passes_the_length_gate():
+    # Spec 0029 (CB-4): 14 Mind Patterns videos, 2026-12-10..24, read 164-187 words a minute.
+    fmt = F.load_format("mind_patterns")
+    for words_a_minute in (164, 187):
+        for n in range(fmt.words_min, fmt.words_max + 1):
+            assert F.narrated_break(fmt, n / words_a_minute * 60) is None, (n, words_a_minute)
+
+
+def test_mind_patterns_prompt_says_what_the_length_is_made_of():
+    text = " ".join(script_gen._prompt_path("mind_patterns").read_text(encoding="utf-8").split())
+    for part in ("6-8 minutes narrated", "a deeper look at the real study", "a second, different situation",
+                 "where the pattern stops holding", "Give only the details you are sure of",
+                 "never adds a step or changes their order", "Never reach the length with filler or restatement",
+                 "never with an invented study"):
+        assert part in text, part
+    for old in ("3:30-5:00", "one sharp example", "188 words"):
+        assert old not in text, old
 
 
 def test_the_word_minimum_is_over_eight_minutes_at_the_fastest_measured_voice():

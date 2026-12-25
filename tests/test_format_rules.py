@@ -25,14 +25,13 @@ def script(opening, rest_words=200):
 
 
 def test_channel_ranges_are_the_specs():
-    assert (MP.words_min, MP.words_max) == (660, 940)
+    assert (MP.words_min, MP.words_max, MP.words_target) == (1100, 1400, 1250)  # spec 0029
     assert (DL.words_min, DL.words_max, DL.words_target) == (1300, 2300, 1800)  # spec 0027
-    assert MP.seconds_bounds == (189.0, 330.0)  # 3:09-5:30
+    assert MP.seconds_bounds == (324.0, 528.0)  # 5:24-8:48
     assert DL.seconds_bounds == (486.0, 858.0)  # 8:06-14:18
-    assert MP.words_target is None
 
 
-@pytest.mark.parametrize("fmt, inside, outside", [(MP, (660, 940), (659, 941)), (DL, (1300, 2300), (1299, 2301))])
+@pytest.mark.parametrize("fmt, inside, outside", [(MP, (1100, 1400), (1099, 1401)), (DL, (1300, 2300), (1299, 2301))])
 def test_length_bounds(fmt, inside, outside):
     assert all(F.length_break(fmt, n) is None for n in inside)
     for n in outside:
@@ -58,16 +57,16 @@ def test_no_file_means_no_rules_and_a_missing_folder_raises(tmp_path):
 
 
 @pytest.mark.parametrize("fmt, inside, outside", [
-    (MP, (189, 330), (188, 331)),   # 3:09 / 5:30 pass, 3:08 / 5:31 fail
+    (MP, (324, 528), (323, 529)),   # 5:24 / 8:48 pass, 5:23 / 8:49 fail
     (DL, (486, 858), (485, 859)),   # 8:06 / 14:18 pass, 8:05 / 14:19 fail
 ])
 def test_narrated_bounds(fmt, inside, outside):
     assert all(F.narrated_break(fmt, s) is None for s in inside)
-    assert F.narrated_break(MP, 188) == "narrated length 3:08 is outside 3:09-5:30"
+    assert F.narrated_break(MP, 323) == "narrated length 5:23 is outside 5:24-8:48"
     # Review I-1: a fractional length shows its tenth, so it never looks inside the range.
-    assert F.narrated_break(MP, 330.4) == "narrated length 5:30.4 is outside 3:09-5:30"
-    assert F.narrated_break(MP, 330.01) == "narrated length 5:30.1 is outside 3:09-5:30"
-    assert F.narrated_break(MP, 188.97) == "narrated length 3:08.9 is outside 3:09-5:30"
+    assert F.narrated_break(MP, 528.4) == "narrated length 8:48.4 is outside 5:24-8:48"
+    assert F.narrated_break(MP, 528.01) == "narrated length 8:48.1 is outside 5:24-8:48"
+    assert F.narrated_break(MP, 323.97) == "narrated length 5:23.9 is outside 5:24-8:48"
     assert all(F.narrated_break(fmt, s) is not None for s in outside)
 
 

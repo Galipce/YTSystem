@@ -23,7 +23,8 @@ Runs as its own arq worker on the `script_gen` queue (see
 
 Spec 0024: on top of the spec 0014 opening checks, `shared/format_rules.hook_breaks` - no
 background opener on both channels, a number in Delta Ledger's first sentence, Mind Patterns'
-concept within the first 40 words; same one-rewrite path. Prompts: Delta Ledger v5, Mind Patterns v4.
+concept within the first 40 words; same one-rewrite path. Prompts: the highest version per channel
+(Delta Ledger v7, Mind Patterns v6 since spec 0029).
 
 Run locally: `docker compose up script_gen`
 
