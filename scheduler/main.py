@@ -843,7 +843,7 @@ class WorkerSettings:
         # cadence but nothing goes to YouTube without a human clicking
         # "Upload" for that specific video. No uploader cron here anymore.
         # analytics_collector/performance_analyzer are windowed on
-        # Video.uploaded_at (+48h/+7d), not a fixed daily slot they must
+        # the publish slot (+48h/+7d), not a fixed daily slot they must
         # hit precisely - one daily check each is enough to never miss a
         # window by more than a day.
         # Daily, and early: a dead token stops uploads and analytics,
