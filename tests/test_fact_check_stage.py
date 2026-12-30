@@ -234,7 +234,8 @@ async def test_an_answer_without_the_asked_shape_counts(env):
 
 
 async def test_a_wrong_sentence_taken_out_needs_no_recheck(env):
-    await env.add(shorts_segment="Why does it spend so much? The full video explains why.")
+    await env.add(script=f"Meta spends 40 billion dollars a year. {OLD} More {BODY}.",
+                  shorts_segment="Why does it spend so much? The full video explains why.")
     await env.run(checked(WRONG), {"correctable": True, "reason": "", "replacements": [{"old": OLD, "new": ""}]})
     assert OLD not in (await env.get()).script
     await env.change(state=VideoState.ORIGINALITY_PASSED)
@@ -251,6 +252,15 @@ async def test_the_recheck_gets_the_finding_and_lists_what_it_skips(env):
     assert "What the first check found wrong" in claude.calls[0][0] and "The guide was 115" in claude.calls[0][0]
     [skipped] = FC.card(await env.get())["not_found"]
     assert skipped["quote"] == "The guide was 115 billion dollars." and skipped["note"]
+
+
+async def test_a_known_wrong_figure_the_recheck_skips_stops_the_video(env):
+    left = "The guide was 115 billion dollars."
+    await env.add(shorts_segment=f"{left} The full video explains why.")
+    await env.run(checked({**WRONG, "affected": [left]}), FIXED)
+    await env.change(state=VideoState.ORIGINALITY_PASSED)
+    await env.run(checked(claim("supported", NEW)))
+    assert (await env.get()).state == VideoState.REJECTED and left in (await env.reasons())[-1]
 
 
 async def test_no_correction_without_a_request_left_to_check_it(env):

@@ -185,12 +185,14 @@ def only_script(script, quote, correct, affected=(), short=None):
     "Zuckerberg said \u201cwe will spend 115 billion.\u201d The company grew anyway.",
     "The company grew anyway. $115 billion is the guide.",
     "Sales of 115 billion came from the U.S. The company grew anyway.",
+    "Sales of 115 billion came from the U.S. Shopify grew anyway.",
 ])
 def test_a_neighbour_of_the_named_sentence_cannot_be_changed(script):
     # Review round 2, M-6.
-    named = next(s for s in (script.replace("The company grew anyway.", "").strip(),))
+    neighbour = "Shopify grew anyway." if "Shopify" in script else "The company grew anyway."
+    named = script.replace(neighbour, "").strip()
     texts, findings = only_script(script, named, "135 billion")
-    changed, _, _, problems = corrected((named, named.replace("115", "135")), ("The company grew anyway.", "Buy this coin today."),
+    changed, _, _, problems = corrected((named, named.replace("115", "135")), (neighbour, "Buy this coin today."),
                                         texts=texts, findings=findings)
     assert "coin" not in changed["script"] and any("no finding names" in p for p in problems)
 

@@ -245,11 +245,15 @@ def clean(claims, found: list[dict], texts: dict, only: list[str] | None = None)
         if text["verdict"] == NOT_FOUND:
             text.update(url="", publisher="", date="", correct="")
         affected = claim.get("affected") if isinstance(claim.get("affected"), list) else []
+        # What the answer itself pointed at, before it is widened to whole sentences: only this may change.
+        text["raw"] = [str(q) for q in (text["quote"], *affected) if _stands_in(texts, str(q))]
         text["affected"] = [s for s in (_locate(texts, str(a)) for a in affected) if s]
         if text["verdict"] in WRONG:
             quote = _locate(texts, text["quote"])
             if quote is None:
                 raise Unusable(f"a wrong claim names a sentence that is not in the script: {text['quote'][:120]!r}")
+            if not _stands_in(texts, text["quote"]):
+                text["raw"].append(quote)
             text["quote"] = quote
         out.append(text)
     if not out and any(figures(text) for text in (only or texts.values())):
@@ -275,6 +279,10 @@ def _names(finding: dict, sentence: str) -> bool:
         if len(_words(sentence)) >= 3 and contains(part, sentence):
             return True
     return False
+
+
+def _points_at(finding: dict, sentence: str) -> bool:
+    return any(contains(raw, sentence) or contains(sentence, raw) for raw in finding["raw"])
 
 
 def _edges(text: str) -> tuple[str, str]:
@@ -315,7 +323,7 @@ def apply_correction(answer: dict, findings: list[dict], texts: dict) -> tuple[d
             problems.append(f"the sentence to change is not in the script: {old[:120]!r}")
             continue
         # The text to change must itself be named, not only stand in a named sentence.
-        named = all(any(_names(f, s) for f in findings) for s in sentences(old))
+        named = all(any(_points_at(f, s) for f in findings) for s in sentences(old))
         size, placed, by = len(sentences(old)), [], []
         for name, text in texts.items():
             spans = _spans(text)
