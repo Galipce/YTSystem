@@ -80,6 +80,78 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
+channel hygiene)** - home server:
+1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
+   dashboard and every image that reads `shared/`).
+2. **No upload from here until step 4a:** do not press Upload on `/videos` (uploads run only from
+   that button, inside the dashboard - the `uploader` container does not upload on its own) until
+   the AC-16 compare in 4a. An upload adds its video to playlists and would show up in the AC-16
+   state below. Then, before the migration
+   and before `up -d` (the backfill starts with the new scheduler), from the NEW image (read-only,
+   reads no table of 0039) - define the shortcut in every shell you use for steps 2-4:
+   `R="docker compose run --rm --no-deps -v /tmp:/tmp dashboard python -m scripts.channel_readback"`
+   - AC-12 snapshot: `$R --snapshot /tmp/before-0024.json`;
+   - AC-16 state (playlists, their videos, keywords): `$R --state-save /tmp/state-0024.json`;
+   - write down one video whose title the owner edited in Studio **and that has no audio language
+     yet** (`"audio": null` in `/tmp/before-0024.json`) - AC-12 names it below.
+   Then migration to **0039**, `docker compose up -d`, then
+   `docker compose stop uploader competitor_scout` (as before 0024). **The migration day
+   is the restart day:** it records the deploy day (Europe/Istanbul) in `measurement_windows`, and
+   the spec 0021 window starts again on the first Monday after it (a Monday deploy: the next
+   Monday). Scorecards already sent stay as sent; no old-window scorecard is sent after the
+   migration. AC-1 live line: `SELECT start, recorded_on FROM measurement_windows` - `start` is the
+   first Monday strictly after `recorded_on`.
+3. What changes: new ideas carry a search term (review card line); titles lead with it; openings
+   follow the 0024 rules; every upload declares English audio; the scheduler's 11:00 UTC backfill
+   sets English on older videos (100 per channel per day, 7,000-unit floor) and its 11:30 UTC job
+   applies an approved channel-change list. **Still no Upload on `/videos` until step 4a.** Open
+   `/channel-changes`, press "Build a new list" and check it. **Before pressing
+   Approve**, with `R=...` as in step 2: `$R --state-compare /tmp/state-0024.json` must read
+   "AC-16 since the saved state: nothing changed" on both channels. Then approve (or decline). If
+   you decline: run the same compare again **once the next 11:30 UTC job has run** - it must still
+   read "nothing changed" (the job left the declined list alone).
+4. Each line below goes into plan 0024's Build evidence before AC-10/11/12/14/15/16 are ticked
+   (plan R-15); `R=...` as in step 2.
+   a. **AC-16, right after the 11:30 UTC job has applied the list** (the page says "applied") and
+      before any Upload: `$R --state-compare /tmp/state-0024.json` - every change listed must be
+      on the list the page showed (created playlists name their videos), and every item of that
+      list must be there. With no Upload since step 2, no change it lists comes from an upload.
+   b. From here, upload as usual with the Upload button on `/videos`. An `added <id>` line in any
+      later state compare for a video uploaded after 4a is that upload's own playlist add, not the
+      list. **AC-10: right after the first new long-form video and its Short are uploaded, and
+      before the next 11:00 UTC backfill** (which would set English on any upload without it):
+      `$R --video <first new long-form id> --video <its Short id>` - both lines read
+      `defaultAudioLanguage='en'`. Record those two lines.
+   c. After the backfill has finished (both channels): `$R --compare /tmp/before-0024.json
+      --studio <the Studio-edited video>`: AC-11 "N of
+      N declare one" with no "missing" and "not English: none"; AC-12 "N of N" and the Studio line
+      "unchanged; audio None -> 'en' (backfilled)". A video that was scheduled before the deploy
+      and published since then shows as changed (privacy private -> public): YouTube published it
+      at its `publishAt`, the backfill sends no privacy - check its `scheduled_publish_at` is past
+      and read it as expected, not as an AC-12 failure;
+   d. AC-14/AC-15 lines of the same run: no "NO PLAYLIST", no "missing", retired playlists
+      `private`, no clinical term.
+5. AC-2 (Delta Ledger term kind), AC-5 (the four real December titles) and AC-6b - read-only
+   reads; each result goes into plan 0024's Build evidence with the others (plan R-15). A criterion
+   that cannot be shown this way is moved out of the spec at SHIP, never ticked (R-08).
+   a. AC-5, any time after the deploy: the four December Delta Ledger long-form titles through the
+      0024 template check - each line must name a shape, never `None`:
+      `docker compose exec -T postgres psql -U <user> -d <db> -At -c "select p.title from
+      published_videos p join channels c on c.id = p.channel_id where c.slug = 'delta_ledger' and
+      coalesce(p.kind, 'long') not in ('short', 'shorts') and p.published_at >= '2026-12-01' and
+      p.published_at < '2027-01-01' order
+      by p.published_at" | docker compose exec -T dashboard python -c "import sys; from
+      shared.title_rules import template_shape as t; [print(repr(x), '->', t(x)) for x in
+      sys.stdin.read().splitlines() if x]"`. If the query does not show exactly the four titles
+      the spec means, name them by hand and run them through the same check.
+   b. AC-2 and AC-6b, once the first 5 Delta Ledger long-form scripts exist after the deploy:
+      `docker compose exec -T postgres psql -U <user> -d <db> -c "select v.id, v.search_term,
+      v.metadata_titles, left(v.script, 600) from videos v join channels c on c.id = v.channel_id
+      where c.slug = 'delta_ledger' and v.search_term is not null and v.script is not null order
+      by v.created_at limit 5"`. Per video, record: the term is a company, product or event name
+      (AC-2); within the script's first 75 words the actor's claim and the figure that tests it
+      both appear (AC-6b).
 **Deploy note, spec 0025 (one thumbnail per video, five designs in rotation)** - home server:
 1. Before the deploy (CB-6): render the samples of the two experimental designs per channel from a
    checkout of the branch, as in the 0023 note below (`python -m scripts.thumbnail_samples --out /out
@@ -221,6 +293,32 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
+**Deploy note, spec 0029 (Mind Patterns 6 to 8 minutes)** - home server, no migration, before 2026-12-28 (the
+measurement window starts then). script_gen and quality_gate both carry the range in their image, so they
+switch together: fetch and fast-forward, `docker compose build script_gen quality_gate`; when no script job is
+running, `docker compose stop script_gen`; when no Mind Patterns video is in SCRIPTED, ORIGINALITY_PASSED,
+ASSETS_READY or ASSEMBLED, `docker compose up -d --no-deps script_gen quality_gate` (a video at IDEA is fine; never
+pause the channel to drain it, BR-9; if no such moment comes before 2026-12-28, switch anyway and accept one
+rejected and replaced video). Read back `load_format("mind_patterns")` in both containers. Watch
+`format rules still broken` and `narrated length` lines.
+
+**Deploy note, spec 0028 (Story Diamond), together with 0027** - home server: `git pull`,
+`docker compose build script_gen scheduler dashboard`, `docker compose stop script_gen` (B-46),
+`docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0040: one row in
+`measurement_windows`, no schema change; **the day it runs is the restart day**), then
+`docker compose up -d script_gen scheduler dashboard`. Read back: `SELECT start, recorded_on FROM
+measurement_windows ORDER BY start` - the last `start` is the first Monday after `recorded_on`. Watch the
+"story diamond:" part of script_gen's history lines.
+
+**Deploy note, spec 0027 (Delta Ledger script length)** - home server, no migration of its own: `git pull`,
+`docker compose build script_gen scheduler`, `docker compose up -d script_gen scheduler` (script_gen
+is the only reader of the word range; the scheduler waits 30 minutes before it re-triggers one). The
+server's `.env` must not set `CLAUDE_CALL_TIMEOUT_MAX_S` under 360. A format change inside the spec 0021 window: the owner
+chose on 2026-12-24 to restart the window with the Story Diamond change, so deploy the two together.
+Watch for Delta Ledger: `script_gen: format rules still broken` lines (65 of about 77 scripts
+between 2026-12-12 and 2026-12-24), failed `generate_script` jobs (67 of 114 in ten days) and
+`narrated length` rejections (1,300 words at the fastest measured voice leave only ~5 s above 8:06).
+
 **Deploy note, spec 0026 (renew a YouTube connection from the dashboard)** - home server, no migration:
 `docker compose build dashboard scheduler`, `docker compose up -d --no-deps dashboard scheduler`. Optional: the
 owner sets `DASHBOARD_PUBLIC_URL` in the server's `.env`; without it the Telegram alert names the page in
@@ -232,8 +330,8 @@ last proof (all tests use a fake Google).
    `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).
 2. `docker compose up -d --build` for every service (`shared/` changed; the assembler image now
    carries `config/channels/`), then `docker compose stop uploader competitor_scout`.
-3. Nothing else: the ranges live in `config/channels/<slug>/format.yaml` (Mind Patterns 660–940
-   words / 3:30–5:00, Delta Ledger 1,600–2,300 / 9–13 min); a new range is an edit there plus a
+3. Nothing else: the ranges live in `config/channels/<slug>/format.yaml` (Mind Patterns 1,100–1,400
+   words / 6–8 min since spec 0029, Delta Ledger 1,300–2,300 / 9–13 min since spec 0027); a new range is an edit there plus a
    deploy. Only scripts written after deploy are checked; the old `channels.script_*` length columns
    are not read any more (B-23).
 

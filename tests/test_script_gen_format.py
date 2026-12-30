@@ -20,12 +20,14 @@ def body(n, start="More"):
     return " ".join([start] + ["word"] * (n - 1))
 
 
-def mp_script(n=700, opening="Sunk cost fallacy keeps you in a job you hate."):
+def mp_script(n=1250, opening="Sunk cost fallacy keeps you in a job you hate."):
     """A Mind Patterns script of exactly n words with the given opening."""
     return f"{opening} {body(n - F.word_count(opening))}"
 
 
-def dl_script(n=1800, opening="Everyone says Nvidia cannot lose this year."):
+def dl_script(n=1800, opening="Everyone says Nvidia will sell 2 million chips this year."):
+    # Spec 0024: a Delta Ledger first sentence states a number (it used to read "Everyone says
+    # Nvidia cannot lose this year.", which the number-first rule now sends back).
     return f"{opening} {body(n - F.word_count(opening))}"
 
 
@@ -75,6 +77,7 @@ async def env(tmp_path, monkeypatch):
     e.factory, e.originality, e.replacements, e.video_id = factory, [], [], None
 
     async def claim(s, *conditions, **kwargs):
+        e.claim_kwargs = kwargs
         return e.video_id
 
     async def fake_enqueue_up_to(*a, **k):
@@ -121,37 +124,37 @@ async def env(tmp_path, monkeypatch):
 # --- AC-1 / AC-2: length ---------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("n, rewrites", [(660, 0), (940, 0), (659, 1), (941, 1)])
+@pytest.mark.parametrize("n, rewrites", [(1100, 0), (1400, 0), (1099, 1), (1401, 1)])
 async def test_mind_patterns_length_bounds(env, n, rewrites):
     await env.add("mind_patterns")
-    result, claude, video, _ = await env.run([answer(mp_script(n)), answer(mp_script(700))])
+    result, claude, video, _ = await env.run([answer(mp_script(n)), answer(mp_script())])
     assert len(claude.prompts) == 1 + rewrites
-    assert "660-940 words" in claude.prompts[0]
+    assert "1100-1400 words" in claude.prompts[0]
     if rewrites:
-        assert f"length: {n} words, the channel's range is 660-940" in claude.prompts[1]
+        assert f"length: {n} words, the channel's range is 1100-1400" in claude.prompts[1]
     assert video.state == VideoState.SCRIPTED and video.format_rules == F.MARK
 
 
-@pytest.mark.parametrize("n, ok", [(1599, False), (1600, True), (2300, True), (2301, False)])
+@pytest.mark.parametrize("n, ok", [(1299, False), (1300, True), (2300, True), (2301, False)])
 async def test_delta_ledger_length_bounds(env, n, ok):
     await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
     _, claude, video, _ = await env.run([answer(dl_script(n), sources=DL_SOURCES),
                                          answer(dl_script(n), sources=DL_SOURCES)])
-    assert "1600-2300 words" in claude.prompts[0] and "Main actor to name in the first 75 words: Nvidia" in claude.prompts[0]
+    assert "1300-2300 words" in claude.prompts[0] and "Main actor to name in the first 75 words: Nvidia" in claude.prompts[0]
     assert video.state == (VideoState.SCRIPTED if ok else VideoState.REJECTED)
     assert len(claude.prompts) == (1 if ok else 2)
 
 
 async def test_still_outside_after_rewrite_rejected_without_narration(env):
     await env.add("mind_patterns")
-    result, claude, video, reasons = await env.run([answer(mp_script(500)), answer(mp_script(1200))])
+    result, claude, video, reasons = await env.run([answer(mp_script(500)), answer(mp_script(1700))])
     assert result is None
     assert len(claude.prompts) == 2  # one rewrite, no third request
     assert video.state == VideoState.REJECTED and video.script is None and video.format_rules is None
     assert env.originality == []  # nothing goes on toward narration
     assert env.replacements == [video.channel_id]  # replaced at once (spec 0011)
     [reason] = reasons
-    assert "length: 1200 words, the channel's range is 660-940" in reason and "replaced" in reason
+    assert "length: 1700 words, the channel's range is 1100-1400" in reason and "replaced" in reason
 
 
 # --- AC-6 / AC-7: the opening and every break in one rewrite ---------------------------------
@@ -205,14 +208,18 @@ async def test_passing_script_is_marked(env):
     result, claude, video, [reason] = await env.run([answer(mp_script())])
     assert result == str(video.id) and len(claude.prompts) == 1
     assert video.format_rules == F.MARK and video.state == VideoState.SCRIPTED
-    assert "word_count=700" in reason
+    assert "word_count=1250" in reason
     assert env.originality and env.replacements == []
 
 
 def test_both_channels_use_the_v2_script_prompt():
     # Plan 0017, A-1: Delta Ledger moved to v3 (its sources, spec 0017); its v1 and v2 stay in place.
     # Plan 0019, A-4: both moved one version on (the episode structure comes with the request).
-    for slug, version in (("mind_patterns", 3), ("delta_ledger", 4)):
+    # Spec 0024: both moved one version on again (the number-first / concept-within-40 opening).
+    # Spec 0027: Delta Ledger to v6 (at least 8 minutes, a word target).
+    # Spec 0028: both moved one version on (the Story Diamond).
+    # Spec 0029: Mind Patterns to v6 (6-8 minutes).
+    for slug, version in (("mind_patterns", 6), ("delta_ledger", 7)):
         path = script_gen._prompt_path(slug)
         assert path.name == f"{slug}_v{version}.md"
         assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))
@@ -228,3 +235,157 @@ def test_delta_brief_schema_requires_main_actor():
     assert "main_actor" in schema["required"] and schema["properties"]["main_actor"]["maxLength"] == 120
     mp = idea_gen._brief_schema("mind_patterns", ["Sunk Cost Fallacy"], ["decision_psychology"])
     assert "main_actor" not in mp["properties"]
+
+
+# --- Spec 0024 (AC-6, AC-7, AC-8): the opening goes back for a rewrite -----------------------
+
+
+async def test_a_delta_ledger_script_without_a_number_first_is_rewritten(env):
+    await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
+    no_number = answer(dl_script(opening="Everyone says Nvidia cannot lose this year."), sources=DL_SOURCES)
+    _, claude, video, _ = await env.run([no_number, answer(dl_script(), sources=DL_SOURCES)])
+    assert "The first sentence contains a number: the claim's own figure or the one that tests it." in claude.prompts[0]
+    assert "The first 75 words state both the claim and the figure that tests it." in claude.prompts[0]
+    assert "If the material holds neither figure, never invent one: say the claim came with zero figures" in claude.prompts[0]
+    assert "the first sentence states no number" in claude.prompts[1]
+    assert video.state == VideoState.SCRIPTED
+
+
+async def test_a_mind_patterns_concept_after_word_40_is_rewritten(env):
+    await env.add("mind_patterns", anchor="Sunk Cost Fallacy")
+    late = " ".join(["You paid for the gym all year."] + ["word"] * 40) + " Sunk Cost Fallacy explains it."
+    _, claude, video, _ = await env.run([answer(mp_script(opening=late)), answer(mp_script())])
+    assert "named within the first 40 words" in claude.prompts[0]
+    assert 'the concept ("Sunk Cost Fallacy") is not named within the first 40 words' in claude.prompts[1]
+    assert video.state == VideoState.SCRIPTED
+
+
+@pytest.mark.parametrize("slug, opening", [
+    ("mind_patterns", "In 2019, a study of gym members found Sunk Cost Fallacy everywhere."),
+    ("delta_ledger", "Back in 2021, Nvidia promised 3 new fabs."),
+    ("mind_patterns", "For decades, Sunk Cost Fallacy puzzled economists."),
+    ("delta_ledger", "To understand Nvidia's 4 bets, start with the cloud."),
+    ("mind_patterns", "Let's start with Sunk Cost Fallacy and a gym card."),
+])
+async def test_a_background_opening_is_rewritten_on_both_channels(env, slug, opening):
+    if slug == "delta_ledger":
+        await env.add(slug, anchor="Nvidia's data-center claim", main_actor="Nvidia")
+        first, second = answer(dl_script(opening=opening), sources=DL_SOURCES), answer(dl_script(), sources=DL_SOURCES)
+    else:
+        await env.add(slug)
+        first, second = answer(mp_script(opening=opening)), answer(mp_script())
+    _, claude, video, _ = await env.run([first, second])
+    assert len(claude.prompts) == 2 and "opens with background" in claude.prompts[1]
+    assert video.state == VideoState.SCRIPTED
+
+
+# --- Spec 0027: the rewrite builds on the previous script; Delta Ledger is at least 8 minutes ----
+
+
+async def test_a_short_script_is_rewritten_from_itself_with_the_missing_words(env):
+    # The live bug: ~65 Delta Ledger scripts rejected since 2026-12-12, the rewrite as short as the
+    # draft, because the request never held the draft.
+    await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
+    draft = answer(dl_script(1100) + " Zanzibar-marker.", shorts="Two million chips. Not yet.", sources=DL_SOURCES)
+    _, claude, video, _ = await env.run([draft, answer(dl_script(1700), sources=DL_SOURCES)])
+    rewrite = claude.prompts[1]
+    for value in (draft["script"], draft["shorts_segment"], draft["cta_line"], "FY2026 Q3 10-Q"):
+        assert value in rewrite
+    assert "The previous script has 1101 words: add at least 199 words, aim for about 699 more" in rewrite
+    assert "return every field in full" in rewrite
+    assert "Zanzibar-marker" not in claude.prompts[0]
+    assert video.state == VideoState.SCRIPTED
+
+
+async def test_mind_patterns_rewrite_also_holds_the_previous_script(env):
+    await env.add("mind_patterns")
+    _, claude, _, _ = await env.run([answer(mp_script(600) + " Zanzibar-marker."), answer(mp_script())])
+    assert "Zanzibar-marker" in claude.prompts[1]
+    assert "The previous script has 601 words: add at least 499 words, aim for about 649 more" in claude.prompts[1]
+
+
+async def test_a_rewrite_for_another_reason_does_not_ask_for_more_words(env):
+    await env.add("mind_patterns")
+    _, claude, _, _ = await env.run([answer(mp_script(1700)), answer(mp_script())])
+    assert "length: 1700 words" in claude.prompts[1]
+    assert "add at least" not in claude.prompts[1]
+
+
+async def test_delta_ledger_is_asked_to_aim_above_the_minimum(env):
+    await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
+    _, claude, _, _ = await env.run([answer(dl_script(), sources=DL_SOURCES)])
+    assert "Aim for about 1800 words; a script under 1300 words is refused." in claude.prompts[0]
+
+
+async def test_mind_patterns_is_asked_to_aim_above_the_minimum(env):
+    await env.add("mind_patterns")
+    _, claude, _, _ = await env.run([answer(mp_script())])
+    # Spec 0029 (CB-2) replaces 0027's PB-2: Mind Patterns has a target too.
+    assert "- `script` length: 1100-1400 words. Aim for about 1250 words; a script under 1100 words is refused." in claude.prompts[0]
+
+
+def test_every_mind_patterns_word_count_passes_the_length_gate():
+    # Spec 0029 (CB-4): 14 Mind Patterns videos, 2026-12-10..24, read 164-187 words a minute.
+    fmt = F.load_format("mind_patterns")
+    for words_a_minute in (164, 187):
+        for n in range(fmt.words_min, fmt.words_max + 1):
+            assert F.narrated_break(fmt, n / words_a_minute * 60) is None, (n, words_a_minute)
+
+
+def test_mind_patterns_prompt_says_what_the_length_is_made_of():
+    text = " ".join(script_gen._prompt_path("mind_patterns").read_text(encoding="utf-8").split())
+    for part in ("6-8 minutes narrated", "a deeper look at the real study", "a second, different situation",
+                 "where the pattern stops holding", "Whichever you use, and also when a rewrite asks for more words, **give only the details you are sure of**",
+                 "never adds a step or changes their order", "Never reach the length with filler or restatement",
+                 "never with an invented study"):
+        assert part in text, part
+    for old in ("3:30-5:00", "one sharp example", "188 words"):
+        assert old not in text, old
+
+
+def test_the_word_minimum_is_over_eight_minutes_at_the_fastest_measured_voice():
+    fastest_words_a_minute = 159  # 13 Delta Ledger videos, 2026-12-11..23: 145-159
+    assert F.load_format("delta_ledger").words_min / fastest_words_a_minute >= 8
+
+
+async def test_every_script_request_asks_for_the_long_time_limit(env, monkeypatch):
+    # The live bug's second half: 67 of 114 script jobs died on the 120 s / 300 s limits.
+    limits = []
+    original = FakeClaude.generate_json
+
+    async def record(self, prompt, schema, system, **kwargs):
+        limits.append(kwargs.get("time_limit_s"))
+        return await original(self, prompt, schema, system, **kwargs)
+
+    monkeypatch.setattr(FakeClaude, "generate_json", record)
+    await env.add("mind_patterns")
+    await env.run([answer(mp_script(500)), answer(mp_script())])
+    assert limits == [360, 360]
+
+
+async def test_the_claim_holds_as_long_as_the_job_may_run(env):
+    # A video whose job just died is not taken again at once, spending the allowance twice.
+    from services.script_gen.main import WorkerSettings
+
+    await env.add("mind_patterns")
+    await env.run([answer(mp_script())])
+    assert env.claim_kwargs["grace_seconds"] >= WorkerSettings.job_timeout
+
+
+def test_self_heal_waits_until_the_claim_is_over():
+    # Review 0027 L-1: a re-trigger inside the claim finds nothing and restarts the wait.
+    from scheduler.main import STALE_CHECKS
+
+    [minutes] = [check[4] for check in STALE_CHECKS if check[0] == VideoState.IDEA]
+    assert minutes * 60 > script_gen.CLAIM_GRACE_SECONDS
+
+
+def test_the_job_outlives_both_requests_with_their_retries():
+    from services.script_gen.main import WorkerSettings
+    from shared.config import settings
+    from shared.llm_client import LLMClient
+
+    assert script_gen.SCRIPT_TIME_LIMIT_S <= settings.claude_call_timeout_max_s
+    one_attempt = LLMClient._claude_code_wait(script_gen.SCRIPT_TIME_LIMIT_S)
+    assert WorkerSettings.job_timeout >= 2 * (2 * one_attempt + 2)
+    assert WorkerSettings.max_jobs == 1

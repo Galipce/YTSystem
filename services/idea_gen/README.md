@@ -28,4 +28,10 @@ by `shared.queue.trigger_idea_gen_if_room` under the spec 0011 limits (one video
 channel, 2 a day to review, nothing new while 2 wait); one job at a time, and a held channel makes no
 Claude request.
 
+Spec 0024: every idea names a `search_term` (Delta Ledger: a company, product or event name of at
+most 5 words; Mind Patterns: the concept's name or alias). `shared/search_demand.py` checks it
+against YouTube's free search suggestions; each miss is one attempt (the refusal loop above runs
+inside each attempt), after 3 the first idea is used with `search_demand = not_found`; a source
+that does not answer gives `not_checked` and no attempt. Prompts: Delta Ledger v5, Mind Patterns v4.
+
 Run locally: `docker compose up idea_gen`

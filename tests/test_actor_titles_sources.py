@@ -239,8 +239,9 @@ async def test_missing_sources_or_actor_rejected_without_a_request(monkeypatch, 
 
 
 def test_v3_prompt_has_no_winning_shape():
-    text = metadata_gen._prompt_path("delta_ledger").read_text(encoding="utf-8")
-    assert metadata_gen._prompt_path("delta_ledger").name == "delta_ledger_v3.md"
+    # Spec 0024 (plan R-7): v3 is what a video made before 0024 (no search term) still gets.
+    text = metadata_gen._prompt_path("delta_ledger", searched=False).read_text(encoding="utf-8")
+    assert metadata_gen._prompt_path("delta_ledger", searched=False).name == "delta_ledger_v3.md"
     assert "winning shape" not in text and "Quietly Rehiring" not in text and "first 4 words" in text
     assert 'Do not write a "Sources:" block' in text
 
@@ -293,3 +294,77 @@ async def test_mind_patterns_unaffected(monkeypatch):
     assert "topic" not in v.metadata_validation
     assert v.metadata_description == DL_ANSWER["description"]  # nothing added or removed
     assert uploader._upload_breaks(SimpleNamespace(metadata_validation={"status": "blocked", "hard": ["x"]})) == ["x"]
+
+
+# --- Spec 0024 (AC-4, AC-5): a video with a search term leads with it -----------------------
+
+TERM_ANSWER = copy.deepcopy(DL_ANSWER)
+TERM_ANSWER["title_variants"][0]["text"] = "TSMC Arizona: Two Years Late, $12B Over"
+TERM_ANSWER["title_variants"][1]["text"] = "TSMC Arizona: The 4nm Yield Gap"
+
+
+def test_a_term_video_drops_the_actor_and_opening_rules_but_keeps_quietly():
+    v = video(["TSMC Arizona: Two Years Late"])
+    v.search_term = "tsmc arizona"
+    # Nvidia is the main actor but not in the first 4 words; a recent title opens the same way
+    assert fields(v, topic(["TSMC Arizona: Two Years Later"])) == []
+    v.metadata_titles[0]["text"] = "TSMC Arizona Quietly Slipped"
+    assert fields(v) == ['title_variants[0].text: contains "quietly"']
+
+
+def test_a_video_without_a_term_keeps_spec_0017_title_rules():
+    v = video(["What Is the Real Nvidia Plan"])
+    v.search_term = None
+    assert fields(v) == ['title_variants[0].text: does not name the main actor ("Nvidia") within its first 4 words']
+
+
+async def _run_term(monkeypatch, answers, recent=()):
+    async def recent_titles(session, channel_id, exclude_id):
+        return tuple(recent)
+
+    monkeypatch.setattr(metadata_gen, "_recent_titles", recent_titles)
+    return await _run(monkeypatch, answers, v=dl_video(search_term="tsmc arizona"))
+
+
+async def test_a_title_without_the_term_is_refused_and_written_again(monkeypatch):
+    bad = copy.deepcopy(TERM_ANSWER)
+    bad["title_variants"][1]["text"] = "Why the Arizona Fab Slipped"
+    r = await _run_term(monkeypatch, [bad, TERM_ANSWER])
+    assert [c[0] for c in r.llm.calls].count("main") == 2
+    assert "Search term: tsmc arizona" in r.llm.calls[0][1]
+    assert 'title_variants[1].text: does not start with the search term ("tsmc arizona")' in r.llm.calls[1][1]
+    assert "v4" in metadata_gen._prompt_path("delta_ledger").name
+    assert r.video.state == VideoState.PENDING_REVIEW and r.video.metadata_validation["search"] == "0024"
+
+
+async def test_a_template_or_a_recent_shape_is_refused_then_rejected(monkeypatch):
+    bad = copy.deepcopy(TERM_ANSWER)
+    bad["title_variants"][0]["text"] = "TSMC Arizona: Apple Said It Was Ready. What Did the Fab Show?"
+    recent = [("Xeon 6: The 4nm Yield Gap", "xeon 6")]
+    r = await _run_term(monkeypatch, [bad, bad], recent)
+    rewrite = r.llm.calls[1][1]
+    assert "- Xeon 6: The 4nm Yield Gap" in r.llm.calls[0][1]
+    assert 'matches the title template "<Name> Said/Says' in rewrite
+    assert 'title_variants[1].text: has the same shape as a recent title ("Xeon 6: The 4nm Yield Gap")' in rewrite
+    assert r.video.state == VideoState.REJECTED
+
+
+async def test_recent_titles_carry_each_ones_own_term(monkeypatch):
+    class Rows:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def all(self):
+            return self.rows
+
+    class Session:
+        async def execute(self, query):
+            return Rows([("Xeon 6 working title", [{"text": "Xeon 6: The Chip Nobody Ordered"}], "xeon 6")])
+
+    async def recent_long_form(session, channel_id, n, now=None, exclude_id=None):
+        assert n == 10 and exclude_id == "me"
+        return [("Intel", "Xeon 6: The Chip Nobody Ordered"), (None, "An Old Title")]
+
+    monkeypatch.setattr(metadata_gen, "recent_long_form", recent_long_form)
+    assert await metadata_gen._recent_titles(Session(), "ch", "me") == (
+        ("Xeon 6: The Chip Nobody Ordered", "xeon 6"), ("An Old Title", None))

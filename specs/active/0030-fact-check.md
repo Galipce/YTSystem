@@ -1,6 +1,6 @@
 # Spec 0030 — Script facts are checked before the owner reviews a video
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0030-plan.md`
 - Self-critique: done

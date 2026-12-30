@@ -141,12 +141,15 @@ better place, one spec at a time.
   the list, added by the system; a break gets one rewrite, then the video is rejected and never
   uploads.
 - **BR-22 Format rules (spec 0014), for a channel with `config/channels/<slug>/format.yaml`
-  (Mind Patterns 660–940 words / 3:30–5:00, Delta Ledger 1,600–2,300 / 9–13 min):** checked by
+  (Mind Patterns 1,100–1,400 words / 6–8 min, aiming for about 1,250 words, spec 0029; Delta Ledger 1,300–2,300 / 9–13 min, never under 8, aiming for about 1,800 words, spec 0027):** checked by
   code, no Claude request. The long-form script stays inside its word range; its first 75 words (the
   first 30 seconds) hold no greeting or preamble, a first sentence of at most 20 words, and the
   subject (Mind Patterns: the concept or an alias; Delta Ledger: the idea's main actor); the Short's
   first sentence has at most 8 words and no filler opener, and it is the on-screen text from frame 0.
-  Any break gets one rewrite (all reasons together), then the video is rejected and replaced. The
+  Any break gets one rewrite (all reasons together, on top of the previous script), then the video is rejected and replaced. A script also carries the Story Diamond (spec 0028): the
+  answer names the sentence for value, emotion, curiosity and proof, code finds each in the script
+  (curiosity within the first 75 words), and the history line says what is missing - never a rewrite
+  or a rejection by itself. The
   assembled video's length may stray at most 10% outside the range, checked before VidPulse. The
   first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
   the mark (`videos.format_rules`) are checked.
@@ -189,6 +192,28 @@ better place, one spec at a time.
   gets one rewrite, then the video is rejected and replaced; the uploader re-checks the actor,
   "quietly" and the block (not the 15-title window). The owner checks the sources themselves at
   review, where the description shows the block.
+- **BR-25 Search-first topics, titles and openings (spec 0024), both channels:** every long-form
+  idea names one search term (Delta Ledger: a company, product or event name of at most 5 words;
+  Mind Patterns: the chosen concept's name or alias). The term counts as searched when one of
+  YouTube's free search suggestions for it equals it or starts with it (case ignored); each idea
+  whose term is not searched is one attempt, after 3 the first attempt's idea is used and the review
+  card says "no search demand found"; a suggestion source that does not answer counts no attempt
+  and the card says "search demand not checked". Production never stops for this. Both long-form
+  title variants start with the term word for word (case ignored), never match "Why … Quietly …"
+  or "<Name> Said/Says … . What/Did/Do/Does …?", and never share their first three words after
+  the term with one of the channel's last 10 long-form titles; for such a video this replaces
+  BR-21's "<concept>: …" and BR-24's actor-in-first-4-words and 15-title rules ("quietly" stays
+  banned); a video made before 0024 (no term) keeps them. On top of BR-22's opening: no script opens
+  with background ("In <year>", "Back in", "For decades", "To understand", "Let's start with");
+  Delta Ledger's first sentence holds a number (digits or a number/ratio word); Mind Patterns names
+  its concept within the first 40 words. Every upload, long-form and Short, declares English as
+  its audio language; a daily backfill sets it on older videos without one (live snippet resent
+  unchanged, at most 100 per channel per day, never below 7,000 quota units, a full day of uploads). Playlist and keyword
+  changes (a public playlist per non-retired sub-niche, retired playlists private, keywords without
+  clinical terms within 500 characters) reach YouTube only after the owner approves the exact
+  list on `/channel-changes`. The spec 0021 window restarted on the first Monday after the deploy
+  (`measurement_windows`), and again after spec 0028's deploy (the latest `start` counts); the scorecard states the restart and shows each long-form video's share
+  still watching at 30 seconds and the channel median.
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo

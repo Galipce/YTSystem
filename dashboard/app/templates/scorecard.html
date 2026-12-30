@@ -34,8 +34,9 @@
 
   <section class="card" id="window">
     <h2>Window — {{ state }}</h2>
-    <p>{{ m.WINDOW_START }} to {{ m.WINDOW_END }} (Europe/Istanbul). Weekly scorecard every Monday 09:00
-      {% if not weekly %}— the first one on {{ first_send }}{% endif %}; week-8 decision report on {{ m.REPORT_DAY }}.</p>
+    <p>{{ w.start }} to {{ w.end }} (Europe/Istanbul). Weekly scorecard every Monday 09:00
+      {% if not weekly %}— the first one on {{ first_send }}{% endif %}; week-8 decision report on {{ w.report_day }}.</p>
+    {% if w.restarted %}<p class="restart"><strong>{{ w.restart_note() }}</strong></p>{% endif %}
     <p class="note">Fixed before the window and read-only here: a change to the window, a threshold or the rule is a spec change.</p>
     <table class="sc">
       <thead><tr><th scope="col">Threshold (Mind Patterns long-form published in weeks 1–{{ m.JUDGED_WEEKS }}, at least {{ m.MIN_JUDGED }} videos)</th><th scope="col">Required</th></tr></thead>
@@ -47,7 +48,7 @@
     <ul>{% for line in m.DECISION_RULE %}<li>{{ line }}</li>{% endfor %}</ul>
   </section>
 
-  {% if (not final or not final.delivered) and today >= m.REPORT_DAY %}
+  {% if (not final or not final.delivered) and today >= w.report_day %}
   <section class="card" id="pending">
     <h2>Week-8 decision not recorded yet</h2>
     <p>The daily Telegram line says why (a missing input, or a run that failed). It is tried again every day at 09:00; the decision counts once it is delivered.</p>
@@ -76,7 +77,7 @@
   <section class="card" id="upload">
     <h2>Upload this week's Studio export</h2>
     <p class="note">YouTube Studio → Analytics → Content → Advanced mode → pick a range that starts on or before
-      {{ m.WINDOW_START }} and ends at the latest day → Export → .zip. Upload it unchanged (up to {{ max_mb }} MB) —
+      {{ w.start }} and ends at the latest day → Export → .zip. Upload it unchanged (up to {{ max_mb }} MB) —
       about 2 minutes a week. Impressions and click-through come only from this file.</p>
     {% for ch in channels %}{% set ex = exports[ch.slug] %}
     <p>{{ ch.name }}: {% if ex %}latest export {{ ex.range_start }} – {{ ex.range_end }}{% if ex.range_end < stale_before %} — older than a week: the next scorecard shows "{{ sc.NO_STUDIO }}"{% endif %}{% else %}no export uploaded yet{% endif %}</p>

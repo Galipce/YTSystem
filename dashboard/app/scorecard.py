@@ -29,17 +29,18 @@ templates = Jinja2Templates(directory=BASE_DIR / "templates")
 router = APIRouter()
 
 
-def _state(today) -> str:
-    if today < m.WINDOW_START:
+def _state(today, window: m.Window) -> str:
+    if today < window.start:
         return "not started"
-    if today > m.WINDOW_END:
+    if today > window.end:
         return "ended"
-    return f"week {m.week_of(today)} of {m.WEEKS}"
+    return f"week {window.week_of(today)} of {m.WEEKS}"
 
 
 async def _page(request: Request, error: str | None = None, msg: str | None = None, status_code: int = 200):
     today = sc.today_local()
     async with get_session() as session:
+        window = await sc.current_window(session)  # spec 0024: a restart moves the dates
         channels = (await session.execute(
             select(Channel).where(Channel.status == "active").order_by(Channel.slug)
         )).scalars().all()
@@ -50,12 +51,13 @@ async def _page(request: Request, error: str | None = None, msg: str | None = No
                 .order_by(StudioExport.uploaded_at.desc()).limit(1)
             )).scalars().first()
         weekly = (await session.execute(
-            select(ScorecardSend).where(ScorecardSend.kind == "weekly").order_by(ScorecardSend.week.desc()).limit(1)
+            select(ScorecardSend).where(ScorecardSend.window_start == window.start, ScorecardSend.kind == "weekly")
+            .order_by(ScorecardSend.week.desc()).limit(1)
         )).scalars().first()
         final = (await session.execute(
-            select(ScorecardSend).where(ScorecardSend.kind == "final").limit(1)
+            select(ScorecardSend).where(ScorecardSend.window_start == window.start, ScorecardSend.kind == "final").limit(1)
         )).scalars().first()
-    first_send = m.WINDOW_START + timedelta(weeks=1)
+    first_send = window.start + timedelta(weeks=1)
     return templates.TemplateResponse(
         request,
         "scorecard.html",
@@ -63,7 +65,8 @@ async def _page(request: Request, error: str | None = None, msg: str | None = No
             "m": m,
             "sc": sc,
             "today": today,
-            "state": _state(today),
+            "w": window,
+            "state": _state(today, window),
             "first_send": first_send,
             "channels": channels,
             "exports": exports,

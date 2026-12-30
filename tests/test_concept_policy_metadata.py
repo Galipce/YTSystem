@@ -141,11 +141,12 @@ async def test_policy_break_fixed_by_the_rewrite_passes(monkeypatch):
 
 
 async def test_mind_patterns_uses_the_v3_prompt():
-    assert metadata_gen._prompt_path("mind_patterns").name == "mind_patterns_v3.md"
+    # Spec 0024 (plan R-7): v3 is what a video made before 0024 (no search term) still gets.
+    assert metadata_gen._prompt_path("mind_patterns", searched=False).name == "mind_patterns_v3.md"
     # Plan 0017, A-1: Delta Ledger moved to v3 (actor titles, the system's Sources block); v2 stays in place.
-    assert metadata_gen._prompt_path("delta_ledger").name == "delta_ledger_v3.md"
+    assert metadata_gen._prompt_path("delta_ledger", searched=False).name == "delta_ledger_v3.md"
     assert (metadata_gen._prompt_path("delta_ledger").parent / "delta_ledger_v2.md").exists()
-    text = metadata_gen._prompt_path("mind_patterns").read_text(encoding="utf-8")
+    text = metadata_gen._prompt_path("mind_patterns", searched=False).read_text(encoding="utf-8")
     assert "Sunk Cost Fallacy: Why You Stay in a Job You Hate" in text
     assert 'Never write a\n  line that starts with "Source:"' in text
 
@@ -213,3 +214,20 @@ def test_typographic_apostrophes_and_dashes_match(name, title):
     """Review round 1, L-3."""
     concept = C.find(C.load_concepts("mind_patterns"), name)
     assert C.title_starts_with_concept(title, concept)
+
+
+# --- Spec 0024 (AC-4): a Mind Patterns video with a search term leads with the term ------------
+
+def test_a_term_video_is_not_held_to_concept_colon_titles():
+    v = video(["Sunk Cost Fallacy Is Why You Stay in a Job You Hate"])
+    v.search_term = "sunk cost fallacy"
+    assert ym.policy_breaks(v, SUNK) == []  # no ": " needed; the source line rule still applies
+    v.metadata_description = "Text without the line"
+    assert [b.field for b in ym.policy_breaks(v, SUNK)] == ["description"]
+    v.metadata_titles[0]["text"] = "Why You Stay in a Job You Hate"
+    assert [str(b) for b in ym.search_breaks(v, ym.Search("sunk cost fallacy"))] == [
+        'title_variants[0].text: does not start with the search term ("sunk cost fallacy")']
+
+
+def test_a_video_without_a_term_keeps_concept_first_titles():
+    assert title_breaks("Why You Stay in a Job You Hate")  # unchanged for videos made before 0024

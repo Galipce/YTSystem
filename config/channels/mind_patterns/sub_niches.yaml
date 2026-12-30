@@ -33,10 +33,12 @@ sub_niches:
     keywords: ["psychology of failing school", "why students fail psychology", "academic failure psychology"]
     playlist_id: PLIDkkNJAf5Pg
   - name: work_failure_psychology
+    playlist_title: "Psychology of Failing at Work"  # spec 0024: the public playlist's English title
     area: work
     keywords: ["psychology of failing at work", "career failure psychology", "why you fail at work psychology"]
     playlist_id: PLPohtnjXjAss
   - name: procrastination_psychology
+    playlist_title: "Procrastination Psychology"  # spec 0024: the public playlist's English title
     area: work
     keywords: ["procrastination psychology explained", "why we procrastinate psychology", "psychology of putting things off"]
     playlist_id: PLdxtqLjOjwVA
@@ -45,28 +47,35 @@ sub_niches:
     keywords: ["social anxiety psychology explained", "psychology of social anxiety", "why social situations feel scary psychology"]
     playlist_id: PLcVK3lYo3BVk
   - name: breakup_heartbreak_psychology
+    playlist_title: "Breakup and Heartbreak Psychology"  # spec 0024: the public playlist's English title
     area: relationships
     keywords: ["psychology of heartbreak", "breakup psychology explained", "why breakups hurt psychology"]
     playlist_id: PLfTnLqUN342I
   - name: imposter_syndrome_psychology
+    playlist_title: "Imposter Syndrome Psychology"  # spec 0024: the public playlist's English title
     area: work
     keywords: ["imposter syndrome psychology explained", "psychology of feeling like a fraud", "why successful people feel like frauds psychology"]
     playlist_id: PLZzGF4ZdfY8U
   - name: burnout_psychology
+    playlist_title: "Burnout at Work Psychology"  # spec 0024: the public playlist's English title
     area: work  # always framed as a work phenomenon, never as a diagnosis (spec 0013)
     keywords: ["burnout psychology explained", "psychology of burnout", "why burnout happens psychology"]
     playlist_id: PLWQAHTT4oI90
   - name: perfectionism_psychology
+    playlist_title: "Perfectionism Psychology"  # spec 0024: the public playlist's English title
     area: relationships
     keywords: ["perfectionism psychology explained", "psychology of perfectionism", "why perfectionism backfires psychology"]
     playlist_id: PLD8AiqLxNY_g
   - name: loneliness_psychology
+    playlist_title: "Loneliness Psychology"  # spec 0024: the public playlist's English title
     area: relationships
     keywords: ["psychology of loneliness", "why loneliness feels physical psychology", "loneliness psychology explained"]
     playlist_id: PLE3LBKBqVRiU
   - name: money_psychology
+    playlist_title: "Money Psychology"  # spec 0024: the public playlist's English title
     area: money
     keywords: ["psychology of money", "money psychology explained", "why you spend money psychology"]
   - name: decision_psychology
+    playlist_title: "Decision-Making Psychology"  # spec 0024: the public playlist's English title
     area: decisions
     keywords: ["decision making psychology", "cognitive biases explained", "why you make bad decisions psychology"]

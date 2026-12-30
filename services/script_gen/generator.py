@@ -8,6 +8,7 @@ gets one rewrite with every reason; still breaking, the video is REJECTED and re
 under these rules.
 """
 
+import json
 import logging
 import re
 import uuid
@@ -16,6 +17,7 @@ from pathlib import Path
 from sqlalchemy import select
 
 from shared import format_rules as F
+from shared import story_diamond
 from shared.actors import SOURCES_MIN, load_actor_rules, source_lines
 from shared.concepts import find as find_concept
 from shared.concepts import load_concepts
@@ -56,6 +58,16 @@ RECENT_ANGLES_LOOKBACK = 10
 MAX_LENGTH_RETRIES = 2
 
 
+# Spec 0027: a full Delta Ledger script often needs more than the 120 s a Claude request gets by
+# default - 67 of 114 script jobs died on a timeout in the ten days to 2026-12-24, each spending
+# requests of the daily allowance. claude_text caps this at CLAUDE_CALL_TIMEOUT_MAX_S.
+SCRIPT_TIME_LIMIT_S = 360
+# A slow stage's claim holds as long as its job may run (services/script_gen/main.py, job_timeout):
+# a video whose job just failed is not taken again at once, ahead of the other channel's.
+# Under the 30 min after which self-heal calls an IDEA video stale (scheduler/main.py, STALE_CHECKS).
+CLAIM_GRACE_SECONDS = 1560
+
+
 SCRIPT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -71,6 +83,19 @@ SCRIPT_SCHEMA = {
         "cta_line": {
             "type": "string",
             "description": "One short spoken sentence (5-12 words) inviting the viewer to like/comment/subscribe, narrated as a distinct closing beat after script's own ending - see prompt Output section for why the wording must vary every time",
+        },
+        # Spec 0028. In no `required` list on purpose: the Claude CLI returns an answer that breaks
+        # a constraint as empty output, and a forgotten corner must not cost the whole script.
+        "story_diamond": {
+            "type": "object",
+            "description": "For each Story Diamond corner, the sentence of script that carries it, copied word for word",
+            "properties": {
+                "value": {"type": "string", "description": "The sentence giving the new, usable insight"},
+                "emotion": {"type": "string", "description": "The sentence that makes the viewer feel the cost"},
+                "curiosity": {"type": "string", "description": "The sentence that sets up the contrast, in the first 75 words"},
+                "proof": {"type": "string", "description": "The sentence with the named, real source or finding"},
+            },
+            "additionalProperties": False,
         },
     },
     "required": ["unique_angle", "script", "shorts_segment", "cta_line"],
@@ -176,20 +201,62 @@ def _subject_names(slug: str, video) -> list[str]:
     return [video.main_actor] if video.main_actor else []
 
 
-def format_breaks(result: dict, fmt: F.Format, subject_names: list[str]) -> list[str]:
-    """Every format rule this answer breaks (requirements 2, 4, 6) - code only."""
+def format_breaks(result: dict, fmt: F.Format, subject_names: list[str], concept_names: list[str] | None = None,
+                  number_first: bool = False) -> list[str]:
+    """Every format rule this answer breaks (spec 0014 requirements 2, 4, 6; spec 0024
+    requirement 6) - code only."""
     out = []
     length = F.length_break(fmt, F.word_count(result.get("script")))
     if length:
         out.append(length)
     out += F.opening_breaks(result.get("script"), subject_names)
+    out += F.hook_breaks(result.get("script"), concept_names, number_first)
     out += F.shorts_breaks(result.get("shorts_segment"))
     return out
 
 
+def _corners(result: dict) -> dict[str, str]:
+    return story_diamond.check(result.get("script"), result.get("story_diamond"))
+
+
+def _length_line(fmt: F.Format) -> str:
+    line = f"- `script` length: {fmt.words_min}-{fmt.words_max} words."
+    if fmt.words_target:
+        line += f" Aim for about {fmt.words_target} words; a script under {fmt.words_min} words is refused."
+    return line + "\n"
+
+
+def _rewrite_prompt(user_prompt: str, previous: dict, breaks: list[str], fmt: F.Format | None,
+                    corners: list[str] | None = None) -> str:
+    """The one rewrite request (spec 0014). Spec 0027: it carries the previous answer - without it
+    the model wrote a new script from nothing, short again - and, when the script was too short,
+    how many words are missing."""
+    words = F.word_count(previous.get("script"))
+    length_help = ""
+    if fmt is not None and words < fmt.words_min:
+        goal = fmt.words_target or fmt.words_min
+        length_help = (
+            f"\n\nThe previous script has {words} words: add at least {fmt.words_min - words} words, aim for "
+            f"about {goal - words} more. Keep what already works and develop it with new sourced or concrete "
+            "substance: another example, another data point, a deeper walk-through of the mechanism."
+        )
+    return (
+        f"{user_prompt}\n\n## Your previous answer\n\n"
+        f"```json\n{json.dumps(previous, ensure_ascii=False, indent=1)}\n```\n\n"
+        "## Your previous script broke these rules - fix every one\n\n"
+        + "\n".join(f"- {b}" for b in breaks)
+        + length_help
+        + ("\n\n## Also missing from the Story Diamond (never invent anything to fill a corner)\n\n"
+           + "\n".join(f"- {c}" for c in corners) if corners else "")
+        + "\n\nRevise the previous answer and return every field in full, not only the changed parts. "
+        "Do not pad with filler or repetition and do not cut the payoff: change the "
+        "substance or the opening so every rule holds."
+    )
+
+
 async def run_script_gen() -> str | None:
     async with get_session() as session:
-        video_id = await claim_oldest_video(session, Video.state == VideoState.IDEA)
+        video_id = await claim_oldest_video(session, Video.state == VideoState.IDEA, grace_seconds=CLAIM_GRACE_SECONDS)
         if video_id is None:
             return None
         video = await session.get(Video, video_id)
@@ -205,8 +272,16 @@ async def run_script_gen() -> str | None:
         if fmt is not None:
             format_section = (
                 f"## Format (checked by code - spec 0014)\n\n"
-                f"- `script` length: {fmt.words_min}-{fmt.words_max} words.\n"
+                + _length_line(fmt)
                 + (f"- Main actor to name in the first 75 words: {video.main_actor}\n" if video.main_actor else "")
+                # Spec 0024 (requirement 6): the strongest number or claim first.
+                + ("- The first sentence contains a number: the claim's own figure or the one that tests it. "
+                   "The first 75 words state both the claim and the figure that tests it. If the material holds "
+                   "neither figure, never invent one: say the claim came with zero figures.\n" if with_sources else "")
+                + (f"- The concept ({video.concept_anchor}) is named within the first 40 words.\n"
+                   if load_concepts(channel.slug) is not None else "")
+                + '- Never open with background or history: no "In <year>", "Back in", "For decades", '
+                '"To understand" or "Let\'s start with".\n'
                 + "\n"
             )
         user_prompt = (
@@ -220,7 +295,8 @@ async def run_script_gen() -> str | None:
             f"this video's angle AND its illustrative example/scenario must be genuinely "
             f"different from every one of these, not just a reworded version:\n"
             f"{recent_angles}\n\n"
-            "Write the full narration script and pick the Shorts segment per your instructions."
+            "Write the full narration script and pick the Shorts segment per your instructions. "
+            "Fill `story_diamond` with the four sentences of `script`, copied word for word."
         )
 
         client = LLMClient()
@@ -228,16 +304,19 @@ async def run_script_gen() -> str | None:
         async def ask(prompt: str) -> dict:
             return await client.generate_json(
                 prompt=prompt, schema=_schema(with_sources), system=_system_prompt(channel.slug), max_tokens=6144,
-                effort="medium",
+                effort="medium", time_limit_s=SCRIPT_TIME_LIMIT_S,
             )
 
         result_json = await ask(user_prompt)
 
         if fmt is not None or with_sources:
             names = _subject_names(channel.slug, video)
+            # Spec 0024: Mind Patterns names its concept within 40 words; Delta Ledger (the channel
+            # with actor rules) opens with a number.
+            concept_names = names if load_concepts(channel.slug) is not None else None
 
             def all_breaks(result: dict) -> list[str]:
-                out = format_breaks(result, fmt, names) if fmt is not None else []
+                out = format_breaks(result, fmt, names, concept_names, with_sources) if fmt is not None else []
                 return out + (sources_breaks(result) if with_sources else [])
 
             breaks = all_breaks(result_json)
@@ -245,12 +324,8 @@ async def run_script_gen() -> str | None:
                 # Requirement 2/4/6: one rewrite for every break together (AC-7) - spec 0017's
                 # sources count the same way.
                 logger.warning("script_gen: video %s breaks the format rules - one rewrite: %s", video.id, "; ".join(breaks))
-                result_json = await ask(
-                    f"{user_prompt}\n\n## Your previous script broke these rules - fix every one\n\n"
-                    + "\n".join(f"- {b}" for b in breaks)
-                    + "\n\nDo not pad with filler or repetition and do not cut the payoff: change the "
-                    "substance or the opening so every rule holds."
-                )
+                result_json = await ask(_rewrite_prompt(
+                    user_prompt, result_json, breaks, fmt, story_diamond.missing(_corners(result_json))))
                 breaks = all_breaks(result_json)
             if breaks:
                 video.state = VideoState.REJECTED
@@ -258,7 +333,7 @@ async def run_script_gen() -> str | None:
                 session.add(StateTransition(
                     id=uuid.uuid4(), video_id=video.id, from_state=VideoState.IDEA, to_state=VideoState.REJECTED,
                     reason="script_gen: format rules still broken after one rewrite (spec 0014) - replaced: "
-                    + "; ".join(breaks),
+                    + "; ".join(breaks) + f"; {story_diamond.summary(_corners(result_json))}",
                 ))
                 await session.commit()
                 logger.warning("script_gen: video %s rejected - %s", video.id, "; ".join(breaks))
@@ -287,7 +362,8 @@ async def run_script_gen() -> str | None:
                     video_id=video.id,
                     from_state=VideoState.IDEA,
                     to_state=VideoState.SCRIPTED,
-                    reason=f"script_gen: angle={result_json['unique_angle']!r}, word_count={word_count}",
+                    reason=f"script_gen: angle={result_json['unique_angle']!r}, word_count={word_count}, "
+                    f"{story_diamond.summary(_corners(result_json))}",
                 )
             )
             await session.commit()
