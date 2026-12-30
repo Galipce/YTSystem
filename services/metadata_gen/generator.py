@@ -22,6 +22,7 @@ from pathlib import Path
 import httpx
 from sqlalchemy import select
 
+from shared.fact_check import corrections_note
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.llm_client import LLMClient
 from shared.models import StateTransition, TrendSnapshot, Video, VideoState
@@ -474,6 +475,7 @@ async def run_metadata_gen() -> str | None:
         prompt = (
             f"Title: {video.title}\nSub-niche: {video.sub_niche}\n"
             f"Concept anchor: {video.concept_anchor}\nBrief:\n{video.brief}\n\n"
+            f"{corrections_note(video)}"
             f"## Search queries specific to THIS video's concept - strongly prefer these\n"
             f"{specific_candidates or '(none returned)'}\n\n"
             f"## Broader niche search queries (less specific, fallback only)\n{query_candidates}\n\n"

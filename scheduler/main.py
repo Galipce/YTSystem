@@ -22,7 +22,7 @@ from shared.models import Channel, StateTransition, Video, VideoState
 from shared.notify import notify_telegram
 from shared.queue import IDEA_CRON_HOURS, enqueue, production_hold, queue_depth, trigger_idea_gen_if_room
 from shared.scorecard import send_if_due as send_scorecard_if_due
-from shared import audio_backfill, channel_changes
+from shared import audio_backfill, channel_changes, fact_check
 
 logger = logging.getLogger(__name__)
 
@@ -273,6 +273,9 @@ def _owning_stage(video) -> tuple[str, str] | None:
     if video.state == VideoState.SCRIPTED:
         return ("originality_gate", "check_originality")
     if video.state == VideoState.ORIGINALITY_PASSED:
+        # Spec 0030: the fact check stands before narration.
+        if not fact_check.finished(video):
+            return ("script_gen", "check_facts")
         return ("asset_gen", "generate_assets")
     if video.state == VideoState.ASSETS_READY:
         return ("assembler", "assemble_video")
@@ -338,6 +341,8 @@ async def _release_stranded(session, now: datetime) -> None:
             Video.updated_at < stuck_before,
         )
     )).scalars().all()
+    # Spec 0030: a video waiting for its fact check's next try is not stranded.
+    rows = [v for v in rows if not fact_check.waiting_for_next_try(v, now)]
     if not rows:
         return
 
@@ -391,6 +396,27 @@ async def _release_stranded(session, now: datetime) -> None:
     )
 
 
+async def _alert_unchecked_facts(session, now: datetime) -> None:
+    """Spec 0030: one Telegram message for a video whose facts could not be checked for 24 hours;
+    it keeps waiting and is never let through."""
+    rows = (await session.execute(
+        select(Video)
+        .join(Channel, Video.channel_id == Channel.id)
+        .where(Channel.status == "active", Video.state == VideoState.ORIGINALITY_PASSED, Video.fact_check.is_not(None))
+    )).scalars().all()
+    due = [v for v in rows if fact_check.alert_due(v, now)]
+    for video in due:
+        video.fact_check = {**video.fact_check, "alerted": True}
+    if not due:
+        return
+    await session.commit()
+    for video in due:
+        await notify_telegram(
+            f"⚠️ YTSystem: the facts of {video.title!r} could not be checked for 24 hours. It waits and is "
+            f"tried again; nothing is recorded. Last problem: {video.fact_check.get('reason') or 'no run yet'}"
+        )
+
+
 STALE_CHECKS = [
     # 30: past script_gen's 26 min claim (CLAIM_GRACE_SECONDS, spec 0027), so a re-trigger after a
     # failed job can claim the video instead of only restarting the wait.
@@ -402,7 +428,10 @@ STALE_CHECKS = [
         "check_originality",
         20,
     ),  # services/originality_gate/checker.py
-    (VideoState.ORIGINALITY_PASSED, None, "asset_gen", "generate_assets", 100),  # services/asset_gen/generator.py
+    # Spec 0030. 20: past the check's 15 min claim. A failed run sets its own next try, which
+    # check_due honours, so this re-triggers only a video that is due.
+    (VideoState.ORIGINALITY_PASSED, fact_check.check_due, "script_gen", "check_facts", 20),  # services/script_gen/facts.py
+    (VideoState.ORIGINALITY_PASSED, fact_check.narration_ready, "asset_gen", "generate_assets", 100),  # services/asset_gen/generator.py
     (VideoState.ASSETS_READY, None, "assembler", "assemble_video", 100),  # services/assembler/renderer.py
     (
         VideoState.ASSEMBLED,
@@ -698,7 +727,8 @@ async def self_heal_pipeline(ctx) -> None:
                 new_count,
                 function_name,
             )
-            if new_count >= STALE_ALERT_THRESHOLD:
+            # The fact check has its own single message after 24 hours (spec 0030).
+            if new_count >= STALE_ALERT_THRESHOLD and function_name != "check_facts":
                 await notify_telegram(
                     f"YTSystem self-heal: video {video_id} stuck in {state.value} for "
                     f"{new_count} consecutive retries ({function_name}). This is past "
@@ -711,6 +741,7 @@ async def self_heal_pipeline(ctx) -> None:
 
         await _retry_blocked_script(session, now)
         await _release_stranded(session, now)
+        await _alert_unchecked_facts(session, now)
 
     # Start every active channel's next video when it has room, every tick
     # (spec 0011). The event points (a video reaching review, a gate or the

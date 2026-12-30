@@ -91,10 +91,11 @@ def test_it_is_loud_rather_than_quietly_self_healing():
 
 # ── routing by position, not by state ─────────────────────────────────────
 
-def _video(state, *, score=None, thumb=None, metadata=None):
+def _video(state, *, score=None, thumb=None, metadata=None, facts=None):
     import types
     return types.SimpleNamespace(
-        state=state, vidpulse_score=score, thumbnail_path=thumb, metadata_description=metadata
+        state=state, vidpulse_score=score, thumbnail_path=thumb, metadata_description=metadata,
+        fact_check=facts, assets_manifest=None,
     )
 
 
@@ -130,10 +131,12 @@ def test_the_earlier_states_each_have_one_owner():
     for state, queue in [
         (VideoState.IDEA, "script_gen"),
         (VideoState.SCRIPTED, "originality_gate"),
-        (VideoState.ORIGINALITY_PASSED, "asset_gen"),
+        (VideoState.ORIGINALITY_PASSED, "script_gen"),  # spec 0030: the fact check comes first
         (VideoState.ASSETS_READY, "assembler"),
     ]:
         assert _owning_stage(_video(state))[0] == queue
+    checked = _video(VideoState.ORIGINALITY_PASSED, facts={"status": "passed"})
+    assert _owning_stage(checked) == ("asset_gen", "generate_assets")
 
 
 def test_the_unclaimable_case_clears_the_field_that_blocks_it():

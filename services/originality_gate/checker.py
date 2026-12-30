@@ -18,10 +18,12 @@ should be revisited once more real scripts exist.
 
 import logging
 import uuid
+from datetime import datetime, timezone
 from functools import lru_cache
 
 from sqlalchemy import select
 
+from shared import fact_check
 from shared.db import claim_oldest_video, get_session
 from shared.models import StateTransition, Video, VideoState
 from shared.queue import enqueue_up_to, trigger_idea_gen_if_room
@@ -110,6 +112,8 @@ async def run_originality_gate() -> dict | None:
         # 70 min apart - never passed on 2026-12-08: the collision is at the
         # concept level, and each rewrite cost two Claude requests.
         video.state = VideoState.ORIGINALITY_PASSED if passed else VideoState.REJECTED
+        if passed and video.fact_check is None and video.assets_manifest is None:
+            video.fact_check = fact_check.start(datetime.now(timezone.utc))  # spec 0030: the 24 h count from here
 
         session.add(
             StateTransition(
@@ -134,10 +138,9 @@ async def run_originality_gate() -> dict | None:
         if passed:
             # Chained immediately - see script_gen's identical comment for
             # why (2026-08-23). enqueue_up_to (2026-08-24): sweeps up
-            # backlog too - see shared/queue.py's docstring. asset_gen is
-            # mostly outbound API calls (Pixabay/Kie.ai/ElevenLabs/vision),
-            # not local CPU, so a higher cap is safe.
-            await enqueue_up_to("generate_assets", "asset_gen", 4, Video.state == VideoState.ORIGINALITY_PASSED)
+            # backlog too - see shared/queue.py's docstring. Spec 0030: the
+            # fact check stands between this gate and narration.
+            await enqueue_up_to("check_facts", "script_gen", 1, fact_check.check_due())
         return {
             "video_id": str(video.id),
             "originality_score": originality_score,
