@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from services.script_gen import facts
 from shared import fact_check as FC
-from shared.llm_client import SEARCHED
+from shared.llm_client import SEARCHED, ClaudeCodeInvalidAnswer, ClaudeCodeTemporary
 from shared.models import Channel, PublishedVideo, StateTransition, Video, VideoState
 
 URL = "https://investor.example/q3"
@@ -221,6 +221,36 @@ async def test_unusable_answers_end_in_a_rejection(env):
     last = await env.run()
     video = await env.get()
     assert last.calls == [] and video.state == VideoState.REJECTED and env.replaced == [video.channel_id]
+
+
+async def test_an_answer_without_the_asked_shape_counts(env):
+    # Review round 2, L-8: answered, so it counts; a time-out does not.
+    await env.add()
+    await env.run(ClaudeCodeInvalidAnswer("no structured output"))
+    assert (await env.get()).fact_check["requests"] == 1
+    await env.change(fact_check={**(await env.get()).fact_check, "next_try_at": None})
+    await env.run(ClaudeCodeTemporary("time-out"))
+    assert (await env.get()).fact_check["requests"] == 1
+
+
+async def test_a_wrong_sentence_taken_out_needs_no_recheck(env):
+    await env.add(shorts_segment="Why does it spend so much? The full video explains why.")
+    await env.run(checked(WRONG), {"correctable": True, "reason": "", "replacements": [{"old": OLD, "new": ""}]})
+    assert OLD not in (await env.get()).script
+    await env.change(state=VideoState.ORIGINALITY_PASSED)
+    claude = await env.run()
+    video = await env.get()
+    assert claude.calls == [] and video.fact_check["status"] == FC.PASSED and env.jobs[-1] == "generate_assets"
+
+
+async def test_the_recheck_gets_the_finding_and_lists_what_it_skips(env):
+    await env.add(shorts_segment="The guide was 115 billion dollars. The full video explains why.")
+    await env.run(checked(WRONG), FIXED)
+    await env.change(state=VideoState.ORIGINALITY_PASSED)
+    claude = await env.run(checked(claim("supported", NEW)))
+    assert "What the first check found wrong" in claude.calls[0][0] and "The guide was 115" in claude.calls[0][0]
+    [skipped] = FC.card(await env.get())["not_found"]
+    assert skipped["quote"] == "The guide was 115 billion dollars." and skipped["note"]
 
 
 async def test_no_correction_without_a_request_left_to_check_it(env):

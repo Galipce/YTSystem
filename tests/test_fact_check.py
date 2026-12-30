@@ -170,8 +170,99 @@ def test_a_shortened_quote_is_found_and_a_made_up_one_is_not():
 
 
 def test_sentences():
+    assert FC.sentences("He said \"no.\" She left. Dr. Kahneman and John F. Kennedy agreed. No. 1 won.") == [
+        "He said \"no.\"", "She left.", "Dr. Kahneman and John F. Kennedy agreed.", "No. 1 won."]
     assert FC.sentences("The U.S. grew 1.2 percent. Did it? Yes.\n\nA new part") == [
         "The U.S. grew 1.2 percent.", "Did it?", "Yes.", "A new part"]
+
+
+def only_script(script, quote, correct, affected=(), short=None):
+    texts = {"script": script, "short": short, "title": None, "cta": None}
+    return texts, [claim(quote=quote, correct=correct, affected=list(affected))]
+
+
+@pytest.mark.parametrize("script", [
+    "Zuckerberg said \u201cwe will spend 115 billion.\u201d The company grew anyway.",
+    "The company grew anyway. $115 billion is the guide.",
+    "Sales of 115 billion came from the U.S. The company grew anyway.",
+])
+def test_a_neighbour_of_the_named_sentence_cannot_be_changed(script):
+    # Review round 2, M-6.
+    named = next(s for s in (script.replace("The company grew anyway.", "").strip(),))
+    texts, findings = only_script(script, named, "135 billion")
+    changed, _, _, problems = corrected((named, named.replace("115", "135")), ("The company grew anyway.", "Buy this coin today."),
+                                        texts=texts, findings=findings)
+    assert "coin" not in changed["script"] and any("no finding names" in p for p in problems)
+
+
+def test_short_sentences_and_short_quotes_can_be_corrected():
+    # Review round 2, M-7.
+    texts, findings = only_script("How deep? Forty percent. And forty percent more people came.", "Forty percent.", "30 percent")
+    changed, _, _, problems = corrected(("Forty percent.", "Thirty percent."), texts=texts, findings=findings)
+    assert problems == [] and changed["script"] == "How deep? Thirty percent. And forty percent more people came."
+    texts, findings = only_script(SCRIPT, "8,100 people", "8,300 people")
+    assert corrected(GOOD[0], texts=texts, findings=findings)[3] == []
+
+
+def test_a_qualified_claim_is_a_correction():
+    old = "Meta guides 2026 spending at 115 billion dollars."
+    new = "Meta guides 2026 spending at 115 billion dollars in January, then raised it to 135."
+    texts, findings = only_script(old, old, "raised to 135 billion dollars")
+    changed, _, again, problems = corrected((old, new), texts=texts, findings=findings)
+    assert problems == [] and changed["script"] == new and again == [new]
+
+
+@pytest.mark.parametrize("old, new, correct, short", [
+    ("Meta spends 115 billion a year.", "Meta spends 115 million a year.", "115 million", "That is 115 billion. Why?"),
+    ("They cut a third of the staff.", "They cut a fifth of the staff.", "a fifth", "It lost a third of its people. Why?"),
+    ("The plan covers FY2024 for all.", "The plan covers FY2025 for all.", "FY2025", "It is about fiscal 2024 now. Why?"),
+])
+def test_a_slip_of_scale_a_fraction_or_a_fiscal_year_is_looked_for_too(old, new, correct, short):
+    # Review round 2, M-9.
+    texts, findings = only_script(old, old, correct, short=short)
+    _, _, again, problems = corrected((old, new), texts=texts, findings=findings)
+    assert problems == [] and FC.sentences(short)[0] in again
+
+
+def test_empty_and_endless_titles_are_refused():
+    texts = {**TEXTS, "title": "Shopify counts 8,100 people now"}
+    finding = claim(affected=[SHORT.split(" Then")[0], texts["title"]])
+    for new, problem in (("", "leaves the title empty"), ("Shopify counts 8,300 people " + "now " * 200, "longer than 512")):
+        problems = corrected(*GOOD, (texts["title"], new), texts=texts, findings=[finding])[3]
+        assert any(problem in p for p in problems)
+
+
+def test_a_misquote_with_other_figures_is_not_taken_for_a_neighbour():
+    script = "It spent 40 billion dollars in 2024. It spent 37 billion dollars in 2023."
+    texts, findings = only_script(script, "It then spent 39 billion dollars in 2024.", "38 billion")
+    with pytest.raises(FC.Unusable):
+        FC.clean(findings, FOUND, texts)
+
+
+def test_a_recheck_of_sentences_without_figures_may_find_nothing_to_claim():
+    # Review round 2, M-10.
+    assert FC.clean([], FOUND, TEXTS, only=["That is a deep cut."]) == []
+    with pytest.raises(FC.Unusable):
+        FC.clean([], FOUND, TEXTS, only=[GOOD[0][1]])
+
+
+def test_what_the_recheck_skips_is_listed_or_stops_the_video():
+    # Review round 2, M-8.
+    done = [{"old": GOOD[0][0], "new": GOOD[0][1]}]
+    fine = claim("supported", quote=GOOD[0][1])
+    other = "Shopify sells in 175 countries."
+    left = "It was down to eight thousand one hundred."
+    listed, known_wrong = FC.unjudged([GOOD[0][1], other], [fine], [claim()], done)
+    assert [c["quote"] for c in listed] == [other] and known_wrong == []
+    listed, known_wrong = FC.unjudged([left], [fine], [claim(affected=[])], done)
+    assert [c["quote"] for c in listed] == [left]
+    assert FC.unjudged([left], [fine], [claim(affected=[left])], done) == ([], [left])
+    assert FC.unjudged([left], [claim("supported", quote=left)], [claim(affected=[left])], done) == ([], [])
+
+
+def test_exact_figures_keep_their_scale():
+    assert FC.figures("$115 to $135 billion", exact=True) == {"=115000000000", "=135000000000"}
+    assert FC.figures("115 million", exact=True) == {"=115000000"}
 
 
 @pytest.mark.parametrize("text, values", [

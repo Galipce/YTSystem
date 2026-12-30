@@ -5,6 +5,7 @@ sentence, what the source says and which other sentences rest on it.
   `new` is what stands in its place. Change nothing that no finding names.
 - One replacement per sentence: when several findings touch it, the one replacement settles them all.
 - Every sentence a finding quotes must be replaced, and every affected sentence that is no longer true.
+- `new` may be empty when the sentence has to go; the Short and the title never end up empty.
 - Use only figures from the finding, written as the finding writes them, or figures already in the old
   sentence. If a calculation no longer holds and the finding gives no new result, take the calculation out.
 - Keep the voice, the length and the place in the story. Do not mention a correction or a fact check.

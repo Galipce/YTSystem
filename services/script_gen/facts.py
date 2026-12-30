@@ -61,18 +61,23 @@ def _show(texts: dict) -> str:
     return "\n\n".join(f"## {heading}\n\n{texts.get(name) or '(none)'}" for name, heading in _HEADINGS.items()) + "\n"
 
 
-def _check_request(texts: dict, today: datetime, only: list[str] | None = None) -> str:
+def _list(findings: list[dict]) -> str:
+    keys = ("quote", "claim", "verdict", "correct", "publisher", "date", "affected")
+    return f"```json\n{json.dumps([{k: f[k] for k in keys} for f in findings], ensure_ascii=False, indent=1)}\n```"
+
+
+def _check_request(texts: dict, today: datetime, only: list[str] | None = None, findings: list[dict] | None = None) -> str:
     focus = ""
     if only:
         focus = ("## Check only these sentences\n\nThey were just changed or rest on a changed one; the rest was "
-                 "checked before.\n\n" + "\n".join(f"- {s}" for s in only) + "\n\n")
+                 "checked before. Give at least one claim for every one of them that holds a figure.\n\n"
+                 + "\n".join(f"- {s}" for s in only)
+                 + f"\n\n## What the first check found wrong\n\n{_list(findings or [])}\n\n")
     return f"Today is {today:%Y-%m-%d}; the video is published within days.\n\n{focus}{_show(texts)}"
 
 
 def _correct_request(texts: dict, findings: list[dict]) -> str:
-    keys = ("quote", "claim", "verdict", "correct", "publisher", "date", "affected")
-    listed = json.dumps([{k: f[k] for k in keys} for f in findings], ensure_ascii=False, indent=1)
-    return f"## Findings\n\n```json\n{listed}\n```\n\n{_show(texts)}"
+    return f"## Findings\n\n{_list(findings)}\n\n{_show(texts)}"
 
 
 class NoRequestLeft(Exception):
@@ -84,22 +89,46 @@ def _need(data: dict, count: int, why: str) -> None:
         raise NoRequestLeft(f"{data['requests']} of {FC.MAX_REQUESTS} requests used, none left {why}")
 
 
+async def _ask(client, data: dict | None, **request) -> dict:
+    """One attempt, counted when it was answered - also when the answer has no usable shape."""
+    try:
+        answer = await client.generate_json(effort="medium", time_limit_s=TIME_LIMIT_S, attempts=1, **request)
+    except ValueError as exc:  # llm_client: answered, but not in the shape asked for
+        if data is not None:
+            data["requests"] += 1
+        raise FC.Unusable(str(exc)) from exc
+    if data is not None:
+        data["requests"] += 1
+    return answer
+
+
 async def check(client, texts: dict, now: datetime, only: list[str] | None = None, data: dict | None = None) -> list[dict]:
     """One request; the claims with the verdicts code can stand behind."""
-    answer = await client.generate_json(
-        prompt=_check_request(texts, now, only), schema=CHECK_SCHEMA, system=_prompt("check_v1.md"),
-        effort="medium", time_limit_s=TIME_LIMIT_S, web_search=True, attempts=1)
-    if data is not None:
-        data["requests"] += 1  # answered, whatever the answer is worth
-    return FC.clean(answer.get("claims"), answer.get(SEARCHED) or [], texts)
+    answer = await _ask(client, data, prompt=_check_request(texts, now, only, (data or {}).get("findings")),
+                        schema=CHECK_SCHEMA, system=_prompt("check_v1.md"), web_search=True)
+    return FC.clean(answer.get("claims"), answer.get(SEARCHED) or [], texts, only)
 
 
 async def correct(client, texts: dict, findings: list[dict], data: dict):
-    answer = await client.generate_json(
-        prompt=_correct_request(texts, findings), schema=CORRECT_SCHEMA, system=_prompt("correct_v1.md"),
-        effort="medium", time_limit_s=TIME_LIMIT_S, attempts=1)
-    data["requests"] += 1
+    answer = await _ask(client, data, prompt=_correct_request(texts, findings), schema=CORRECT_SCHEMA,
+                        system=_prompt("correct_v1.md"))
     return FC.apply_correction(answer, findings, texts)
+
+
+async def _recheck(client, texts: dict, now: datetime, data: dict) -> tuple[str, str]:
+    """(outcome, reason) for a corrected script. Nothing left to ask about - the wrong sentence was
+    taken out and nothing rests on it - needs no request."""
+    again = []
+    if data["changed"]:
+        _need(data, 1, "to check the correction")
+        again = await check(client, texts, now, only=data["changed"], data=data)
+    listed, known_wrong = FC.unjudged(data["changed"], again, data["findings"], data["corrections"])
+    data["claims"] = FC.merge_recheck(data["claims"], again + listed, texts)
+    if FC.wrong(again):
+        return FC.REJECTED, f"still wrong after the correction - {_describe(FC.wrong(again))}"
+    if known_wrong:
+        return FC.REJECTED, f"still holds a corrected figure - {'; '.join(repr(s[:160]) for s in known_wrong)}"
+    return FC.PASSED, f"corrected and checked again: {_counts(data['claims'])}"
 
 
 def _describe(claims: list[dict]) -> str:
@@ -132,13 +161,7 @@ async def run_fact_check() -> str | None:
     new_texts = texts
     try:
         if data["status"] == FC.CORRECTED:
-            _need(data, 1, "to check the correction")
-            again = await check(client, texts, now, only=data["changed"], data=data)
-            data["claims"] = FC.merge_recheck(data["claims"], again, texts)
-            if FC.wrong(again):
-                outcome, reason = FC.REJECTED, f"still wrong after the correction - {_describe(FC.wrong(again))}"
-            else:
-                outcome, reason = FC.PASSED, f"corrected and checked again: {_counts(data['claims'])}"
+            outcome, reason = await _recheck(client, texts, now, data)
         else:
             # A run that failed after the check keeps its claims: only the correction is asked again.
             if not data["claims"]:
@@ -158,7 +181,7 @@ async def run_fact_check() -> str | None:
                     reason = f"{_describe(findings)} - correction refused: {'; '.join(problems)}"
                 else:
                     outcome, reason = FC.CORRECTED, _describe(findings)
-                    data.update(corrections=done, changed=again, since=FC.stamp(now))
+                    data.update(findings=findings, corrections=done, changed=again, since=FC.stamp(now))
     except NoRequestLeft as exc:
         outcome, reason = FC.REJECTED, str(exc)
     except Exception as exc:  # any provider, limit or answer problem: wait and try again

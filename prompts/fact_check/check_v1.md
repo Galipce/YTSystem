@@ -20,7 +20,7 @@ Verdicts:
 - `not_found`: no source settles it. Say this freely; it is an honest answer.
 
 For each claim give:
-- `quote`: the script's own sentence, copied word for word.
+- `quote`: the script's own whole sentence, copied word for word.
 - `claim`: what is claimed, in a few words.
 - `verdict`.
 - `correct`: for `contradicted` and `outdated`, what the source says, with its figures written the way a

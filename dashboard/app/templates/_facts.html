@@ -11,7 +11,7 @@
   <p>{{ facts.supported|length }} supported · {{ facts.not_found|length }} not found · {{ facts.corrections|length }} corrected</p>
   {% if facts.not_found %}
   <h4>Not found - no source settles these</h4>
-  <ul>{% for c in facts.not_found %}<li>{{ c.quote }}</li>{% endfor %}</ul>
+  <ul>{% for c in facts.not_found %}<li>{{ c.quote }}{% if c.note %} <span class="hint">({{ c.note }})</span>{% endif %}</li>{% endfor %}</ul>
   {% endif %}
   {% if facts.corrections %}
   <h4>Corrected</h4>
