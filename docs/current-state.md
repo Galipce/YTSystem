@@ -82,6 +82,9 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 
 **Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
 channel hygiene)** - home server:
+**Done from the branch on 2026-12-17. Do not deploy `master` until specs 0027 and 0028 are merged too:**
+production is at migration 0040 (spec 0028), which a `master` with only 0024 does not know, and it would
+go back to older prompts. The steps below are the record of that deploy.
 1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
    dashboard and every image that reads `shared/`).
 2. **No upload from here until step 4a:** do not press Upload on `/videos` (uploads run only from
@@ -145,13 +148,14 @@ channel hygiene)** - home server:
       shared.title_rules import template_shape as t; [print(repr(x), '->', t(x)) for x in
       sys.stdin.read().splitlines() if x]"`. If the query does not show exactly the four titles
       the spec means, name them by hand and run them through the same check.
-   b. AC-2 and AC-6b, once the first 5 Delta Ledger long-form scripts exist after the deploy:
+   b. AC-2 and AC-6b, on the first 5 Delta Ledger long-form scripts finished after the spec 0028 deploy
+      (2026-12-24 19:55 UTC, plan 0024 A-7; the query needs `and v.created_at > '2026-12-24 19:55'`):
       `docker compose exec -T postgres psql -U <user> -d <db> -c "select v.id, v.search_term,
       v.metadata_titles, left(v.script, 600) from videos v join channels c on c.id = v.channel_id
       where c.slug = 'delta_ledger' and v.search_term is not null and v.script is not null order
       by v.created_at limit 5"`. Per video, record: the term is a company, product or event name
-      (AC-2); within the script's first 75 words the actor's claim and the figure that tests it
-      both appear (AC-6b).
+      (AC-2); within the script's first 75 words the actor's claim appears with a figure that is
+      its own or tests it, or the script says it came with zero figures (AC-6b, A-7).
 **Deploy note, spec 0025 (one thumbnail per video, five designs in rotation)** - home server:
 1. Before the deploy (CB-6): render the samples of the two experimental designs per channel from a
    checkout of the branch, as in the 0023 note below (`python -m scripts.thumbnail_samples --out /out
