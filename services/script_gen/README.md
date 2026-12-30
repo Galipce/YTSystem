@@ -31,3 +31,8 @@ Run locally: `docker compose up script_gen`
 Spec 0028: the answer also names the sentence carrying each Story Diamond corner (value, emotion,
 curiosity, proof); `shared/story_diamond.py` looks them up in the script and the history line says
 what is missing. A missing corner never causes a rewrite or a rejection by itself.
+
+Spec 0030 (BR-26): the same worker runs `check_facts` (`facts.py`, rules in `shared/fact_check.py`, prompts in
+`prompts/fact_check/`) after the originality gate: the script, the Short, the title drawn on screen and the
+closing line are checked with a web search, corrected once and checked again. Nothing is narrated before it
+is finished.

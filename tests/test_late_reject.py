@@ -158,6 +158,21 @@ async def test_an_approved_video_uploads_and_its_claim_ends(env):
     assert video.state == VideoState.UPLOADED and video.claimed_at is None
 
 
+@pytest.mark.parametrize("upload", ["upload_video_by_id", "upload_shorts_by_id"])
+async def test_a_failed_upload_can_be_rejected_at_once(env, monkeypatch, upload):
+    await env.add()
+
+    async def dead(self, data, metadata):
+        assert (await env.get()).claimed_at is not None  # marked while it runs
+        raise RuntimeError("invalid_grant")
+
+    monkeypatch.setattr(uploader.YouTubeClient, "upload_video", dead)
+    with pytest.raises(RuntimeError):
+        await getattr(uploader, upload)(env.id)
+    assert (await env.get()).claimed_at is None
+    assert "msg" in await env.reject()
+
+
 # --- the pages -------------------------------------------------------------------------------
 
 

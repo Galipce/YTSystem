@@ -12,7 +12,7 @@ from sqlalchemy import String, cast, select
 
 from services.script_gen.facts import check
 from shared.db import get_session
-from shared.fact_check import wrong
+from shared.fact_check import TEXTS, wrong
 from shared.llm_client import LLMClient
 from shared.models import Video
 
@@ -21,7 +21,7 @@ async def main(prefixes: list[str]) -> None:
     for prefix in prefixes:
         async with get_session() as session:
             video = (await session.execute(select(Video).where(cast(Video.id, String).like(f"{prefix}%")))).scalars().one()
-        claims = await check(LLMClient(), video.script, video.shorts_segment, datetime.now(timezone.utc))
+        claims = await check(LLMClient(), {k: getattr(video, c) for k, c in TEXTS.items()}, datetime.now(timezone.utc))
         print(f"\n== {video.title} - {len(claims)} claims, {len(wrong(claims))} wrong")
         for c in claims:
             print(f"[{c['verdict']}] {c['quote']}")

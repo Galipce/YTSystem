@@ -341,8 +341,8 @@ async def _release_stranded(session, now: datetime) -> None:
             Video.updated_at < stuck_before,
         )
     )).scalars().all()
-    # Spec 0030: a video waiting for its fact check's next try is not stranded.
-    rows = [v for v in rows if not fact_check.waiting_for_next_try(v, now)]
+    # Spec 0030: STALE_CHECKS starts the fact check again and its own message reports it.
+    rows = [v for v in rows if not fact_check.pending(v)]
     if not rows:
         return
 
@@ -404,17 +404,18 @@ async def _alert_unchecked_facts(session, now: datetime) -> None:
         .join(Channel, Video.channel_id == Channel.id)
         .where(Channel.status == "active", Video.state == VideoState.ORIGINALITY_PASSED, Video.fact_check.is_not(None))
     )).scalars().all()
-    due = [v for v in rows if fact_check.alert_due(v, now)]
-    for video in due:
-        video.fact_check = {**video.fact_check, "alerted": True}
-    if not due:
-        return
-    await session.commit()
-    for video in due:
-        await notify_telegram(
+    for video in [v for v in rows if fact_check.alert_due(v, now)]:
+        sent = await notify_telegram(
             f"⚠️ YTSystem: the facts of {video.title!r} could not be checked for 24 hours. It waits and is "
             f"tried again; nothing is recorded. Last problem: {video.fact_check.get('reason') or 'no run yet'}"
         )
+        if not sent:
+            continue  # the next sweep sends it
+        # Read again under a lock: the check may have saved a result meanwhile.
+        fresh = await session.get(Video, video.id, with_for_update=True, populate_existing=True)
+        if fact_check.pending(fresh):
+            fresh.fact_check = {**fresh.fact_check, "alerted": True}
+        await session.commit()
 
 
 STALE_CHECKS = [

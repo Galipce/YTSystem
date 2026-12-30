@@ -219,12 +219,13 @@ better place, one spec at a time.
   (`measurement_windows`), and again after spec 0028's deploy (the latest `start` counts); the scorecard states the restart and shows each long-form video's share
   still watching at 30 seconds and the channel median.
 - **BR-26 Fact check (spec 0030), both channels:** after the originality gate and before narration every
-  script (and its Short) is checked by a separate request that searches the web. Each figure, date, quote,
+  script (with its Short, the title drawn on screen and the closing line) is checked by a separate request that searches the web. Each figure, date, quote,
   named event, study result and claim presented as current is "supported", "contradicted", "outdated" or
   "not found"; a verdict without an address the search returned counts as "not found". Contradicted and
   outdated claims are corrected once - only the sentences the findings name, with figures from the finding -
-  then the script passes the format rules and the originality gate again and the changed sentences are
-  checked again; still wrong or not correctable = `REJECTED` and replaced (BR-20). "Not found" is listed on
+  then the script passes the format rules and the originality gate again, and the changed sentences with all
+  that rests on them are checked again; still wrong, not correctable or no result within 3 answered requests
+  = `REJECTED` and replaced (BR-20). "Not found" is listed on
   the review card and stops nothing. At most 3 answered requests per script. A check that cannot run waits
   (30 minutes, 1, 2, then every 4 hours), sends one Telegram message after 24 hours and never lets the
   script through unchecked.

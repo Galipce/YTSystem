@@ -413,6 +413,21 @@ async def _mark_uploading(video_id, allowed: tuple[VideoState, ...]) -> None:
         _require_state(await session.get(Video, video_id), allowed)
 
 
+async def _send(client: YouTubeClient, video_id, allowed: tuple[VideoState, ...], data: bytes, metadata: dict) -> str:
+    """The upload itself, marked while it runs; a failed one gives the video back at once."""
+    try:
+        await _mark_uploading(video_id, allowed)
+        return await client.upload_video(data, metadata)
+    except Exception:
+        try:
+            async with get_session() as session:
+                (await session.get(Video, video_id)).claimed_at = None
+                await session.commit()
+        except Exception:
+            logger.exception("uploader: the upload mark of %s was not cleared - it ends after 30 minutes", video_id)
+        raise
+
+
 async def upload_video_by_id(video_id) -> str:
     """Uploads an approved video's long-form cut (spec 0030: any other state is refused here, not
     only by the callers)."""
@@ -442,8 +457,7 @@ async def upload_video_by_id(video_id) -> str:
         sub_niche = video.sub_niche
 
     client = YouTubeClient(channel)
-    await _mark_uploading(video_id, LONG_FORM_STATES)
-    youtube_video_id = await client.upload_video(video_bytes, metadata)
+    youtube_video_id = await _send(client, video_id, LONG_FORM_STATES, video_bytes, metadata)
 
     # Commit the real, now-irreversible upload before attempting
     # anything else - a later failure (e.g. the thumbnail call) must
@@ -517,8 +531,7 @@ async def upload_shorts_by_id(video_id) -> str:
         metadata = _build_shorts_metadata(video, channel, _format_publish_at(publish_at_dt))
 
     client = YouTubeClient(channel)
-    await _mark_uploading(video_id, SHORT_STATES)
-    shorts_youtube_video_id = await client.upload_video(shorts_bytes, metadata)
+    shorts_youtube_video_id = await _send(client, video_id, SHORT_STATES, shorts_bytes, metadata)
 
     async with get_session() as session:
         video = await session.get(Video, video_id)

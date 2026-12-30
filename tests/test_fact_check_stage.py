@@ -184,7 +184,7 @@ async def test_no_narration_without_a_finished_check(env):
     assert "claim_oldest_video(session, fact_check.narration_ready()" in inspect.getsource(asset_gen.run_asset_gen)
 
 
-@pytest.mark.parametrize("failure", [RuntimeError("allowance used up"), {"claims": [], SEARCHED: []}])
+@pytest@pytest.mark.parametrize("failure", [RuntimeError("allowance used up"), {"claims": [], SEARCHED: []}])
 async def test_a_failed_run_waits_and_is_tried_again(env, failure):
     await env.add()
     await env.run(failure)
@@ -193,7 +193,7 @@ async def test_a_failed_run_waits_and_is_tried_again(env, failure):
     assert video.fact_check["status"] == FC.WAITING and video.claimed_at is None
     now = datetime.now(timezone.utc)
     assert not await env.matches(FC.check_due(now)) and not await env.matches(FC.narration_ready())
-    assert FC.waiting_for_next_try(video, now)
+    assert FC.pending(video)
     assert await env.matches(FC.check_due(now + timedelta(minutes=31)))
 
 
@@ -208,6 +208,48 @@ async def test_never_more_than_three_requests(env):
     third = await env.run(checked(claim("supported", NEW)))
     assert (await env.get()).fact_check["requests"] == FC.MAX_REQUESTS == 3
     assert all(kwargs["attempts"] == 1 for c in (first, second, third) for _, kwargs in c.calls)
+
+
+async def test_unusable_answers_end_in_a_rejection(env):
+    # Review round 1, M-2: they are answered requests, so they count and do not go on for ever.
+    await env.add()
+    nothing = {"claims": [], SEARCHED: []}
+    for _ in range(FC.MAX_REQUESTS):
+        await env.run(nothing)
+        assert (await env.get()).state == VideoState.ORIGINALITY_PASSED
+        await env.change(fact_check={**(await env.get()).fact_check, "next_try_at": None})
+    last = await env.run()
+    video = await env.get()
+    assert last.calls == [] and video.state == VideoState.REJECTED and env.replaced == [video.channel_id]
+
+
+async def test_no_correction_without_a_request_left_to_check_it(env):
+    await env.add()
+    await env.run({"claims": [], SEARCHED: []})
+    await env.change(fact_check={**(await env.get()).fact_check, "next_try_at": None})
+    claude = await env.run(checked(WRONG))
+    assert len(claude.calls) == 1 and (await env.get()).state == VideoState.REJECTED
+
+
+async def test_the_recheck_never_drops_a_contradiction_elsewhere(env):
+    # Review round 1, H-4.
+    await env.add()
+    await env.run(checked(WRONG), FIXED)
+    await env.change(state=VideoState.ORIGINALITY_PASSED)
+    other = "Meta spends 40 billion dollars a year."
+    await env.run(checked(claim("supported", NEW), claim("contradicted", other, "37 billion dollars")))
+    assert (await env.get()).state == VideoState.REJECTED and other in (await env.reasons())[-1]
+
+
+async def test_the_title_and_the_closing_line_are_checked_and_corrected(env):
+    await env.add(title="Meta Capex Is 115 Billion Dollars", cta_line=OLD)
+    wrong = {**WRONG, "affected": ["Meta Capex Is 115 Billion Dollars"]}
+    fixed = {**FIXED, "replacements": FIXED["replacements"] + [
+        {"old": "Meta Capex Is 115 Billion Dollars", "new": "Meta Capex Is 135 Billion Dollars"}]}
+    claude = await env.run(checked(wrong), fixed)
+    assert "Meta Capex Is 115" in claude.calls[0][0] and "Closing line" in claude.calls[0][0]
+    video = await env.get()
+    assert video.title == "Meta Capex Is 135 Billion Dollars" and video.cta_line == NEW
 
 
 async def test_a_corrected_script_passes_format_and_originality_again(env, monkeypatch):
@@ -245,8 +287,12 @@ async def test_one_message_after_24_hours(env, monkeypatch):
 
     sent = []
 
+    up = [False]
+
     async def notify(text):
-        sent.append(text)
+        if up[0]:
+            sent.append(text)
+        return up[0]
 
     monkeypatch.setattr(scheduler, "notify_telegram", notify)
     now = datetime.now(timezone.utc)
@@ -258,9 +304,16 @@ async def test_one_message_after_24_hours(env, monkeypatch):
 
     await tick(now)
     assert sent == []
-    await tick(now + timedelta(minutes=11))
+    await tick(now + timedelta(minutes=11))  # Telegram does not answer: sent by the next sweep
+    up[0] = True
+    await tick(now + timedelta(minutes=21))
     await tick(now + timedelta(hours=5))
     assert len(sent) == 1 and "could not be checked for 24 hours" in sent[0]
     await env.run(RuntimeError("still down"))  # a later failed run keeps the mark
     await tick(now + timedelta(hours=9))
+    assert len(sent) == 1
+    await env.change(fact_check={**(await env.get()).fact_check, "next_try_at": None})
+    await env.run(checked(WRONG), FIXED)  # and so does a correction
+    await env.change(state=VideoState.ORIGINALITY_PASSED)
+    await tick(now + timedelta(days=3))
     assert len(sent) == 1

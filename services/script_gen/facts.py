@@ -54,35 +54,52 @@ def _prompt(name: str) -> str:
     return (PROMPTS / name).read_text(encoding="utf-8")
 
 
-def _check_request(script: str, short: str | None, today: datetime, only: list[str] | None = None) -> str:
+_HEADINGS = {"script": "Script", "short": "Short", "title": "Title drawn on screen", "cta": "Closing line, spoken last"}
+
+
+def _show(texts: dict) -> str:
+    return "\n\n".join(f"## {heading}\n\n{texts.get(name) or '(none)'}" for name, heading in _HEADINGS.items()) + "\n"
+
+
+def _check_request(texts: dict, today: datetime, only: list[str] | None = None) -> str:
     focus = ""
     if only:
-        focus = ("## Check only these sentences\n\nThey were just changed; the rest was checked before.\n\n"
-                 + "\n".join(f"- {s}" for s in only) + "\n\n")
-    return (f"Today is {today:%Y-%m-%d}; the video is published within days.\n\n{focus}"
-            f"## Script\n\n{script}\n\n## Short\n\n{short or '(none)'}\n")
+        focus = ("## Check only these sentences\n\nThey were just changed or rest on a changed one; the rest was "
+                 "checked before.\n\n" + "\n".join(f"- {s}" for s in only) + "\n\n")
+    return f"Today is {today:%Y-%m-%d}; the video is published within days.\n\n{focus}{_show(texts)}"
 
 
-def _correct_request(script: str, short: str | None, findings: list[dict]) -> str:
+def _correct_request(texts: dict, findings: list[dict]) -> str:
     keys = ("quote", "claim", "verdict", "correct", "publisher", "date", "affected")
     listed = json.dumps([{k: f[k] for k in keys} for f in findings], ensure_ascii=False, indent=1)
-    return (f"## Findings\n\n```json\n{listed}\n```\n\n"
-            f"## Script\n\n{script}\n\n## Short\n\n{short or '(none)'}\n")
+    return f"## Findings\n\n```json\n{listed}\n```\n\n{_show(texts)}"
 
 
-async def check(client, script: str, short: str | None, now: datetime, only: list[str] | None = None) -> list[dict]:
+class NoRequestLeft(Exception):
+    """The script used its answered requests without reaching a result: it is replaced (AC-13)."""
+
+
+def _need(data: dict, count: int, why: str) -> None:
+    if data["requests"] + count > FC.MAX_REQUESTS:
+        raise NoRequestLeft(f"{data['requests']} of {FC.MAX_REQUESTS} requests used, none left {why}")
+
+
+async def check(client, texts: dict, now: datetime, only: list[str] | None = None, data: dict | None = None) -> list[dict]:
     """One request; the claims with the verdicts code can stand behind."""
     answer = await client.generate_json(
-        prompt=_check_request(script, short, now, only), schema=CHECK_SCHEMA, system=_prompt("check_v1.md"),
+        prompt=_check_request(texts, now, only), schema=CHECK_SCHEMA, system=_prompt("check_v1.md"),
         effort="medium", time_limit_s=TIME_LIMIT_S, web_search=True, attempts=1)
-    return FC.clean(answer.get("claims"), answer.get(SEARCHED) or [], "\n".join(only) if only else script, short)
+    if data is not None:
+        data["requests"] += 1  # answered, whatever the answer is worth
+    return FC.clean(answer.get("claims"), answer.get(SEARCHED) or [], texts)
 
 
-async def correct(client, script: str, short: str | None, findings: list[dict]):
+async def correct(client, texts: dict, findings: list[dict], data: dict):
     answer = await client.generate_json(
-        prompt=_correct_request(script, short, findings), schema=CORRECT_SCHEMA, system=_prompt("correct_v1.md"),
+        prompt=_correct_request(texts, findings), schema=CORRECT_SCHEMA, system=_prompt("correct_v1.md"),
         effort="medium", time_limit_s=TIME_LIMIT_S, attempts=1)
-    return FC.apply_correction(answer, findings, script, short)
+    data["requests"] += 1
+    return FC.apply_correction(answer, findings, texts)
 
 
 def _describe(claims: list[dict]) -> str:
@@ -103,7 +120,7 @@ async def run_fact_check() -> str | None:
             return None
         video = await session.get(Video, video_id)
         slug = (await get_channel(session, video.channel_id)).slug
-        script, short = video.script, video.shorts_segment
+        texts = {name: getattr(video, column) for name, column in FC.TEXTS.items()}
         data = {**FC.start(now), **(video.fact_check or {})}
         fmt = F.load_format(slug)
         names = _subject_names(slug, video)
@@ -112,12 +129,12 @@ async def run_fact_check() -> str | None:
 
     client = LLMClient()
     outcome, reason = None, ""
-    new_script, new_short = script, short
+    new_texts = texts
     try:
         if data["status"] == FC.CORRECTED:
-            again = await check(client, script, short, now, only=data["changed"])
-            data["requests"] += 1
-            data["claims"] = FC.merge_recheck(data["claims"], again, script)
+            _need(data, 1, "to check the correction")
+            again = await check(client, texts, now, only=data["changed"], data=data)
+            data["claims"] = FC.merge_recheck(data["claims"], again, texts)
             if FC.wrong(again):
                 outcome, reason = FC.REJECTED, f"still wrong after the correction - {_describe(FC.wrong(again))}"
             else:
@@ -125,45 +142,46 @@ async def run_fact_check() -> str | None:
         else:
             # A run that failed after the check keeps its claims: only the correction is asked again.
             if not data["claims"]:
-                data["claims"] = await check(client, script, short, now)
-                data["requests"] += 1
+                _need(data, 1, "to check the script")
+                data["claims"] = await check(client, texts, now, data=data)
             findings = FC.wrong(data["claims"])
             if not findings:
                 outcome, reason = FC.PASSED, _counts(data["claims"])
             else:
-                new_script, new_short, done, problems = await correct(client, script, short, findings)
-                data["requests"] += 1
+                _need(data, 2, f"to correct it and check the correction - {_describe(findings)}")
+                new_texts, done, again, problems = await correct(client, texts, findings, data)
                 if not problems and fmt is not None:
-                    problems = format_breaks({"script": new_script, "shorts_segment": new_short}, fmt, names,
-                                             concept_names, number_first)
+                    problems = format_breaks({"script": new_texts["script"], "shorts_segment": new_texts["short"]},
+                                             fmt, names, concept_names, number_first)
                 if problems:
                     outcome = FC.REJECTED
                     reason = f"{_describe(findings)} - correction refused: {'; '.join(problems)}"
                 else:
                     outcome, reason = FC.CORRECTED, _describe(findings)
-                    data.update(corrections=done, changed=[c["new"] for c in done], since=FC.stamp(now))
+                    data.update(corrections=done, changed=again, since=FC.stamp(now))
+    except NoRequestLeft as exc:
+        outcome, reason = FC.REJECTED, str(exc)
     except Exception as exc:  # any provider, limit or answer problem: wait and try again
         logger.warning("fact_check: %s not finished: %s", video_id, exc)
         data["tries"] += 1
         data["next_try_at"] = FC.stamp(FC.next_try(data["tries"], _now()))
         data["reason"] = str(exc)[:300]
-    else:
+    if outcome is not None:
         data.update(status=outcome, tries=0, next_try_at=None, reason=reason[:2000])
 
     async with get_session() as session:
-        video = await session.get(Video, video_id)
-        if video.state != VideoState.ORIGINALITY_PASSED or video.script != script:
+        video = await session.get(Video, video_id, with_for_update=True)
+        if video.state != VideoState.ORIGINALITY_PASSED or video.script != texts["script"]:
             logger.warning("fact_check: %s changed during the check - result dropped", video_id)
             return None
         # The scheduler may have sent the 24-hour message meanwhile.
         data["alerted"] = data["alerted"] or bool((video.fact_check or {}).get("alerted"))
-        if outcome == FC.CORRECTED:
-            data["alerted"] = False
         video.fact_check = data
         video.claimed_at = None
         to_state = {FC.CORRECTED: VideoState.SCRIPTED, FC.REJECTED: VideoState.REJECTED}.get(outcome, video.state)
         if outcome == FC.CORRECTED:
-            video.script, video.shorts_segment = new_script, new_short
+            for name, column in FC.TEXTS.items():
+                setattr(video, column, new_texts[name])
             video.originality_score = None
         if outcome is not None:
             session.add(StateTransition(
