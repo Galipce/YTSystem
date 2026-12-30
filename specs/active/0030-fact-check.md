@@ -3,7 +3,7 @@
 - Status: Draft
 - Mode: lite
 - Plan: `specs/plans/0030-plan.md`
-- Self-critique: pending (the owner's answers to the open questions)
+- Self-critique: done
 
 ## Intent
 The owner wants no video with a wrong figure or date to reach YouTube. On 2026-12-31 a manual read
@@ -18,24 +18,31 @@ review. Not done here: correcting videos already published, judging opinions, a 
 ## Requirements
 1. **Every new long-form script is fact-checked** after it passes the format and originality checks
    and before narration. The check lists the script's checkable claims: figures, dates, quotes,
-   named events, study results, and anything presented as current.
+   named events, study results, and anything presented as current. Invented
+   examples marked as such and the writer's own calculations are not claims; the inputs of a
+   calculation are.
 2. **Each claim gets one verdict from a source found during the check**, never from memory:
    *supported*, *contradicted*, *outdated* (true once, since changed) or *not found*. The first
-   three name the source's publisher, address and date.
+   three name the source's publisher, address and date. An outdated verdict needs a source newer than the
+   one the script relies on. When two sources disagree, the primary one (filing, paper, the company's
+   own release) decides; with no primary source the claim is "not found".
 3. **A contradicted or outdated claim is corrected**: the script goes back once with each finding and
    its source; the corrected script passes every existing check again and its changed claims are
    checked again. Still contradicted or outdated: the video is rejected and replaced like any other
-   gate failure.
-4. **A claim that is not found does not reject the video**; it is shown to the owner.
-   [NEEDS CLARIFICATION: should a not-found claim only be shown, or be removed from the script? Recommendation: only shown, because a primary filing is often not searchable; after 20 videos decide on the data.]
+   gate failure. The correction may change only what a finding names, and takes no new figure that has
+   no source in the findings.
+4. **A claim that is not found does not reject the video**; it is shown to the owner. It stays in the script. The
+   rule is looked at again after 20 checked videos (owner, 2026-12-31).
 5. **When the check cannot run** (no search, allowance used up, time-out), the video waits and is
-   tried again; it never passes as checked.
-6. **Both channels.** [NEEDS CLARIFICATION: both channels or Delta Ledger only? Recommendation: both; Mind Patterns quotes studies, years and authors.]
-7. **Shorts** are cut from the checked script and get no check of their own.
+   tried again; it never passes as checked. After 24 hours without a check the owner gets one Telegram
+   message; the video keeps waiting.
+6. **Both channels** are checked (owner, 2026-12-31): Mind Patterns quotes studies, years and authors.
+7. **Shorts** are cut from the checked script and get no check of their own. After a correction the Short's text is
+   corrected with it.
 8. **The owner can reject an approved video that is not on YouTube yet**, with a reason; the next
    video then starts as after any reject. (On 2026-12-31 this needed a manual command.)
-9. **Allowance:** the check uses the existing Claude subscription and its daily request limit.
-   [NEEDS CLARIFICATION: how many extra requests per script? Recommendation: at most 3 (check, correction, re-check); at two scripts a day per channel this is at most 12 of the 100.]
+9. **Allowance:** the check uses the existing Claude subscription and its daily request limit. At most 3
+   extra requests per script: check, correction, re-check (owner, 2026-12-31).
 
 ## User experience
 - Flow: /review → a video's card → "Facts" section → approve or reject. For an approved video:
@@ -55,8 +62,9 @@ review. Not done here: correcting videos already published, judging opinions, a 
   the originality gate rejects late, thumbnails' figures.
 - A format change inside the measurement window: this changes truth, not format, so the window
   does not restart.
-- Split: proposed (a) fact check, (b) late reject.
-  [NEEDS CLARIFICATION: keep as one spec or split? Recommendation: keep as one; (b) is small and is what the owner needs when (a) or a reader finds an error late.]
+- Split: proposed (a) fact check, (b) late reject; kept as one - Galip Badem, 2026-12-31, (b) is small
+  and is what the owner needs when an error is found late. The self-critique's additions
+  bring it to 14 criteria; still one spec.
 
 ## Acceptance criteria
 - [ ] AC-1 — A script with one contradicted figure goes back once with the figure and its source; the
@@ -73,7 +81,10 @@ review. Not done here: correcting videos already published, judging opinions, a 
 - [ ] AC-9 — The review card shows each state listed above, "not checked" included.
 - [ ] AC-10 — An approved, not uploaded video can be rejected with a reason; an uploaded one cannot,
   and an empty reason is refused.
-- [ ] AC-11 — Live: the Shopify and Meta scripts of 2026-12-28 run through the check; the wrong
+- [ ] AC-11 — A figure in the Short that the check corrected in the script is corrected in the Short too.
+- [ ] AC-12 — After 24 hours without a check exactly one Telegram message is sent for the video.
+- [ ] AC-13 — A script costs at most 3 extra Claude requests.
+- [ ] AC-14 — Live: the Shopify and Meta scripts of 2026-12-28 run through the check; the wrong
   headcounts, the wrong date of the cut and the outdated 2026 guide are all found.
 
 ## Definition of Done
