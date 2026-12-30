@@ -141,8 +141,9 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
   date and ends 8 weeks later. Thresholds and the decision rule are unchanged. Videos published
   before the restart are not judged. The scorecard and the week-8 report state the restart. Unit
   tests cover a deploy on a Monday, a Wednesday and a Sunday.
-- [ ] AC-2 — Every new long-form idea on both channels records a target search term. On Delta
-  Ledger it is a company, product or event name; on Mind Patterns it is a concept name.
+- [ ] AC-2 — Every new long-form idea on both channels records a target search term. On Mind
+  Patterns it is a concept name; on Delta Ledger the prompt asks for a company, product or event name,
+  and every idea that gets a script has one (amended by the owner 2026-12-31, plan 0024 A-8).
 - [ ] AC-3 — An idea whose term no suggestion equals or starts with (ignoring case) counts as a
   failed attempt. After 3 failed attempts the idea ranked first among the 3 is used and its
   review card shows "no search demand found". The daily cadence still produces the video (tests
