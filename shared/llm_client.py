@@ -399,6 +399,10 @@ def _require_schema_keys(result: dict, schema: dict) -> dict:
     return result
 
 
+# Spec 0030: the key under which a web_search answer carries the addresses really found.
+SEARCHED = "_searched"
+
+
 class LLMClient:
     def __init__(self, api_key: str | None = None):
         self._routed = bool(settings.anthropic_base_url)
@@ -448,6 +452,7 @@ class LLMClient:
     async def _claude_code_once(
         self, prompt: str, system: str | None, schema: dict | None, effort: str,
         images: list[dict] | None = None, time_limit_s: float | None = None,
+        web_search: bool = False,
     ) -> str | dict:
         """One request to the claude_text service = one CLI attempt."""
         body = {"prompt": prompt, "system": system, "schema": schema, "effort": effort}
@@ -455,6 +460,8 @@ class LLMClient:
             body["images"] = images
         if time_limit_s is not None:
             body["time_limit_s"] = time_limit_s
+        if web_search:
+            body["web_search"] = True
         try:
             async with httpx.AsyncClient(
                 transport=self._claude_code_transport, timeout=self._claude_code_wait(time_limit_s)
@@ -463,7 +470,10 @@ class LLMClient:
         except httpx.HTTPError as exc:
             raise ClaudeCodeTemporary(f"claude_text unreachable or too slow: {exc!r}") from exc
         if reply.status_code == 200:
-            return reply.json()["result"]
+            answer = reply.json()
+            if web_search and isinstance(answer["result"], dict):
+                return {**answer["result"], SEARCHED: answer.get("searched") or []}
+            return answer["result"]
         if reply.status_code == 422:
             # FastAPI refused the request shape: our own bug, and no retry
             # fixes it - name it instead of calling it a provider failure
@@ -484,6 +494,7 @@ class LLMClient:
     async def _claude_code(
         self, prompt: str, system: str | None, schema: dict | None, effort: str,
         images: list[dict] | None = None, attempts: int = 2, time_limit_s: float | None = None,
+        web_search: bool = False,
     ) -> str | dict:
         """Two attempts, as on every other path; a refusal (ClaudeCodeRefused)
         fails at once. A JSON answer missing required keys counts as a failed
@@ -491,7 +502,7 @@ class LLMClient:
         last_exc: Exception | None = None
         for attempt in range(attempts):
             try:
-                result = await self._claude_code_once(prompt, system, schema, effort, images, time_limit_s)
+                result = await self._claude_code_once(prompt, system, schema, effort, images, time_limit_s, web_search)
                 if schema is None:
                     return result
                 if not isinstance(result, dict):
@@ -500,7 +511,7 @@ class LLMClient:
             except (ClaudeCodeTemporary, ValueError) as exc:
                 last_exc = exc
                 logger.warning("llm_client: claude_code request failed (attempt %d/2): %s", attempt + 1, exc)
-                if attempt == 0:
+                if attempt == 0 and attempts > 1:
                     await asyncio.sleep(2)
         raise last_exc
 
@@ -603,13 +614,19 @@ class LLMClient:
         max_tokens: int = 2048,
         effort: str = "low",
         time_limit_s: float | None = None,
+        web_search: bool = False,
+        attempts: int = 2,
     ) -> dict:
         # TEXT_PROVIDER=claude_code: the owner's subscription through the
         # claude_text service (spec 0003); `model` is ignored here too.
         # `time_limit_s` (spec 0010) only means something there; the other
         # providers never see it.
         if self._claude_code_mode:
-            return await self._claude_code(prompt, system, schema, effort, time_limit_s=time_limit_s)
+            return await self._claude_code(
+                prompt, system, schema, effort, attempts=attempts, time_limit_s=time_limit_s, web_search=web_search)
+        if web_search:
+            # Spec 0030: never a paid search, never an unchecked answer passed off as a checked one.
+            raise ClaudeCodeRefused("invalid_request", "web_search needs TEXT_PROVIDER=claude_code")
         # TEXT_PROVIDER=anthropic: Claude only, `model` is ignored in favour
         # of CLAUDE_TEXT_MODEL (spec 0002). No caller passes one today.
         if self._claude_text_mode:

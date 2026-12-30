@@ -4,7 +4,9 @@ subscription (spec 0003, ADR 0023).
 Terms (ADR 0023): never `--bare` (it ignores the subscription token), never the
 Agent SDK, and no ANTHROPIC_API_KEY in the CLI's environment - in -p mode an
 API key silently replaces the subscription. The CLI gets a minimal, allow-listed
-environment, no tools, no MCP servers and no saved sessions.
+environment, no tools, no MCP servers and no saved sessions. One exception (spec 0030): a request
+that asks for web search gets the built-in WebSearch tool and nothing else - no page fetch, no
+shell, no files - and its answer carries the addresses the searches really returned.
 
 The process starter is injected so tests never start the CLI.
 """
@@ -18,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 CLI = "claude"
+SEARCH_TOOL = "WebSearch"
 DEFAULT_SYSTEM = "You are a careful writing assistant. Answer with exactly what is asked."
 
 # Only these host variables reach the CLI; every secret of the pipeline stays out.
@@ -41,6 +44,9 @@ _SIGN_IN_RE = re.compile(
     re.IGNORECASE,
 )
 _EPOCH_RE = re.compile(r"\|(\d{10})\b")
+# A WebSearch result names what it found as `Links: [{"title": ..., "url": ...}, ...]` (probed live
+# 2026-12-30 on CLI 2.1.332).
+_LINKS_RE = re.compile(r"Links:\s*(?=\[)")
 _RESET_AT_RE = re.compile(
     r"resets\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s*\(([^)]+)\))?", re.IGNORECASE
 )
@@ -81,19 +87,22 @@ class UsageLimit(CliError):
 
 
 def build_argv(
-    model: str, system: str | None, schema: dict | None, effort: str, images: bool = False
+    model: str, system: str | None, schema: dict | None, effort: str, images: bool = False,
+    web_search: bool = False,
 ) -> list[str]:
     # Images go in as a stream-json user message (spec 0005; probed live
     # 2026-12-07 on CLI 2.1.332), which needs stream-json output as well.
     io_format = (
         ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-        if images else ["--output-format", "json"]
+        if images else ["--output-format", "stream-json", "--verbose"] if web_search
+        else ["--output-format", "json"]
     )
     argv = [
         CLI, "-p",
         "--model", model,
         *io_format,
-        "--tools", "",
+        "--tools", SEARCH_TOOL if web_search else "",
+        *(["--allowedTools", SEARCH_TOOL] if web_search else []),
         "--strict-mcp-config",
         "--no-session-persistence",
         "--system-prompt", system or DEFAULT_SYSTEM,
@@ -128,6 +137,49 @@ def _result_line(stdout: str) -> dict | None:
         if isinstance(event, dict) and event.get("type") == "result":
             found = event
     return found
+
+
+def found_sources(stdout: str) -> list[dict]:
+    """Every address the WebSearch results of a stream-json run named, once each, in order
+    (spec 0030). Read from the tool results, never from the model's own words: an address the
+    model makes up is not in here."""
+    out: dict[str, dict] = {}
+    searches: set[str] = set()
+    for line in stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        message = event.get("message") if isinstance(event, dict) else None
+        blocks = message.get("content") if isinstance(message, dict) else None
+        for block in blocks if isinstance(blocks, list) else []:
+            if not isinstance(block, dict):
+                continue
+            if event.get("type") == "assistant" and block.get("type") == "tool_use" and block.get("name") == SEARCH_TOOL:
+                searches.add(block.get("id"))
+            if event.get("type") != "user" or block.get("type") != "tool_result" or block.get("tool_use_id") not in searches:
+                continue
+            content = block.get("content")
+            if isinstance(content, list):
+                content = "\n".join(str(p.get("text") or "") for p in content if isinstance(p, dict))
+            for link in _links(str(content or "")):
+                out.setdefault(link["url"], link)
+    return list(out.values())
+
+
+def _links(text: str) -> list[dict]:
+    """Only the first `Links:` list of a result: what follows it is text from the web."""
+    match = _LINKS_RE.search(text)
+    if not match:
+        return []
+    try:
+        found, _ = json.JSONDecoder().raw_decode(text[match.end():])
+    except ValueError:
+        return []
+    return [
+        {"url": i["url"], "title": str(i.get("title") or "")} for i in found
+        if isinstance(i, dict) and str(i.get("url") or "").startswith(("https://", "http://"))
+    ]
 
 
 def build_env(host_env: Mapping[str, str], token: str) -> dict[str, str]:
@@ -190,10 +242,11 @@ async def run_once(
     host_env: Mapping[str, str] | None = None,
     cwd: str = ".",
     images: list[dict] | None = None,
+    web_search: bool = False,
 ) -> str | dict:
     """One CLI run. Returns the text, or the structured output when a schema
     is given; raises a CliError subclass naming what went wrong."""
-    argv = build_argv(model, system, schema, effort, images=bool(images))
+    argv = build_argv(model, system, schema, effort, images=bool(images), web_search=web_search)
     env = build_env(host_env or {}, token)
     try:
         result = await starter(argv, build_stdin(prompt, images), env, cwd, timeout)
@@ -202,7 +255,7 @@ async def run_once(
     except OSError as exc:  # binary missing, cannot fork
         raise TemporaryFailure(f"claude -p could not start: {exc}")
 
-    if images:
+    if images or web_search:
         data = _result_line(result.stdout)
     else:
         try:
