@@ -88,8 +88,8 @@ async def env(tmp_path, monkeypatch):
     async def add(**extra):
         async with factory() as s:
             ch = Channel(id=uuid.uuid4(), slug="delta_ledger", name="d", niche="n", status="active")
-            v = Video(id=uuid.uuid4(), channel="d", channel_id=ch.id, niche="n", title="t", concept_anchor="a",
-                      **{"state": VideoState.ORIGINALITY_PASSED, "script": SCRIPT, "shorts_segment": SHORT, **extra})
+            v = Video(id=uuid.uuid4(), channel="d", channel_id=ch.id, niche="n", concept_anchor="a",
+                      **{"title": "t", "state": VideoState.ORIGINALITY_PASSED, "script": SCRIPT, "shorts_segment": SHORT, **extra})
             s.add_all([ch, v])
             await s.commit()
             e.video_id = v.id
