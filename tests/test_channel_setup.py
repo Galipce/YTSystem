@@ -405,3 +405,56 @@ async def test_an_active_channel_is_paused_when_a_new_twin_reaches_it(store, cap
     assert store.channels["mind_patterns"].status == "paused"
     assert store.channels["delta_ledger"].status == "placeholder"
     assert "mind_patterns: refused - reaches the same YouTube channel as delta_ledger" in capsys.readouterr().out
+
+
+# --- Spec 0026: a stored refresh token is never overwritten (R-7, AC-8) ---------------------------
+
+async def test_a_stored_refresh_token_is_kept(store, capsys):
+    # AC-8: renewed on the dashboard, then setup re-runs with the stale .env value.
+    youtube = FakeYouTube()
+    await _run(store, MP_KEYS, youtube)
+    store.channels["mind_patterns"].youtube_refresh_token = "mp-renewed-on-dashboard-FAKE"
+    capsys.readouterr()
+
+    assert await _run(store, MP_KEYS, youtube) == 0
+
+    assert store.channels["mind_patterns"].youtube_refresh_token == "mp-renewed-on-dashboard-FAKE"
+    out = capsys.readouterr().out
+    assert "mind_patterns: MIND_PATTERNS_YOUTUBE_REFRESH_TOKEN: stored token kept; .env value ignored" in out
+    assert "mp-renewed-on-dashboard-FAKE" not in out and MP_KEYS["MIND_PATTERNS_YOUTUBE_REFRESH_TOKEN"] not in out
+
+
+async def test_the_same_token_in_env_says_nothing(store, capsys):
+    youtube = FakeYouTube()
+    await _run(store, MP_KEYS, youtube)
+    capsys.readouterr()
+    await _run(store, MP_KEYS, youtube)
+    assert "stored token kept" not in capsys.readouterr().out
+
+
+async def test_a_changed_client_warns_and_keeps_token(store, capsys):
+    # AC-8: a new OAuth client in .env - the stored token stays, the report says it needs renewing.
+    youtube = FakeYouTube()
+    await _run(store, MP_KEYS, youtube)
+    capsys.readouterr()
+    env = {**MP_KEYS, "MIND_PATTERNS_YOUTUBE_CLIENT_ID": "mp-client-id-NEW-FAKE",
+           "MIND_PATTERNS_YOUTUBE_REFRESH_TOKEN": "mp-refresh-NEW-FAKE"}
+
+    await _run(store, env, youtube)
+
+    mp = store.channels["mind_patterns"]
+    assert mp.youtube_refresh_token == MP_KEYS["MIND_PATTERNS_YOUTUBE_REFRESH_TOKEN"]
+    assert mp.youtube_client_id == "mp-client-id-NEW-FAKE"  # every other key keeps today's behavior
+    out = capsys.readouterr().out
+    assert "MIND_PATTERNS_YOUTUBE_REFRESH_TOKEN: stored token kept; .env value ignored" in out
+    assert ("MIND_PATTERNS_YOUTUBE_CLIENT_ID: changed - the stored refresh token belongs to the previous "
+            "client; renew it from the dashboard") in out
+    for value in ("mp-client-id-NEW-FAKE", "mp-refresh-NEW-FAKE", *MP_KEYS.values()):
+        assert value not in out
+
+
+async def test_a_channel_without_a_stored_token_gets_the_env_one(store):
+    # AC-8: a new channel is still seeded from .env, as today.
+    youtube = FakeYouTube()
+    await _run(store, {**MP_KEYS, **DL_KEYS}, youtube)
+    assert store.channels["delta_ledger"].youtube_refresh_token == DL_KEYS["DELTA_LEDGER_YOUTUBE_REFRESH_TOKEN"]

@@ -59,7 +59,8 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
    - **Delta Ledger:** the first sentence contains at least one number. A number is a figure
      written in digits or a spelled-out number or ratio word (e.g. "two-thirds", "percent",
      "billion"). This part is checked by code. The script-writing rules also require the first
-     75 words to state both the actor's claim and the figure that tests it. Code does not check
+     75 words to state both the actor's claim and a figure that is its own or tests it, or that
+     it came with zero figures (A-7). Code does not check
      that part; it is checked by reading real scripts (AC-6b).
    - **Mind Patterns:** the first sentence describes a concrete situation the viewer is in, and
      the concept's name appears within the first 40 words.
@@ -160,7 +161,9 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
   Digits, "two-thirds", "percent" and "billion" each count as a number; a first sentence without
   any is refused (unit tests).
 - [ ] AC-6b — At VERIFY, the openings of 5 real Delta Ledger scripts made after the change are
-  read: each states the actor's claim and the figure that tests it within its first 75 words.
+  read: each states, within its first 75 words, the actor's claim and a figure that is the claim's
+  own or tests it, or says the claim came with zero figures (rule of plan 0028 A-2; amended by the
+  owner 2026-12-31, plan 0024 A-7).
 - [ ] AC-7 — A Mind Patterns script whose concept name first appears after word 40 goes back for
   a rewrite. Word 40 passes, word 41 is refused.
 - [ ] AC-8 — On both channels, a script whose first 75 words open with "In <year>", "Back in",

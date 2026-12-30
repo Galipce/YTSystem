@@ -63,9 +63,11 @@ def test_a_network_error_is_reported_rather_than_swallowed():
 
 
 def test_it_says_what_to_do_about_it():
-    """The fix is a manual script the owner runs; a warning that does not
-    name it costs a round trip every time."""
+    """The fix is the dashboard's renewal page (spec 0026, AC-9); a warning
+    that does not point at it costs a round trip every time. The manual
+    script it used to name is no longer the way to renew."""
     source = inspect.getsource(check_youtube_tokens)
 
-    assert "get_youtube_token.py" in source
+    assert "/youtube-connections" in source
+    assert "get_youtube_token.py" not in source
     assert "notify_telegram" in source
