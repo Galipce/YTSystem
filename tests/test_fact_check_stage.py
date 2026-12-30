@@ -184,7 +184,7 @@ async def test_no_narration_without_a_finished_check(env):
     assert "claim_oldest_video(session, fact_check.narration_ready()" in inspect.getsource(asset_gen.run_asset_gen)
 
 
-@pytest@pytest.mark.parametrize("failure", [RuntimeError("allowance used up"), {"claims": [], SEARCHED: []}])
+@pytest.mark.parametrize("failure", [RuntimeError("allowance used up"), {"claims": [], SEARCHED: []}])
 async def test_a_failed_run_waits_and_is_tried_again(env, failure):
     await env.add()
     await env.run(failure)
