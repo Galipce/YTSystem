@@ -19,6 +19,8 @@
     .state.working { color: var(--status-good-text); }
     .state.dead { color: var(--status-bad); }
     .state.unknown { color: var(--text-secondary); }
+    .notice { margin: 0.9rem 0; padding: 0.8rem 1rem; border: 2px solid var(--series-1); border-radius: 8px; font-size: 0.95rem; }
+    .notice strong { display: block; margin-bottom: 0.3rem; }
     .steps { margin: 0.8rem 0; padding-left: 1.2rem; font-size: 0.9rem; }
     .steps li { margin-bottom: 0.4rem; }
     .consent { color: var(--series-1); font-weight: 600; word-break: break-all; }
@@ -58,10 +60,14 @@
     </div>
 
     {% if row.consent_url %}
+    <div class="notice" role="note">
+      <strong>The renewal ends on this page, not on Google's.</strong>
+      After you allow access, the new tab shows an error: <code>localhost</code> cannot be reached. That is expected, the server is fine. Do not close that tab: its address holds the code this page needs.
+    </div>
     <ol class="steps">
       <li><a class="consent" href="{{ row.consent_url }}" target="_blank" rel="noopener">Open Google consent for {{ c.name }}</a> and sign in with {{ c.name }}'s Google account (its brand account). If Google warns the app is unverified: Advanced &rarr; continue. Allow every permission.</li>
-      <li>Google then sends the browser to a <code>localhost:8765</code> page that says it cannot connect. That is expected.</li>
-      <li>Copy the whole address from the browser bar and paste it below within 10 minutes.</li>
+      <li>On the <code>localhost:8765</code> error page, copy the whole address from the browser bar.</li>
+      <li>Come back to this tab, paste it below and press Finish renewal, within 10 minutes of starting.</li>
     </ol>
     <form method="post" action="/youtube-connections/{{ c.slug }}/complete">
       <label for="pasted-{{ c.slug }}">Address from the browser bar after consent</label>
