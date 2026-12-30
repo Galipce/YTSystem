@@ -17,6 +17,10 @@
 ## Input & output
 - Model output is untrusted input: parsed leniently, then validated against its schema before use
   (`docs/conventions.md`, Error handling). It is never executed or used to build shell commands.
+- Web text reaches the model only in the fact check (spec 0030, ADR 0025): the CLI gets WebSearch and nothing
+  else. Code reads the source addresses from the search results themselves, drops a verdict whose address is
+  not among them, and lets a correction replace only sentences a finding names. The dashboard links only
+  `http(s)` addresses and escapes the rest.
 - ffmpeg/ffprobe are called with argument lists, never through a shell string with interpolated text.
 - Dashboard uploads (`/vidpulse`) are checked for type and size before being stored or forwarded.
 - Error messages and alerts never contain secrets, tokens or full request headers.
