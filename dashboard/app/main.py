@@ -8,12 +8,13 @@ from fastapi import Form, FastAPI, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 
 from dashboard.app.auth import require_operator
 from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.scorecard import router as scorecard_router
 from dashboard.app.vidpulse import router as vidpulse_router
+from shared import fact_check
 from shared.db import get_channel, get_session
 from shared.config import settings
 from shared import channel_changes as cc
@@ -54,6 +55,7 @@ app.middleware("http")(require_operator)  # spec 0001: everything but the public
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
+templates.env.globals["facts_card"] = fact_check.card  # spec 0030, _facts.html
 app.include_router(vidpulse_router)
 app.include_router(diagnosis_router)
 app.include_router(scorecard_router)  # spec 0021
@@ -584,16 +586,57 @@ async def reject_video(video_id: str, reason: str = Form(...)):
         )
         await session.commit()
         channel_id = video.channel_id
-    # Spec 0011, requirement 5: the owner's reject starts the channel's next
-    # video under the limits; after the day's 2 it waits for 00:00 UTC.
-    # The reject is already saved: if starting the next video fails (Redis
-    # down), the 10-minute sweep starts it - the owner must not see an error
-    # for a reject that worked (review round 1, L-1).
+    await _start_next_video(channel_id)
+    return RedirectResponse("/review", status_code=303)
+
+
+async def _start_next_video(channel_id) -> None:
+    """Spec 0011, requirement 5: the owner's reject starts the channel's next
+    video under the limits; after the day's 2 it waits for 00:00 UTC.
+    The reject is already saved: if starting the next video fails (Redis
+    down), the 10-minute sweep starts it - the owner must not see an error
+    for a reject that worked (review round 1, L-1)."""
     try:
         await trigger_idea_gen_if_room(channel_id)
     except Exception:
         logger.exception("reject: saved, but the next video was not started - the sweep will")
-    return RedirectResponse("/review", status_code=303)
+
+
+# An upload holds the row this long (services/uploader/generator.py, _mark_uploading).
+UPLOAD_CLAIM = timedelta(minutes=30)
+
+
+@app.post("/videos/{video_id}/reject")
+async def reject_approved_video(video_id: str, reason: str = Form("")):
+    """Spec 0030: an approved video that is not on YouTube can still be rejected. One conditional
+    write decides, so an upload that started meanwhile is never overwritten."""
+    back = f"/videos/{video_id}"
+    reason = reason.strip()
+    if not reason:
+        return RedirectResponse(f"{back}?error={quote('Write a reason for the rejection')}", status_code=303)
+    async with get_session() as session:
+        result = await session.execute(
+            update(Video)
+            .where(
+                Video.id == uuid.UUID(video_id), Video.state == VideoState.APPROVED,
+                Video.youtube_video_id.is_(None), Video.shorts_youtube_video_id.is_(None),
+                or_(Video.claimed_at.is_(None), Video.claimed_at < datetime.now(timezone.utc) - UPLOAD_CLAIM),
+            )
+            .values(state=VideoState.REJECTED, claimed_at=None)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            await session.rollback()
+            text = "Not rejected: only an approved video that is not on YouTube and not being uploaded can be"
+            return RedirectResponse(f"{back}?error={quote(text)}", status_code=303)
+        session.add(StateTransition(
+            id=uuid.uuid4(), video_id=uuid.UUID(video_id), from_state=VideoState.APPROVED,
+            to_state=VideoState.REJECTED, reason=f"human review: rejected after approval - {reason}",
+        ))
+        await session.commit()
+        channel_id = (await session.get(Video, uuid.UUID(video_id))).channel_id
+    await _start_next_video(channel_id)
+    return RedirectResponse(f"{back}?msg=Rejected", status_code=303)
 
 
 # --- Spec 0024 (Requirement 12): channel changes need the owner's approval -------------------

@@ -207,7 +207,7 @@ def card(video) -> dict:
     """What the "Facts" section shows (spec 0030, User experience)."""
     data = getattr(video, "fact_check", None)
     if not data or data.get("status") != PASSED:
-        return {"state": "not_checked", "supported": [], "not_found": [], "corrections": []}
+        return {"state": "not_finished" if data else "not_checked", "supported": [], "not_found": [], "corrections": []}
     claims = data.get("claims") or []
     return {
         "state": "checked",

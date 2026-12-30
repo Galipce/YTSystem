@@ -1,0 +1,26 @@
+{# Spec 0030: what the fact check found. Verdicts are words, never colour only. #}
+{% macro source(c) %}{% if c.url and c.url.startswith(("https://", "http://")) %}<a href="{{ c.url }}" target="_blank" rel="noopener noreferrer">{{ c.publisher or c.url }}</a>{% if c.date %} ({{ c.date }}){% endif %}{% endif %}{% endmacro %}
+{% set facts = facts_card(v) %}
+<div class="metadata facts" data-state="{{ facts.state }}">
+  <h3>Facts</h3>
+  {% if facts.state == "not_checked" %}
+  <p>Not checked <span class="hint">(made before the fact check existed)</span></p>
+  {% elif facts.state == "not_finished" %}
+  <p>Not checked yet, or the check did not pass <span class="hint">(see the history below)</span></p>
+  {% else %}
+  <p>{{ facts.supported|length }} supported · {{ facts.not_found|length }} not found · {{ facts.corrections|length }} corrected</p>
+  {% if facts.not_found %}
+  <h4>Not found - no source settles these</h4>
+  <ul>{% for c in facts.not_found %}<li>{{ c.quote }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if facts.corrections %}
+  <h4>Corrected</h4>
+  <ul>{% for c in facts.corrections %}<li>Old: {{ c.old }}<br>New: {{ c.new }}<br>Source: {{ source(c) }}</li>{% endfor %}</ul>
+  {% endif %}
+  {% if facts.supported %}
+  <details><summary>Supported ({{ facts.supported|length }})</summary>
+    <ul>{% for c in facts.supported %}<li>{{ c.quote }} - {{ source(c) }}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+  {% endif %}
+</div>
