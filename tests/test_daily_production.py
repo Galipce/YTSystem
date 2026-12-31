@@ -320,7 +320,8 @@ async def test_the_sweep_starts_the_fact_check_that_is_due(db, monkeypatch, fact
     from scheduler import main as scheduler
 
     ch = await db.channel()
-    await db.video(ch, VideoState.ORIGINALITY_PASSED, script="s", fact_check=facts, assets_manifest=manifest)
+    narrated = {} if manifest is None else {"assets_manifest": manifest}  # an explicit None is stored as JSON null (B-58)
+    await db.video(ch, VideoState.ORIGINALITY_PASSED, script="s", fact_check=facts, **narrated)
     jobs = []
 
     async def depth(_queue):
