@@ -7,6 +7,8 @@ optional _PLAYLIST_ID and _PROXY_URL - e.g. MIND_PATTERNS_YOUTUBE_CLIENT_ID.
 Every channel has its own Google Cloud project and OAuth client (quota is
 per project, docs/youtube-channel-setup-delta-ledger.md step 9), so two
 channels sharing a client id or a refresh token are both refused.
+A stored refresh token is never overwritten (spec 0026): the .env one only seeds a
+channel that has none; renewal happens on the dashboard's YouTube connections page.
 
 The report says "set" / "missing" per key name and never prints a value.
 Each channel with keys is verified with one read-only YouTube call (1 quota
@@ -192,12 +194,27 @@ def _apply_settings(channel, slug: str) -> None:
     apply_voice(channel, slug)
 
 
-def _apply_keys(channel, keys: dict[str, str]) -> None:
+def _apply_keys(channel, keys: dict[str, str], slug: str) -> list[str]:
+    """Writes the .env keys - except a stored refresh token, which is never overwritten: one
+    renewed from the dashboard (spec 0026) would otherwise be replaced by the stale .env value.
+    Returns report lines naming keys only, never a value (R-7)."""
+    notes: list[str] = []
+    stored_token = channel.youtube_refresh_token
+    client_changed = bool(channel.youtube_client_id and keys["CLIENT_ID"]
+                          and channel.youtube_client_id != keys["CLIENT_ID"])
     channel.youtube_client_id = keys["CLIENT_ID"] or None
     channel.youtube_client_secret = keys["CLIENT_SECRET"] or None
-    channel.youtube_refresh_token = keys["REFRESH_TOKEN"] or None
+    if stored_token:
+        if keys["REFRESH_TOKEN"] and keys["REFRESH_TOKEN"] != stored_token:
+            notes.append(f"{key_name(slug, 'REFRESH_TOKEN')}: stored token kept; .env value ignored")
+        if client_changed:
+            notes.append(f"{key_name(slug, 'CLIENT_ID')}: changed - the stored refresh token belongs to the "
+                         "previous client; renew it from the dashboard (YouTube connections)")
+    else:
+        channel.youtube_refresh_token = keys["REFRESH_TOKEN"] or None
     channel.youtube_playlist_id_all_episodes = keys["PLAYLIST_ID"] or None
     channel.youtube_proxy_url = keys["PROXY_URL"] or None
+    return notes
 
 
 def _default_client(channel):
@@ -255,7 +272,8 @@ async def _setup(args, all_keys, refused, session_factory, client_factory, listi
             before[slug] = channel.status
             _apply_settings(channel, slug)
             keys = all_keys[slug]
-            _apply_keys(channel, keys)
+            for note in _apply_keys(channel, keys, slug):
+                print(f"{slug}: {note}")
             if not has_access(keys):
                 channel.status = "placeholder"
                 print(f"{slug}: placeholder - no YouTube access yet")

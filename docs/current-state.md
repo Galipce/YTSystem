@@ -82,6 +82,9 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 
 **Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
 channel hygiene)** - home server:
+**Done from the branch on 2026-12-17. Do not deploy `master` until specs 0027 and 0028 are merged too:**
+production is at migration 0040 (spec 0028), which a `master` with only 0024 does not know, and it would
+go back to older prompts. The steps below are the record of that deploy.
 1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
    dashboard and every image that reads `shared/`).
 2. **No upload from here until step 4a:** do not press Upload on `/videos` (uploads run only from
@@ -145,13 +148,14 @@ channel hygiene)** - home server:
       shared.title_rules import template_shape as t; [print(repr(x), '->', t(x)) for x in
       sys.stdin.read().splitlines() if x]"`. If the query does not show exactly the four titles
       the spec means, name them by hand and run them through the same check.
-   b. AC-2 and AC-6b, once the first 5 Delta Ledger long-form scripts exist after the deploy:
+   b. AC-2 and AC-6b, on the first 5 Delta Ledger long-form scripts finished after the spec 0028 deploy
+      (2026-12-24 19:55 UTC, plan 0024 A-7; the query needs `and v.created_at > '2026-12-24 19:55'`):
       `docker compose exec -T postgres psql -U <user> -d <db> -c "select v.id, v.search_term,
       v.metadata_titles, left(v.script, 600) from videos v join channels c on c.id = v.channel_id
       where c.slug = 'delta_ledger' and v.search_term is not null and v.script is not null order
       by v.created_at limit 5"`. Per video, record: the term is a company, product or event name
-      (AC-2); within the script's first 75 words the actor's claim and the figure that tests it
-      both appear (AC-6b).
+      (AC-2); within the script's first 75 words the actor's claim appears with a figure that is
+      its own or tests it, or the script says it came with zero figures (AC-6b, A-7).
 **Deploy note, spec 0025 (one thumbnail per video, five designs in rotation)** - home server:
 1. Before the deploy (CB-6): render the samples of the two experimental designs per channel from a
    checkout of the branch, as in the 0023 note below (`python -m scripts.thumbnail_samples --out /out
@@ -302,6 +306,12 @@ Watch for Delta Ledger: `script_gen: format rules still broken` lines (65 of abo
 between 2026-12-12 and 2026-12-24), failed `generate_script` jobs (67 of 114 in ten days) and
 `narrated length` rejections (1,300 words at the fastest measured voice leave only ~5 s above 8:06).
 
+**Deploy note, spec 0026 (renew a YouTube connection from the dashboard)** - home server, no migration:
+`docker compose build dashboard scheduler`, `docker compose up -d --no-deps dashboard scheduler`. Optional: the
+owner sets `DASHBOARD_PUBLIC_URL` in the server's `.env`; without it the Telegram alert names the page in
+words. Read back: `/youtube-connections` shows both channels connected; the first real renewal is the
+last proof (all tests use a fake Google).
+
 **Deploy note, spec 0014 (format: length and hooks)** — home server, both channels stay paused:
 1. `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0033:
    `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).
@@ -398,7 +408,7 @@ no engagement — three weeks after 2026-08-05.
 `competitor_scout` (yt-dlp, zero quota) · Shorts cut + separate Shorts upload and metadata ·
 metadata localizations · scheduled publish time column · stock-first visuals with relevance and
 edit-coherence checks, scene re-sourcing · AI-visual ceiling 0.6 · self-heal, stranded sweep,
-coherence-reject revival · one video in production per channel, 2/day and 2 waiting (spec 0011) · daily YouTube refresh-token check ·
+coherence-reject revival · one video in production per channel, 2/day and 2 waiting (spec 0011) · daily YouTube refresh-token check, renewed from the dashboard's `/youtube-connections` page (spec 0026; the setup script never overwrites a stored token) ·
 Telegram ops alerts · dashboard diagnosis page. Latest migration: `0027` (`alembic/versions/`).
 Cadence: a channel's next idea starts when its video reaches review or is dropped, or on the 10-minute
 sweep (spec 0011; the 6 h idea cron is a backstop); production stages chain; analytics 21:00;

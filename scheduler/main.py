@@ -85,13 +85,18 @@ async def check_youtube_tokens(ctx) -> None:
     for slug, detail in dead:
         logger.error("token check: %s cannot refresh its YouTube token - %s", slug, detail)
 
+    # Spec 0026: renewal happens on the dashboard - link it when its address is configured.
+    if settings.dashboard_public_url:
+        where = settings.dashboard_public_url.rstrip("/") + "/youtube-connections"
+    else:
+        where = "the dashboard's YouTube connections page (/youtube-connections)"
     await notify_telegram(
         "🔑 YTSystem: "
         + ", ".join(slug for slug, _ in dead)
         + " cannot refresh their YouTube token. Uploads and analytics for "
-        "those channels are stopped until it is renewed "
-        "(config/get_youtube_token.py, then scripts/bootstrap_channels.py). "
-        "The consent screen is in production, so this means the access was "
+        "those channels are stopped until it is renewed. Renew it here: "
+        + where
+        + " . The consent screen is in production, so this means the access was "
         "revoked or the OAuth client changed."
     )
 
@@ -860,7 +865,7 @@ class WorkerSettings:
         # cadence but nothing goes to YouTube without a human clicking
         # "Upload" for that specific video. No uploader cron here anymore.
         # analytics_collector/performance_analyzer are windowed on
-        # Video.uploaded_at (+48h/+7d), not a fixed daily slot they must
+        # the publish slot (+48h/+7d), not a fixed daily slot they must
         # hit precisely - one daily check each is enough to never miss a
         # window by more than a day.
         # Daily, and early: a dead token stops uploads and analytics,

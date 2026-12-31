@@ -1,7 +1,9 @@
 """
-YouTube refresh token almak için, kanal başına bir kere çalıştır (yeni OAuth
-client oluşturduğunda ya da token kontrolü "cannot refresh" dediğinde -
-refresh token'lar belirli bir client_id'ye bağlıdır).
+YouTube refresh token almak için - YENİ bir kanalın ilk token'ı için (spec 0007).
+Mevcut bir kanalın kopan bağlantısını yenilemek için bunu değil, dashboard'daki
+/youtube-connections sayfasını kullan (spec 0026): kanal kurulum script'i
+kayıtlı bir token'ı artık hiç ezmez, yani .env'e yazılan yeni token mevcut bir
+kanala ulaşmaz. Refresh token'lar belirli bir client_id'ye bağlıdır.
 
 Kendi bilgisayarında, Docker ile (spec 0007) - repo kökünde, PowerShell'de:
 

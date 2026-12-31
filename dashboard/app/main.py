@@ -645,3 +645,116 @@ async def channel_changes_build():
         return RedirectResponse("/channel-changes?error=" + quote(f"list not built: {exc}"[:200]), status_code=303)
     return RedirectResponse("/channel-changes?msg=" + quote("New list built - check it, then approve or decline"),
                             status_code=303)
+
+
+# --- Spec 0026: renew a channel's YouTube connection -------------------------------------------
+# The Google side lives in shared/youtube_oauth.py (FD-3). The new refresh token is written only
+# after every check there passed; nothing here ever shows or logs a token, secret or code (R-6).
+
+def _renewal_redis():
+    from redis.asyncio import Redis
+
+    return Redis.from_url(settings.redis_url)
+
+
+async def _connection_channels() -> list[Channel]:
+    """Channels with YouTube keys (an OAuth client stored), in a stable order."""
+    async with get_session() as session:
+        result = await session.execute(
+            select(Channel).where(Channel.youtube_client_id.is_not(None)).order_by(Channel.slug)
+        )
+        return list(result.scalars().all())
+
+
+async def _channel_by_slug(slug: str) -> Channel | None:
+    async with get_session() as session:
+        result = await session.execute(select(Channel).where(Channel.slug == slug))
+        return result.scalar_one_or_none()
+
+
+async def _store_refresh_token(channel_id, refresh_token: str) -> None:
+    async with get_session() as session:
+        channel = await session.get(Channel, channel_id)
+        channel.youtube_refresh_token = refresh_token
+        await session.commit()
+
+
+async def _connections_page(request: Request, *, msg=None, error=None, consent: dict | None = None):
+    import asyncio
+
+    from shared.youtube_oauth import connection_state
+
+    channels = await _connection_channels()
+    states = await asyncio.gather(*(connection_state(c) for c in channels))
+    consent = consent or {}
+    rows = [{"channel": c, "state": s, "consent_url": consent.get(c.slug)} for c, s in zip(channels, states)]
+    return templates.TemplateResponse(request, "youtube_connections.html",
+                                      {"rows": rows, "msg": msg, "error": error})
+
+
+@app.get("/youtube-connections", response_class=HTMLResponse)
+async def youtube_connections(request: Request, msg: str | None = None, error: str | None = None):
+    return await _connections_page(request, msg=msg, error=error)
+
+
+@app.post("/youtube-connections/{slug}/start", response_class=HTMLResponse)
+async def youtube_connection_start(request: Request, slug: str):
+    from shared.youtube_oauth import start_renewal
+
+    channel = await _channel_by_slug(slug)
+    if channel is None:
+        return HTMLResponse("Unknown channel", status_code=404)
+    if not channel.youtube_client_id:
+        return RedirectResponse("/youtube-connections?error=" + quote(
+            f"{channel.name} has no OAuth client stored - set it up with channel setup first"), status_code=303)
+    redis = _renewal_redis()
+    try:
+        url = await start_renewal(channel, redis)
+    except Exception as exc:
+        logger.error("youtube renewal: %s - not started (%s)", slug, type(exc).__name__)
+        return RedirectResponse("/youtube-connections?error=" + quote(
+            f"{channel.name}: the renewal could not be started ({type(exc).__name__}) - try again"), status_code=303)
+    finally:
+        await redis.aclose()
+    # Rendered, not redirected: the consent link carries the renewal's state.
+    return await _connections_page(request, consent={slug: url})
+
+
+@app.post("/youtube-connections/{slug}/complete")
+async def youtube_connection_complete(slug: str, pasted: str = Form("")):
+    from shared.youtube_oauth import complete_renewal, finish_renewal
+
+    channel = await _channel_by_slug(slug)
+    if channel is None:
+        return HTMLResponse("Unknown channel", status_code=404)
+    redis = _renewal_redis()
+    try:
+        try:
+            outcome = await complete_renewal(channel, pasted, redis)
+        except Exception as exc:  # the type only, as below
+            logger.error("youtube renewal: %s - not finished (%s)", slug, type(exc).__name__)
+            return RedirectResponse("/youtube-connections?error=" + quote(
+                f"{channel.name}: the renewal could not be finished ({type(exc).__name__}) - nothing was changed; "
+                "start a new renewal"), status_code=303)
+        if not outcome.ok:
+            return RedirectResponse("/youtube-connections?error=" + quote(f"{channel.name}: {outcome.message}"),
+                                    status_code=303)
+        try:
+            await _store_refresh_token(channel.id, outcome.refresh_token)
+        except Exception as exc:
+            # Never the exception text: a database error carries every bound value - the new
+            # token included (same rule as scripts/bootstrap_channels.py, review 0007 M-1).
+            logger.error("youtube renewal: %s - storing the new token failed (%s)", slug, type(exc).__name__)
+            return RedirectResponse("/youtube-connections?error=" + quote(
+                f"{channel.name}: the new token could not be saved ({type(exc).__name__}) - the old one is "
+                "unchanged; start a new renewal"), status_code=303)
+        message = outcome.message
+        try:
+            await finish_renewal(channel, redis)
+        except Exception as exc:  # the new token is already stored
+            logger.error("youtube renewal: %s - renewed, old access not cleared (%s)", slug, type(exc).__name__)
+            message += ". The old access could not be cleared, so uploads may fail for up to an hour"
+    finally:
+        await redis.aclose()
+    return RedirectResponse("/youtube-connections?msg=" + quote(f"{channel.name}: {message}"),
+                            status_code=303)
