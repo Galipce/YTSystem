@@ -2,7 +2,8 @@
 
 Pulls real YouTube Analytics data (`shared/youtube_client.py`'s
 `get_video_analytics`) for every `UPLOADED`/`PUBLISHED` video, at the
-`+48h` and `+7d` marks after `Video.uploaded_at` (CLAUDE.md section 6).
+`+48h` and `+7d` marks after each cut goes public: the long-form's and the
+Short's own publish slot, or `Video.uploaded_at` without one.
 
 - Each due window is fetched once (a `video_id, window` uniqueness
   constraint plus `on_conflict_do_nothing` makes re-runs a no-op if the
