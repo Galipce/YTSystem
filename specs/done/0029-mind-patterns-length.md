@@ -1,6 +1,6 @@
 # Spec 0029 — Mind Patterns long-form: 6 to 8 minutes (mini)
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0029-plan.md`
 - Self-critique: done
@@ -17,22 +17,22 @@ either length yet: the December videos got 0-4 views in seven days. More length 
 expected to bring impressions.
 
 ## Changed behavior
-- [ ] CB-1 — Mind Patterns accepts scripts of 1,100 to 1,400 words; 1,099 and 1,401 are sent back
+- [x] CB-1 — Mind Patterns accepts scripts of 1,100 to 1,400 words; 1,099 and 1,401 are sent back
   once with the reason.
-- [ ] CB-2 — The first request for a Mind Patterns script names the range and a length to aim for
+- [x] CB-2 — The first request for a Mind Patterns script names the range and a length to aim for
   (1,250 words), and a rewrite of a too-short script says how many words to add to reach it.
-- [ ] CB-3 — A Mind Patterns video narrated between 5:24 and 8:48 passes the length check after
+- [x] CB-3 — A Mind Patterns video narrated between 5:24 and 8:48 passes the length check after
   assembly; 5:23 and 8:49 are rejected and replaced.
-- [ ] CB-4 — Every accepted word count lands inside that check at the slowest and the fastest
+- [x] CB-4 — Every accepted word count lands inside that check at the slowest and the fastest
   measured voice (164 and 187 words a minute).
-- [ ] CB-5 — The script instructions state 6-8 minutes and say what the added length is made of (a
+- [x] CB-5 — The script instructions state 6-8 minutes and say what the added length is made of (a
   deeper look at the real study, a second different situation, where the pattern stops holding),
   never filler, restatement or an invented study.
 
 ## Preserved behavior
-- [ ] PB-1 — Delta Ledger keeps 1,300-2,300 words, its 1,800 target and 8:06-14:18.
-- [ ] PB-2 — One rewrite at most; a second miss rejects and replaces the video (spec 0014, 0011).
-- [ ] PB-3 — The opening, Shorts and Story Diamond rules of both channels are unchanged
+- [x] PB-1 — Delta Ledger keeps 1,300-2,300 words, its 1,800 target and 8:06-14:18.
+- [x] PB-2 — One rewrite at most; a second miss rejects and replaces the video (spec 0014, 0011).
+- [x] PB-3 — The opening, Shorts and Story Diamond rules of both channels are unchanged
   (specs 0014, 0024, 0028).
 
 ## Out of scope
@@ -43,7 +43,7 @@ expected to bring impressions.
 - YouTube Studio's offers to make a Short from a long video: not tied to this length.
 
 ## Definition of Done
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Criterion ↔ evidence table complete for CB-* **and** PB-*
-- [ ] Spec moved to `specs/done/` (immutable there)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Criterion ↔ evidence table complete for CB-* **and** PB-*
+- [x] Spec moved to `specs/done/` (immutable there)
