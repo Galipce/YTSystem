@@ -82,6 +82,9 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 
 **Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
 channel hygiene)** - home server:
+**Done from the branch on 2026-12-17. Do not deploy `master` until specs 0027, 0028, 0029 and 0030 are all merged:**
+production runs the branch of spec 0030 (migration 0041, since 2026-12-31), which holds all of them; a `master` without
+one of them does not know that migration or goes back to older prompts. The steps below are the record of that deploy.
 1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
    dashboard and every image that reads `shared/`).
 2. **No upload from here until step 4a:** do not press Upload on `/videos` (uploads run only from
@@ -145,13 +148,14 @@ channel hygiene)** - home server:
       shared.title_rules import template_shape as t; [print(repr(x), '->', t(x)) for x in
       sys.stdin.read().splitlines() if x]"`. If the query does not show exactly the four titles
       the spec means, name them by hand and run them through the same check.
-   b. AC-2 and AC-6b, once the first 5 Delta Ledger long-form scripts exist after the deploy:
+   b. AC-2 and AC-6b, on the first 5 Delta Ledger long-form scripts finished after the spec 0028 deploy
+      (2026-12-24 19:55 UTC, plan 0024 A-7; the query needs `and v.created_at > '2026-12-24 19:55'`):
       `docker compose exec -T postgres psql -U <user> -d <db> -c "select v.id, v.search_term,
       v.metadata_titles, left(v.script, 600) from videos v join channels c on c.id = v.channel_id
       where c.slug = 'delta_ledger' and v.search_term is not null and v.script is not null order
       by v.created_at limit 5"`. Per video, record: the term is a company, product or event name
-      (AC-2); within the script's first 75 words the actor's claim and the figure that tests it
-      both appear (AC-6b).
+      (AC-2); within the script's first 75 words the actor's claim appears with a figure that is
+      its own or tests it, or the script says it came with zero figures (AC-6b, A-7).
 **Deploy note, spec 0025 (one thumbnail per video, five designs in rotation)** - home server:
 1. Before the deploy (CB-6): render the samples of the two experimental designs per channel from a
    checkout of the branch, as in the 0023 note below (`python -m scripts.thumbnail_samples --out /out
@@ -293,8 +297,8 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
-**Deploy note, spec 0029 (Mind Patterns 6 to 8 minutes)** - home server, no migration, before 2026-12-28 (the
-measurement window starts then). script_gen and quality_gate both carry the range in their image, so they
+**Deploy note, spec 0029 (Mind Patterns 6 to 8 minutes)** - home server, no migration: **done from the
+branch on 2026-12-25, before the measurement window started on 2026-12-28**; the steps are the record. script_gen and quality_gate both carry the range in their image, so they
 switch together: fetch and fast-forward, `docker compose build script_gen quality_gate`; when no script job is
 running, `docker compose stop script_gen`; when no Mind Patterns video is in SCRIPTED, ORIGINALITY_PASSED,
 ASSETS_READY or ASSEMBLED, `docker compose up -d --no-deps script_gen quality_gate` (a video at IDEA is fine; never
@@ -302,7 +306,8 @@ pause the channel to drain it, BR-9; if no such moment comes before 2026-12-28, 
 rejected and replaced video). Read back `load_format("mind_patterns")` in both containers. Watch
 `format rules still broken` and `narrated length` lines.
 
-**Deploy note, spec 0028 (Story Diamond), together with 0027** - home server: `git pull`,
+**Deploy note, spec 0028 (Story Diamond), together with 0027** - home server: **done from the
+branch on 2026-12-24, the window starts 2026-12-28**; the steps are the record. `git pull`,
 `docker compose build script_gen scheduler dashboard`, `docker compose stop script_gen` (B-46),
 `docker compose run --rm --no-deps dashboard alembic upgrade head` (migration 0040: one row in
 `measurement_windows`, no schema change; **the day it runs is the restart day**), then

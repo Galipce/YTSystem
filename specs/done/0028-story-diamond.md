@@ -1,6 +1,6 @@
 # Spec 0028 — Story Diamond: every script carries value, emotion, curiosity and proof (mini)
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0028-plan.md`
 - Self-critique: done
@@ -19,29 +19,29 @@ number, result or testimony. The format changes, so the measurement window resta
 2026-12-24).
 
 ## Changed behavior
-- [ ] CB-1 — Both channels' script instructions define the four corners in the channel's own terms:
+- [x] CB-1 — Both channels' script instructions define the four corners in the channel's own terms:
   emotion on Delta Ledger is what the gap between claim and record costs the viewer or the people it
   affects; proof is a named source; curiosity is set up in the first 75 words and closed before the
   end; emotion and proof come before the closing line.
-- [ ] CB-2 — The instructions forbid inventing a figure, result, quote or testimony to fill a corner,
+- [x] CB-2 — The instructions forbid inventing a figure, result, quote or testimony to fill a corner,
   and say the corners are never named or announced in the narration.
-- [ ] CB-3 — The answer names, for each corner, the sentence of the script that carries it, copied
+- [x] CB-3 — The answer names, for each corner, the sentence of the script that carries it, copied
   word for word.
-- [ ] CB-4 — Code checks the four sentences without a Claude request: each is in the script, and
+- [x] CB-4 — Code checks the four sentences without a Claude request: each is in the script, and
   curiosity begins within the first 75 words. The script's history line says what holds and what
   does not, corner by corner.
-- [ ] CB-5 — A missing corner alone never causes a rewrite or a rejection. When a rewrite happens for
+- [x] CB-5 — A missing corner alone never causes a rewrite or a rejection. When a rewrite happens for
   another reason, the request also lists the missing corners.
-- [ ] CB-6 — On deploy the measurement window restarts on the first Monday after the deploy day
+- [x] CB-6 — On deploy the measurement window restarts on the first Monday after the deploy day
   (Europe/Istanbul) for eight weeks, and the scorecard states this restart and its reason.
 
 ## Preserved behavior
-- [ ] PB-1 — Every existing format check, the one-rewrite limit and rejection work as before
+- [x] PB-1 — Every existing format check, the one-rewrite limit and rejection work as before
   (specs 0014, 0017, 0024, 0027).
-- [ ] PB-2 — A script costs no more Claude requests than before.
-- [ ] PB-3 — Thresholds, decision rule, judged-video definition and scorecards already sent stay as
+- [x] PB-2 — A script costs no more Claude requests than before.
+- [x] PB-3 — Thresholds, decision rule, judged-video definition and scorecards already sent stay as
   they are (spec 0021).
-- [ ] PB-4 — The episode structures (spec 0019) still decide the order of a script; the corners do not
+- [x] PB-4 — The episode structures (spec 0019) still decide the order of a script; the corners do not
   impose one skeleton on every video.
 
 ## Out of scope
@@ -52,7 +52,7 @@ number, result or testimony. The format changes, so the measurement window resta
 - The owner's Downloads copy of the skill: the idea is used, its text is not copied into the repo.
 
 ## Definition of Done
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Criterion ↔ evidence table complete for CB-* **and** PB-*
-- [ ] Spec moved to `specs/done/` (immutable there)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Criterion ↔ evidence table complete for CB-* **and** PB-*
+- [x] Spec moved to `specs/done/` (immutable there)
