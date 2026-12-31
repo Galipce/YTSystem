@@ -29,4 +29,9 @@ look at it (see `dashboard`'s `/review` page), so there's no separate
 Runs as its own arq worker on the `metadata_gen` queue; `scheduler`
 enqueues `generate_metadata` after `thumbnail_gen`.
 
+Spec 0024: a video with a `search_term` gets prompt v4: both title variants start with the term,
+follow neither refused template and do not share their first three words (after the term) with
+the channel's last 10 long-form titles (`shared/title_rules.py`, checked as hard breaks: one
+rewrite, then rejected). A video made before 0024 keeps prompt v3 and the spec 0013/0017 title rules.
+
 Run locally: `docker compose up metadata_gen`

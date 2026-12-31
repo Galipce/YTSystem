@@ -176,13 +176,16 @@ def _subject_names(slug: str, video) -> list[str]:
     return [video.main_actor] if video.main_actor else []
 
 
-def format_breaks(result: dict, fmt: F.Format, subject_names: list[str]) -> list[str]:
-    """Every format rule this answer breaks (requirements 2, 4, 6) - code only."""
+def format_breaks(result: dict, fmt: F.Format, subject_names: list[str], concept_names: list[str] | None = None,
+                  number_first: bool = False) -> list[str]:
+    """Every format rule this answer breaks (spec 0014 requirements 2, 4, 6; spec 0024
+    requirement 6) - code only."""
     out = []
     length = F.length_break(fmt, F.word_count(result.get("script")))
     if length:
         out.append(length)
     out += F.opening_breaks(result.get("script"), subject_names)
+    out += F.hook_breaks(result.get("script"), concept_names, number_first)
     out += F.shorts_breaks(result.get("shorts_segment"))
     return out
 
@@ -207,6 +210,12 @@ async def run_script_gen() -> str | None:
                 f"## Format (checked by code - spec 0014)\n\n"
                 f"- `script` length: {fmt.words_min}-{fmt.words_max} words.\n"
                 + (f"- Main actor to name in the first 75 words: {video.main_actor}\n" if video.main_actor else "")
+                # Spec 0024 (requirement 6): the strongest number or claim first.
+                + ("- The first sentence contains a number.\n" if with_sources else "")
+                + (f"- The concept ({video.concept_anchor}) is named within the first 40 words.\n"
+                   if load_concepts(channel.slug) is not None else "")
+                + '- Never open with background or history: no "In <year>", "Back in", "For decades", '
+                '"To understand" or "Let\'s start with".\n'
                 + "\n"
             )
         user_prompt = (
@@ -235,9 +244,12 @@ async def run_script_gen() -> str | None:
 
         if fmt is not None or with_sources:
             names = _subject_names(channel.slug, video)
+            # Spec 0024: Mind Patterns names its concept within 40 words; Delta Ledger (the channel
+            # with actor rules) opens with a number.
+            concept_names = names if load_concepts(channel.slug) is not None else None
 
             def all_breaks(result: dict) -> list[str]:
-                out = format_breaks(result, fmt, names) if fmt is not None else []
+                out = format_breaks(result, fmt, names, concept_names, with_sources) if fmt is not None else []
                 return out + (sources_breaks(result) if with_sources else [])
 
             breaks = all_breaks(result_json)

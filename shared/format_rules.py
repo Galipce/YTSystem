@@ -158,3 +158,61 @@ def _mmss(seconds: float, up: bool = False) -> str:
     whole, frac = divmod(tenths, 10)
     text = f"{whole // 60}:{whole % 60:02d}"
     return f"{text}.{frac}" if frac else text
+
+
+# --- Spec 0024 (Requirement 6): the strongest number or claim first --------------------------
+
+CONCEPT_WITHIN = 40  # Mind Patterns: the concept's name within the first 40 words
+
+# Plan R-10: what counts as a number in Delta Ledger's first sentence - digits, or one of these
+# words (a hyphenated ratio such as "two-thirds" counts through its parts).
+NUMBER_WORDS = frozenset({
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+    "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty",
+    "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    "hundred", "thousand", "million", "billion", "trillion",
+    "half", "third", "thirds", "quarter", "quarters", "percent", "dozen", "double", "twice", "triple",
+})
+
+# Requirement 6 (plan R-9): the script does not open with background or history - checked at
+# its first words.
+BACKGROUND_OPENERS = (
+    (re.compile(r"in (?:the )?\d{4}s?\b"), "In <year>"),
+    (re.compile(r"back in\b"), "Back in"),
+    (re.compile(r"for decades\b"), "For decades"),
+    (re.compile(r"to understand\b"), "To understand"),
+    (re.compile(r"let's start with\b"), "Let's start with"),
+)
+
+
+def has_number(sentence: str | None) -> bool:
+    """A figure in digits or a spelled-out number or ratio word (plan R-10)."""
+    text = (sentence or "").casefold()
+    if re.search(r"\d", text):
+        return True
+    return any(word in NUMBER_WORDS for word in re.findall(r"[a-z]+", text))
+
+
+def hook_breaks(script: str | None, concept_names: list[str] | None = None, number_first: bool = False) -> list[str]:
+    """Spec 0024's opening rules, on top of opening_breaks: no background opener (both channels);
+    `number_first` (Delta Ledger) - the first sentence holds a number; `concept_names` (Mind
+    Patterns) - the concept's name or an alias begins within the first 40 words."""
+    out = []
+    start = normalize((script or "").strip().lstrip(_LEADING_QUOTES))
+    for pattern, label in BACKGROUND_OPENERS:
+        if pattern.match(start):
+            out.append(f'opening: opens with background ("{label} ...") - lead with today\'s claim')
+            break
+    if number_first and not has_number(first_sentence(script)):
+        out.append("opening: the first sentence states no number - lead with the strongest figure")
+    if concept_names is not None:
+        words = (script or "").split()
+        names = [n for n in concept_names if n and n.strip()]
+        found = any(
+            _contains(normalize(" ".join(words[:CONCEPT_WITHIN + len(name.split()) - 1])), normalize(name))
+            for name in names
+        )
+        if not found:
+            label = names[0] if names else "the concept"
+            out.append(f'opening: the concept ("{label}") is not named within the first {CONCEPT_WITHIN} words')
+    return out

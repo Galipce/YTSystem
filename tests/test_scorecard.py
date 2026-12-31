@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from shared import measurement as m
 from shared import scorecard as sc
-from shared.models import (Channel, PublishedVideo, ScorecardSend, StateTransition, StudioExport, StudioVideoStat,
+from shared.models import (Channel, MeasurementWindow, PublishedVideo, ScorecardSend, StateTransition, StudioExport, StudioVideoStat,
                            Video, VideoState)
 from shared.studio_export import StudioExportError, parse
 from shared.youtube_client import YouTubeClient
@@ -55,6 +55,19 @@ class FakeClient:
 
     async def get_my_subscriber_count(self):
         return 234
+
+    # spec 0024: the 30-second retention line
+    durations = None
+    curves = None
+
+    async def get_video_durations(self, ids):
+        return {i: (self.durations or {}).get(i, 584) for i in ids}
+
+    async def get_retention_curve(self, video_id, start, end):
+        curve = (self.curves or {}).get(video_id)
+        if isinstance(curve, Exception):
+            raise curve
+        return curve or []
 
 
 class Env:
@@ -114,7 +127,8 @@ async def env(tmp_path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'scorecard.db'}")
     async with engine.begin() as conn:
         for table in (Channel.__table__, Video.__table__, StateTransition.__table__, PublishedVideo.__table__,
-                      StudioExport.__table__, StudioVideoStat.__table__, ScorecardSend.__table__):
+                      StudioExport.__table__, StudioVideoStat.__table__, ScorecardSend.__table__,
+                      MeasurementWindow.__table__):
             await conn.run_sync(table.create)
     yield Env(async_sessionmaker(engine, expire_on_commit=False))
     await engine.dispose()
@@ -545,3 +559,74 @@ async def test_delivered_but_not_marked_raises_no_false_alarm(env):
     assert not any(t.startswith("⚠️") for t in env.sent)
     (row_,) = await env.sends()
     assert row_.delivered is False  # sent again tomorrow: the accepted cost
+
+
+# --- Spec 0024 (Requirement 1, AC-1): the restarted window -------------------------------------
+
+RESTART = m.Window(start=date(2026, 12, 21), restarted_from=m.WINDOW_START, reason=m.RESTART_REASON,
+                   recorded_on=date(2026, 12, 16))
+
+
+async def _restart(env, deploy_day=date(2026, 12, 16)):
+    async with env.factory() as s:
+        s.add(MeasurementWindow(id=uuid.uuid4(), start=m.restart_start(deploy_day), reason=m.RESTART_REASON,
+                                recorded_on=deploy_day))
+        await s.commit()
+
+
+async def test_the_restarted_window_judges_only_videos_after_the_restart(env):
+    ch = await env.channel()
+    await env.long(ch, "BEFORE", date(2026, 12, 17))  # inside the old window, before the restart
+    await env.long(ch, "AFTER", date(2026, 12, 22))
+    # the original window's week 1 went out before the deploy: it stays as sent
+    async with env.factory() as s:
+        s.add(ScorecardSend(id=uuid.uuid4(), window_start=m.WINDOW_START, week=1, kind="weekly", delivered=True,
+                            text="old week 1", payload={"kind": "weekly", "week": 1}))
+        await s.commit()
+    await _restart(env)
+
+    # between the deploy and the restart no scorecard is due - not the old window's week 2 either
+    assert await env.run(datetime(2026, 12, 21, 6, 0, tzinfo=timezone.utc)) is None
+    assert await env.run(datetime(2026, 12, 28, 6, 0, tzinfo=timezone.utc)) == "sent"  # new week 1
+    sends = sorted(await env.sends(), key=lambda s: s.window_start)
+    assert [(s.window_start, s.week, s.text) for s in sends][0] == (m.WINDOW_START, 1, "old week 1")  # untouched
+    new = sends[1]
+    assert (new.window_start, new.week, new.kind) == (RESTART.start, 1, "weekly")
+    assert new.payload["cards"][0]["long_published"] == 1  # BEFORE is not in the window
+    assert new.payload["window"]["start"] == "2026-12-21" and new.payload["window"]["end"] == "2027-02-14"
+    text = env.sent[-1]
+    assert text.startswith("📊 YTSystem scorecard - week 1 of 8")
+    assert "Window 2026-12-21 - 2027-02-14" in text and RESTART.restart_note() in text
+    assert m.RESTART_REASON in text
+    assert env.change_calls[-1] == (RESTART.start, date(2026, 12, 28))
+    assert await env.run(datetime(2026, 12, 29, 6, 0, tzinfo=timezone.utc)) is None  # once per week
+
+
+async def test_the_week8_report_of_the_restarted_window_states_the_restart(env):
+    ch = await env.channel()
+    for i in range(12):
+        await env.long(ch, f"L{i}", RESTART.start + timedelta(days=3 * i))
+    await env.long(ch, "OLD", date(2026, 12, 18))  # published before the restart: not judged
+    await env.export(ch, [row(f"L{i}", published=_published(RESTART.start + timedelta(days=3 * i)), impressions=400)
+                          for i in range(12)] + [row("OLD", published=_published(date(2026, 12, 18)), impressions=1)],
+                     range_end=RESTART.end)
+    await _restart(env)
+    report = datetime.combine(RESTART.report_day, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=6)
+    assert await env.run(report) == "sent"
+    (send,) = await env.sends()
+    assert send.kind == "final" and send.window_start == RESTART.start
+    card = send.payload["cards"][0]
+    assert "OLD" not in card["kept_ids"] and card["counted"] == 12
+    assert "week-8 decision report" in send.text and RESTART.restart_note() in send.text
+
+
+async def test_an_export_must_cover_the_restarted_window(env):
+    ch = await env.channel()
+    await _restart(env)
+    late = parse("İçerik 2026-12-22_2027-01-04 Mind Patterns.zip", make_zip([row("v1")]))
+    async with env.factory() as s:
+        with pytest.raises(StudioExportError, match="on or before 2026-12-21"):
+            await sc.store_export(s, ch, "late.zip", late)
+    ok = parse("İçerik 2026-12-21_2027-01-04 Mind Patterns.zip", make_zip([row("v1")]))
+    async with env.factory() as s:
+        await sc.store_export(s, ch, "ok.zip", ok)

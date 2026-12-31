@@ -1,6 +1,6 @@
 # Spec 0024 — Search-first topics and titles, a number-first opening, audio language and channel hygiene
 
-- Status: Approved
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0024-plan.md`
 - Self-critique: done
@@ -30,7 +30,7 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
    or changed.
 2. **Every idea targets a searched term.** Each long-form idea names one search term it targets:
    on Delta Ledger, a company, product or event name (with an optional qualifier, e.g. "tsmc
-   arizona"); on Mind Patterns, a concept name (e.g. "temporal discounting"). The term counts as
+   arizona"), asked for by the prompt and judged on the ideas that get a script (plan 0024 A-8); on Mind Patterns, a concept name (e.g. "temporal discounting"). The term counts as
    searched when, at the time the idea is chosen, YouTube's search suggestions for the term
    itself contain a suggestion that equals the term or starts with it, ignoring letter case. The
    check costs nothing; no paid service is added.
@@ -59,7 +59,8 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
    - **Delta Ledger:** the first sentence contains at least one number. A number is a figure
      written in digits or a spelled-out number or ratio word (e.g. "two-thirds", "percent",
      "billion"). This part is checked by code. The script-writing rules also require the first
-     75 words to state both the actor's claim and the figure that tests it. Code does not check
+     75 words to state both the actor's claim and a figure that is its own or tests it, or that
+     it came with zero figures (A-7). Code does not check
      that part; it is checked by reading real scripts (AC-6b).
    - **Mind Patterns:** the first sentence describes a concrete situation the viewer is in, and
      the concept's name appears within the first 40 words.
@@ -79,8 +80,9 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
    - changes only the audio language and leaves everything else on YouTube as it is, including
      titles the owner changed in Studio;
    - updates at most 100 videos per channel per day;
-   - stops for the day before the channel's remaining daily quota would fall below 3,200 units
-     (two uploads), so it never makes an upload wait or fail for quota;
+   - stops for the day before the channel's remaining daily quota would fall below 7,000 units
+     (a full day of uploads: two long-form videos and their Shorts, about 3,450 units each pair, plus
+     a margin), so it never makes an upload wait or fail for quota;
    - skips a video that already has an audio language;
    - can be run again safely, and a second run changes nothing.
 10. **Playlists follow today's topics.** On both channels:
@@ -135,65 +137,68 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
   window a single time.
 
 ## Acceptance criteria
-- [ ] AC-1 — After deploy, the measurement window starts on the first Monday after the deploy
+- [x] AC-1 — After deploy, the measurement window starts on the first Monday after the deploy
   date and ends 8 weeks later. Thresholds and the decision rule are unchanged. Videos published
   before the restart are not judged. The scorecard and the week-8 report state the restart. Unit
   tests cover a deploy on a Monday, a Wednesday and a Sunday.
-- [ ] AC-2 — Every new long-form idea on both channels records a target search term. On Delta
-  Ledger it is a company, product or event name; on Mind Patterns it is a concept name.
-- [ ] AC-3 — An idea whose term no suggestion equals or starts with (ignoring case) counts as a
+- [x] AC-2 — Every new long-form idea on both channels records a target search term. On Mind
+  Patterns it is a concept name; on Delta Ledger the prompt asks for a company, product or event name,
+  and every idea that gets a script has one (amended by the owner 2026-12-31, plan 0024 A-8).
+- [x] AC-3 — An idea whose term no suggestion equals or starts with (ignoring case) counts as a
   failed attempt. After 3 failed attempts the idea ranked first among the 3 is used and its
   review card shows "no search demand found". The daily cadence still produces the video (tests
   with a fake suggestion source: 0, 1 and 3 failures; an exact match, a prefix match, a case-only
   difference).
-- [ ] AC-3b — When the suggestion source errors, times out or refuses, no attempt is counted,
+- [x] AC-3b — When the suggestion source errors, times out or refuses, no attempt is counted,
   the idea is used, and its review card shows "search demand not checked".
-- [ ] AC-4 — Every long-form title variant starts with the target term, ignoring case. A variant
+- [x] AC-4 — Every long-form title variant starts with the target term, ignoring case. A variant
   that does not is refused and written again (unit tests: match, a case-only difference, the term
   in the middle of the title, an empty term).
-- [ ] AC-5 — Titles of the shapes "Why … Quietly …" and "<Name> Said/Says … . What/Did/Do/Does …?"
+- [x] AC-5 — Titles of the shapes "Why … Quietly …" and "<Name> Said/Says … . What/Did/Do/Does …?"
   are refused. A title whose first three words after the target term equal those of one of the
   channel's last 10 long-form titles is refused; the 11th-most-recent title does not count (unit
   tests, including the four December Delta Ledger titles).
-- [ ] AC-6 — A Delta Ledger script whose first sentence has no number goes back for a rewrite.
+- [x] AC-6 — A Delta Ledger script whose first sentence has no number goes back for a rewrite.
   Digits, "two-thirds", "percent" and "billion" each count as a number; a first sentence without
   any is refused (unit tests).
-- [ ] AC-6b — At VERIFY, the openings of 5 real Delta Ledger scripts made after the change are
-  read: each states the actor's claim and the figure that tests it within its first 75 words.
-- [ ] AC-7 — A Mind Patterns script whose concept name first appears after word 40 goes back for
+- [x] AC-6b — At VERIFY, the openings of 5 real Delta Ledger scripts made after the change are
+  read: each states, within its first 75 words, the actor's claim and a figure that is the claim's
+  own or tests it, or says the claim came with zero figures (rule of plan 0028 A-2; amended by the
+  owner 2026-12-31, plan 0024 A-7).
+- [x] AC-7 — A Mind Patterns script whose concept name first appears after word 40 goes back for
   a rewrite. Word 40 passes, word 41 is refused.
-- [ ] AC-8 — On both channels, a script whose first 75 words open with "In <year>", "Back in",
+- [x] AC-8 — On both channels, a script whose first 75 words open with "In <year>", "Back in",
   "For decades", "To understand" or "Let's start with" goes back for a rewrite. The spec 0014
   opening checks still refuse what they refused before.
-- [ ] AC-9 — The weekly scorecard shows each long-form video's share still watching at 30 s and
+- [x] AC-9 — The weekly scorecard shows each long-form video's share still watching at 30 s and
   the channel median. The value is the retention point at 30 s or the nearest one before it
   (unit tests: a 584 s video, a 200 s video). A video without data shows "no data yet", and the
   median ignores it.
-- [ ] AC-10 — Every new upload, long-form and Short, carries English as its declared audio
+- [x] AC-10 — Every new upload, long-form and Short, carries English as its declared audio
   language, read back from YouTube after a real upload.
-- [ ] AC-11 — The backfill sets English on every video with no audio language. Afterwards, a
+- [x] AC-11 — The backfill sets English on every video with no audio language. Afterwards, a
   read of both channels shows every video with English.
-- [ ] AC-12 — On a backfilled video, title, description, tags, category and privacy are identical
+- [x] AC-12 — On a backfilled video, title, description, tags, category and privacy are identical
   before and after, read back from YouTube. This includes a video whose title was changed in
   Studio.
-- [ ] AC-13 — The backfill updates at most 100 videos per channel per day. It stops for the day
-  before the channel's remaining quota would fall below 3,200 units (unit tests: remaining 3,250
-  allows one update, 3,249 allows none). A second run changes no video.
-- [ ] AC-14 — On both channels, every non-retired sub-niche has a public playlist, and every
+- [x] AC-13 — The backfill updates at most 100 videos per channel per day. It stops for the day
+  before the channel's remaining quota would fall below 7,000 units (unit tests: remaining 7,050
+  allows one update, 7,049 allows none). A second run changes no video.
+- [x] AC-14 — On both channels, every non-retired sub-niche has a public playlist, and every
   published video with a sub-niche is in its playlist. A video with no sub-niche is in no new
   playlist and is listed as "no sub-niche" on the approval page. Mind Patterns' retired sub-niche
   playlists are private and still exist.
-- [ ] AC-15 — Each channel's keywords hold no retired clinical term and fit YouTube's keyword
+- [x] AC-15 — Each channel's keywords hold no retired clinical term and fit YouTube's keyword
   limit.
-- [ ] AC-16 — Before approval, no playlist or keyword change reaches YouTube. After the owner
+- [x] AC-16 — Before approval, no playlist or keyword change reaches YouTube. After the owner
   declines, nothing has changed. After approval, exactly the shown list is applied.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |

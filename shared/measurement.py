@@ -3,6 +3,12 @@ week-8 decision rule. Frozen here on purpose: the spec says they are written bef
 and never change during it, so there is no setting, table or page that can edit them - a change
 is a spec change (tests/test_measurement.py pins every value to the spec).
 
+Spec 0024 (Requirement 1) restarts the window once: migration 0039 records the deploy day in
+`measurement_windows`, and the new window starts on the first Monday after it
+(`restart_start`). Only the dates move - thresholds, the decision rule and the judged-video
+definition below stay as spec 0021 wrote them. `Window` carries the dates; every date helper
+takes one (default: the original spec 0021 window).
+
 Pure: no I/O. shared/scorecard.py feeds it numbers; the dashboard only displays it.
 """
 
@@ -54,28 +60,92 @@ DECISION_RULE = (
 )
 
 
-def week_of(day: date) -> int:
+RESTART_REASON = (
+    "spec 0024 changed the format (search-first topics and titles, a number-first opening, "
+    "declared audio language); the owner restarted the window on 2026-12-16"
+)
+
+
+@dataclass(frozen=True)
+class Window:
+    """An eight-week measurement window. `restarted_from` is the start of the window it replaced
+    (None = the original spec 0021 window); `reason` says why it restarted."""
+
+    start: date
+    restarted_from: date | None = None
+    reason: str = ""
+    recorded_on: date | None = None  # the deploy day the restart was recorded on
+
+    @property
+    def end(self) -> date:
+        return self.start + timedelta(weeks=WEEKS) - timedelta(days=1)
+
+    @property
+    def report_day(self) -> date:
+        return self.end + timedelta(days=1)
+
+    @property
+    def restarted(self) -> bool:
+        return self.restarted_from is not None
+
+    def week_of(self, day: date) -> int:
+        """0 before the window, 1-8 inside it, 9 after it."""
+        if day < self.start:
+            return 0
+        if day > self.end:
+            return WEEKS + 1
+        return (day - self.start).days // 7 + 1
+
+    def in_window(self, day: date | None) -> bool:
+        return day is not None and self.start <= day <= self.end
+
+    def in_judged_weeks(self, day: date | None) -> bool:
+        return day is not None and self.start <= day < self.start + timedelta(weeks=JUDGED_WEEKS)
+
+    def completed_weeks(self, today: date) -> int:
+        """Whole window weeks finished before `today` (0-8): the week a scorecard sent today covers."""
+        if today <= self.start:
+            return 0
+        return min(WEEKS, (today - self.start).days // 7)
+
+    def restart_note(self) -> str | None:
+        if not self.restarted:
+            return None
+        return (f"Window restarted: {self.start} - {self.end} (was from {self.restarted_from}). "
+                f"Reason: {self.reason}. Videos published before {self.start} are not judged.")
+
+    def as_dict(self) -> dict:
+        return {"start": self.start.isoformat(), "end": self.end.isoformat(),
+                "report_day": self.report_day.isoformat(),
+                "restarted_from": self.restarted_from.isoformat() if self.restarted_from else None,
+                "reason": self.reason, "note": self.restart_note()}
+
+
+ORIGINAL = Window(WINDOW_START)
+
+
+def restart_start(deploy_day: date) -> date:
+    """The first Monday strictly after `deploy_day` (plan R-3): 00:00 of a Monday deploy day is
+    already past, so a Monday deploy starts the window on the next Monday."""
+    return deploy_day + timedelta(days=7 - deploy_day.weekday())
+
+
+def week_of(day: date, window: Window = ORIGINAL) -> int:
     """0 before the window, 1-8 inside it, 9 after it."""
-    if day < WINDOW_START:
-        return 0
-    if day > WINDOW_END:
-        return WEEKS + 1
-    return (day - WINDOW_START).days // 7 + 1
+    return window.week_of(day)
 
 
-def in_window(day: date | None) -> bool:
-    return day is not None and WINDOW_START <= day <= WINDOW_END
+def in_window(day: date | None, window: Window = ORIGINAL) -> bool:
+    return window.in_window(day)
 
 
-def in_judged_weeks(day: date | None) -> bool:
-    return day is not None and WINDOW_START <= day < WINDOW_START + timedelta(weeks=JUDGED_WEEKS)
+def in_judged_weeks(day: date | None, window: Window = ORIGINAL) -> bool:
+    return window.in_judged_weeks(day)
 
 
-def completed_weeks(today: date) -> int:
+def completed_weeks(today: date, window: Window = ORIGINAL) -> int:
     """Whole window weeks finished before `today` (0-8): the week a scorecard sent today covers."""
-    if today <= WINDOW_START:
-        return 0
-    return min(WEEKS, (today - WINDOW_START).days // 7)
+    return window.completed_weeks(today)
 
 
 def median(values) -> float | None:

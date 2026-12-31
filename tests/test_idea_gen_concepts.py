@@ -29,9 +29,11 @@ MP_THUMB = {"focal_subject": "a heavy key in front of an open door", "hook": "Al
             "accent_word": "OPEN", "style": "symbolic-object"}
 
 
-def brief(concept, sub_niche, thumbnail=MP_THUMB):
+def brief(concept, sub_niche, thumbnail=MP_THUMB, search_term=None):
+    # Spec 0024: every idea names its search term - on Mind Patterns the concept's name.
     return {"sub_niche": sub_niche, "concept_anchor": concept, "concept_source": "made up by the model",
-            "angle": "a", "title": "t", "hook_direction": "h", "not_a_repeat_reason": "r", "thumbnail": thumbnail}
+            "angle": "a", "title": "t", "hook_direction": "h", "not_a_repeat_reason": "r", "thumbnail": thumbnail,
+            "search_term": concept if search_term is None else search_term}
 
 
 class FakeClaude:
@@ -80,9 +82,13 @@ async def env(tmp_path, monkeypatch):
     async def empty(*a, **k):
         return ""
 
+    async def suggests_the_term(term):  # spec 0024: YouTube suggests every term unless a test says otherwise
+        return [term]
+
     for name in ("_recent_trend_context", "_recent_policy_context", "_recent_briefs_context",
                  "_published_titles_context", "_recent_lessons_context", "_recent_competitor_patterns_context"):
         monkeypatch.setattr(idea_gen, name, empty)
+    monkeypatch.setattr(idea_gen.search_demand, "fetch_suggestions", suggests_the_term)
     monkeypatch.setattr(idea_gen, "get_session", session)
     monkeypatch.setattr(shared_db, "get_session", session)
     monkeypatch.setattr(idea_gen, "enqueue_up_to", fake_enqueue_up_to)
@@ -196,11 +202,14 @@ def test_next_idea_slot():
 def test_mind_patterns_uses_the_v2_idea_prompt():
     """Review round 1, L-4: the spec 0013 prompt is a new version; v1 is untouched.
     Spec 0023: Mind Patterns moved to v3, Delta Ledger to v4 (thumbnail concept); older versions stay."""
-    assert idea_gen._prompt_path("mind_patterns").name == "mind_patterns_v3.md"
+    # Spec 0024: Mind Patterns moved to v4, Delta Ledger to v5 (search term); older versions stay.
+    assert idea_gen._prompt_path("mind_patterns").name == "mind_patterns_v4.md"
+    assert (idea_gen._prompt_path("mind_patterns").parent / "mind_patterns_v3.md").exists()
     assert (idea_gen._prompt_path("mind_patterns").parent / "mind_patterns_v2.md").exists()
     # Spec 0014 (plan A-1): Delta Ledger's idea prompt is v2 (main actor); its v1 stays in place.
     # Spec 0017 (plan 0017 A-1): Delta Ledger moved to v3 (no recent main actor); v2 stays in place.
-    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v4.md"
+    assert idea_gen._prompt_path("delta_ledger").name == "delta_ledger_v5.md"
+    assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v4.md").exists()
     assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v3.md").exists()
     assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v2.md").exists()
     assert (idea_gen._prompt_path("delta_ledger").parent / "delta_ledger_v1.md").exists()
@@ -248,3 +257,17 @@ def test_v3_prompt_asks_for_the_thumbnail_concept():
     assert "**Thumbnail concept** (`thumbnail`)" in text and "at most 3 words" in text
     v2 = (idea_gen._prompt_path("mind_patterns").parent / "mind_patterns_v2.md").read_text(encoding="utf-8")
     assert "Thumbnail concept" not in v2  # v2 untouched (spec 0013, L-4)
+
+
+async def test_no_unused_concept_left_holds_without_a_crash(env, monkeypatch):
+    # Spec 0024 review round 1 L-3: an empty offer on the first search attempt holds the channel
+    # until its next slot (as two refusals do) - no request to Claude, no TypeError.
+    async def none_left(session, channel_id, slug):
+        return []
+
+    monkeypatch.setattr(idea_gen, "unused_concepts", none_left)
+    result, claude = await _run(env, monkeypatch, [])
+    assert result is None and claude.calls == [] and await _videos(env) == [] and env.scripts == []
+    async with env.factory() as s:
+        channel = await s.get(Channel, env.channel_id)
+    assert channel.idea_refused_until.replace(tzinfo=timezone.utc) == NEXT_SLOT

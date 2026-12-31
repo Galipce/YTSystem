@@ -20,4 +20,8 @@ Runs as its own arq worker on the `script_gen` queue (see
 `docs/decisions/0002-phase1-service-topology.md`); `scheduler` enqueues
 `generate_script` daily, shortly after `idea_gen`.
 
+Spec 0024: on top of the spec 0014 opening checks, `shared/format_rules.hook_breaks` - no
+background opener on both channels, a number in Delta Ledger's first sentence, Mind Patterns'
+concept within the first 40 words; same one-rewrite path. Prompts: Delta Ledger v5, Mind Patterns v4.
+
 Run locally: `docker compose up script_gen`

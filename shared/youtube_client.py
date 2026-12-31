@@ -625,6 +625,21 @@ class YouTubeClient:
         count = items[0].get("statistics", {}).get("subscriberCount")
         return int(count) if count is not None else None
 
+    async def get_retention_curve(self, video_id: str, start_date: str, end_date: str) -> list[tuple[float, float]]:
+        """Spec 0024 (Requirement 7): [(elapsedVideoTimeRatio, audienceWatchRatio)] for one video,
+        sorted by position - YouTube reports a point every 1% of the video's length, not per
+        second. Empty = no retention data yet. Analytics API: read-only, not Data API quota."""
+        rows = await self._report_rows(
+            "audienceWatchRatio", video_id, start_date, end_date, dimensions="elapsedVideoTimeRatio"
+        )
+        points = []
+        for row in rows:
+            ratio, watch = row.get("elapsedVideoTimeRatio"), row.get("audienceWatchRatio")
+            if ratio is None or watch is None:
+                continue
+            points.append((float(ratio), float(watch)))
+        return sorted(points)
+
     async def get_video_privacy(self, video_ids: list[str]) -> dict[str, str]:
         """{video_id: privacyStatus}; a deleted video is simply absent."""
         statuses: dict[str, str] = {}
@@ -634,6 +649,113 @@ class YouTubeClient:
             for item in data.get("items", []):
                 statuses[item["id"]] = item.get("status", {}).get("privacyStatus", "")
         return statuses
+
+    # --- Spec 0024: audio-language backfill and channel hygiene. Every call goes through the
+    # quota tracker; the write calls are used only by shared/audio_backfill.py and by an
+    # owner-approved list in shared/channel_changes.py. ---
+
+    async def remaining_quota(self) -> int:
+        """Units left today in this channel's Data API budget (Pacific quota day)."""
+        return await self._quota.remaining()
+
+    async def list_playlist_video_ids(self, playlist_id: str) -> list[str]:
+        """Every video ID in a playlist, in playlist order (50 per page, 1 unit per page)."""
+        ids: list[str] = []
+        page_token = None
+        while True:
+            params = {"part": "contentDetails", "playlistId": playlist_id, "maxResults": 50}
+            if page_token:
+                params["pageToken"] = page_token
+            data = await self._get("playlistItems", params, COST_VIDEOS_LIST)
+            ids += [item["contentDetails"]["videoId"] for item in data.get("items", [])]
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                return ids
+
+    async def list_upload_ids(self) -> list[str]:
+        """Every video the channel uploaded, through its uploads playlist (any privacy)."""
+        data = await self._get("channels", {"part": "contentDetails", "mine": "true"}, COST_CHANNELS_LIST)
+        items = data.get("items", [])
+        if not items:
+            return []
+        uploads = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        return await self.list_playlist_video_ids(uploads)
+
+    async def get_video_snippets(self, video_ids: list[str]) -> dict[str, dict]:
+        """{video_id: snippet} for up to 50 IDs per call; a deleted video is absent."""
+        out: dict[str, dict] = {}
+        for i in range(0, len(video_ids), 50):
+            batch = video_ids[i : i + 50]
+            data = await self._get("videos", {"part": "snippet", "id": ",".join(batch)}, COST_VIDEOS_LIST)
+            for item in data.get("items", []):
+                out[item["id"]] = item.get("snippet", {})
+        return out
+
+    async def set_audio_language(self, video_id: str, snippet: dict, language: str = "en") -> None:
+        """videos.update(part=snippet) needs the FULL snippet: title, description, tags,
+        categoryId and defaultLanguage are resent exactly as `snippet` (the live read) holds them
+        - nothing comes from our database, so a title changed in Studio survives (plan R-12).
+        Only defaultAudioLanguage is added."""
+        body = {key: snippet[key] for key in ("title", "description", "tags", "categoryId", "defaultLanguage")
+                if key in snippet}
+        body["defaultAudioLanguage"] = language
+        await self._quota.consume(COST_VIDEOS_UPDATE)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            resp = await client.put(
+                f"{API_BASE}/videos",
+                params={"part": "snippet"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={"id": video_id, "snippet": body},
+            )
+        resp.raise_for_status()
+
+    async def list_my_playlists(self) -> list[dict]:
+        """[{id, title, description, privacy}] for every playlist the channel owns."""
+        out: list[dict] = []
+        page_token = None
+        while True:
+            params = {"part": "snippet,status", "mine": "true", "maxResults": 50}
+            if page_token:
+                params["pageToken"] = page_token
+            data = await self._get("playlists", params, COST_VIDEOS_LIST)
+            for item in data.get("items", []):
+                snippet = item.get("snippet", {})
+                out.append({"id": item["id"], "title": snippet.get("title", ""),
+                            "description": snippet.get("description", ""),
+                            "privacy": item.get("status", {}).get("privacyStatus", "")})
+            page_token = data.get("nextPageToken")
+            if not page_token:
+                return out
+
+    async def set_playlist_privacy(self, playlist: dict, privacy: str) -> None:
+        """playlists.update replaces the snippet it is given: title and description are resent
+        as read (`playlist` from list_my_playlists); only the privacy changes."""
+        await self._quota.consume(COST_PLAYLIST_INSERT)
+        token = await self._get_access_token()
+        async with httpx.AsyncClient(timeout=30, proxy=self._proxy) as client:
+            resp = await client.put(
+                f"{API_BASE}/playlists",
+                params={"part": "snippet,status"},
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                json={"id": playlist["id"],
+                      "snippet": {"title": playlist["title"], "description": playlist.get("description", "")},
+                      "status": {"privacyStatus": privacy}},
+            )
+        resp.raise_for_status()
+
+    async def get_channel_keywords(self) -> tuple[str, str]:
+        """(channel id, brandingSettings.channel.keywords) of the authenticated channel."""
+        data = await self._get("channels", {"part": "brandingSettings", "mine": "true"}, COST_CHANNELS_LIST)
+        items = data.get("items", [])
+        if not items:
+            raise RuntimeError("No channel found for the authenticated account")
+        return items[0]["id"], items[0].get("brandingSettings", {}).get("channel", {}).get("keywords", "") or ""
+
+    async def update_channel_keywords(self, channel_id: str, keywords: str) -> None:
+        """apply_channel_keywords through the quota tracker (a read and a write, ~51 units)."""
+        await self._quota.consume(COST_CHANNELS_LIST + COST_VIDEOS_UPDATE)
+        await self.apply_channel_keywords(channel_id, keywords)
 
     async def get_video_analytics(self, video_id: str, start_date: str, end_date: str) -> dict:
         """Real YouTube Analytics API pull for one video over

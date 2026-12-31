@@ -17,7 +17,7 @@ import dashboard.app.scorecard as page
 from shared import measurement as m
 from shared import scorecard as sc
 from shared.config import settings
-from shared.models import (Channel, PublishedVideo, ScorecardSend, StateTransition, StudioExport, StudioVideoStat,
+from shared.models import (Channel, MeasurementWindow, PublishedVideo, ScorecardSend, StateTransition, StudioExport, StudioVideoStat,
                            Video)
 from tests.studio_fixture import NAME, make_zip, row
 from tests.test_scorecard import FakeClient
@@ -45,7 +45,8 @@ async def env(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'page.db'}")
     async with engine.begin() as conn:
         for table in (Channel.__table__, Video.__table__, StateTransition.__table__, PublishedVideo.__table__,
-                      StudioExport.__table__, StudioVideoStat.__table__, ScorecardSend.__table__):
+                      StudioExport.__table__, StudioVideoStat.__table__, ScorecardSend.__table__,
+                      MeasurementWindow.__table__):
             await conn.run_sync(table.create)
     e = Env(async_sessionmaker(engine, expire_on_commit=False))
     async with e.factory() as s:
@@ -164,3 +165,44 @@ async def test_undelivered_final_is_provisional(env, client, monkeypatch):
         await s.commit()
     html = client.get("/scorecard", headers=GOOD).text
     assert "Decision: CONTINUE</p>" in html and "not recorded yet" not in html
+
+
+async def test_the_page_shows_the_restarted_window(env, client):
+    # Spec 0024 (AC-1): the page reads the restarted window and states the restart and its reason.
+    async with env.factory() as s:
+        s.add(MeasurementWindow(id=uuid.uuid4(), start=m.restart_start(datetime(2026, 12, 16).date()),
+                                reason=m.RESTART_REASON, recorded_on=datetime(2026, 12, 16).date()))
+        s.add(ScorecardSend(id=uuid.uuid4(), window_start=m.WINDOW_START, week=1, kind="weekly", delivered=True,
+                            text="old", payload={"kind": "weekly", "week": 1, "sent_on": "2026-12-21",
+                                                 "analytics_as_of": "2026-12-19", "cards": [], "changes": []}))
+        await s.commit()
+    html = client.get("/scorecard", headers=GOOD).text
+    assert "2026-12-21 to 2027-02-14" in html and "week-8 decision report on 2027-02-15" in html
+    assert "Window restarted" in html and escape(m.RESTART_REASON) in html
+    assert "No scorecard sent yet." in html  # the old window's week 1 is not this window's scorecard
+
+
+async def test_the_page_shows_the_30_second_retention_lines(env, client):
+    # Spec 0024 (AC-9): page and message carry the same retention lines.
+    sent = []
+
+    async def notify(text):
+        sent.append(text)
+        return True
+
+    async def changes(since, until):
+        return []
+
+    async with env.factory() as s:
+        ch = (await s.execute(select(Channel))).scalars().one()
+        s.add(Video(id=uuid.uuid4(), channel="c", channel_id=ch.id, niche="n", title="A video",
+                    youtube_video_id="A", scheduled_publish_at=datetime(2026, 12, 15, 16, tzinfo=timezone.utc)))
+        await s.commit()
+    fake = FakeClient()
+    fake.curves = {"A": [(0.05, 0.42), (0.06, 0.4)]}
+    assert await sc.send_if_due(now=datetime(2026, 12, 28, 6, tzinfo=timezone.utc), notify=notify,
+                                client_factory=lambda ch: fake, changes_fetcher=changes,
+                                session_factory=env.session) == "sent"
+    html = client.get("/scorecard", headers=GOOD).text
+    for line in ("Still watching at 30 s - A video: 42.0%", "Still watching at 30 s - channel median: 42.0%"):
+        assert line in html and line in sent[0]

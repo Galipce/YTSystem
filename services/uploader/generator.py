@@ -41,7 +41,7 @@ from shared.calendar import load_calendar, next_long_form_slot, short_slot
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.notify import notify_telegram
-from shared.models import Channel, StateTransition, Video, VideoState
+from shared.models import Channel, StateTransition, SubNichePlaylist, Video, VideoState
 from shared.youtube_client import YouTubeClient
 from shared.stored_rules import stored_concept, stored_topic
 from shared.youtube_metadata import (
@@ -81,6 +81,9 @@ def _sub_niche_playlist_ids(slug: str) -> dict[str, str]:
 
 
 PRIVACY_STATUS = "private"
+# Spec 0024 (Requirement 8): every upload, long-form and Short, declares English as its audio
+# language - the narration is always English (config/channels/<slug>/sources.yaml).
+AUDIO_LANGUAGE = "en"
 
 # US market prime-time slot, per channel/niche (2026-08-23, revised
 # 2026-08-26) - both channels' audience is US-focused (config/niches.yaml,
@@ -189,6 +192,7 @@ def _build_metadata(video: Video, channel: Channel, publish_at: str) -> dict:
             # the video's own default-language snippet is explicitly
             # declared. All scripts are English (config/channels/<slug>/sources.yaml).
             "defaultLanguage": "en",
+            "defaultAudioLanguage": AUDIO_LANGUAGE,
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
@@ -224,6 +228,7 @@ def _build_shorts_metadata(video: Video, channel: Channel, publish_at: str) -> d
             "tags": tags,
             "categoryId": channel.youtube_category_id,
             "defaultLanguage": "en",
+            "defaultAudioLanguage": AUDIO_LANGUAGE,
         },
         "status": {
             "privacyStatus": PRIVACY_STATUS,
@@ -252,7 +257,10 @@ async def _add_to_playlist(
             logger.warning("uploader: add_video_to_playlist failed for %s (non-fatal): %s", youtube_video_id, exc)
 
     if sub_niche:
-        sub_niche_playlist_id = _sub_niche_playlist_ids(channel.slug).get(sub_niche)
+        # Spec 0024 (plan R-13b): a playlist created by an approved channel-change list lives in
+        # sub_niche_playlists (the yaml ships inside the image); the yaml's playlist_id is the fallback.
+        sub_niche_playlist_id = (await _stored_playlist_id(channel, sub_niche)
+                                 or _sub_niche_playlist_ids(channel.slug).get(sub_niche))
         if sub_niche_playlist_id:
             try:
                 await client.add_video_to_playlist(youtube_video_id, sub_niche_playlist_id)
@@ -263,6 +271,21 @@ async def _add_to_playlist(
                 )
         else:
             logger.info("uploader: no playlist_id configured for sub_niche=%r, skipping", sub_niche)
+
+
+async def _stored_playlist_id(channel: Channel, sub_niche: str) -> str | None:
+    """The sub-niche's playlist from sub_niche_playlists, or None. A failed read is not fatal:
+    the yaml is the fallback and the upload has already succeeded."""
+    try:
+        channel_id = channel.id
+        async with get_session() as session:
+            return (await session.execute(
+                select(SubNichePlaylist.playlist_id).where(SubNichePlaylist.channel_id == channel_id,
+                                                           SubNichePlaylist.sub_niche == sub_niche)
+            )).scalars().first()
+    except Exception as exc:
+        logger.warning("uploader: sub_niche_playlists read failed for %r (using the yaml): %s", sub_niche, exc)
+        return None
 
 
 class MetadataBlocked(Exception):

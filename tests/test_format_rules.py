@@ -146,3 +146,69 @@ def test_shorts_first_sentence_and_fillers():
         assert any(f'opens with "{filler}"' in b for b in F.shorts_breaks(line)), filler
     assert F.shorts_breaks("“Did you know this?” It hurts.") != []  # a leading quote does not hide it
     assert F.shorts_breaks("Knowing this changes things. More.") == []  # "know" inside a word is not the filler
+
+
+# --- Spec 0024 (Requirement 6): the strongest number or claim first ---------------------------
+
+@pytest.mark.parametrize("sentence", [
+    "TSMC promised 20,000 jobs in Arizona.",  # digits
+    "Two-thirds of the promised jobs never came.",  # a ratio word
+    "Intel's margin fell by ten percent.",  # percent (and ten)
+    "Microsoft says its AI bill will top a billion.",  # billion
+    "Nvidia sold $4.2B of chips.",
+    # VERIFY round 1 L-2: each word alone carries the number, so dropping it from NUMBER_WORDS fails
+    "Margins fell by a percent last year.",  # percent alone
+    "Thirds of the promised plants never opened.",  # thirds alone
+    "A billion dollars went into a data center.",  # billion alone
+])
+def test_a_number_counts_in_the_first_sentence(sentence):
+    assert F.has_number(sentence)
+    assert F.hook_breaks(f"{sentence} More words follow here.", number_first=True) == []
+
+
+def test_a_first_sentence_without_a_number_is_refused():
+    script = "Everyone says Nvidia cannot lose this year. It sold 4 million chips."  # the number is in sentence 2
+    assert F.hook_breaks(script, number_first=True) == [
+        "opening: the first sentence states no number - lead with the strongest figure"]
+    assert F.hook_breaks(script, number_first=False) == []  # Mind Patterns has no number rule
+
+
+def _words_then(n, name="Sunk Cost Fallacy"):
+    return " ".join(["word"] * (n - 1) + [name, "and", "more"])
+
+
+def test_the_concept_at_word_40_passes_at_word_41_is_refused():
+    names = ["Sunk Cost Fallacy", "Sunk Cost Effect"]
+    assert F.hook_breaks(_words_then(40), concept_names=names) == []
+    assert F.hook_breaks(_words_then(41), concept_names=names) == [
+        'opening: the concept ("Sunk Cost Fallacy") is not named within the first 40 words']
+    assert F.hook_breaks(_words_then(40, "sunk cost effect"), concept_names=names) == []  # an alias, any case
+
+
+@pytest.mark.parametrize("opening, label", [
+    ("In 2020, TSMC said it would build in Arizona.", "In <year>"),
+    ("In the 1990s, Intel owned the fab business.", "In <year>"),
+    ("Back in March, Nvidia promised more supply.", "Back in"),
+    ("For decades, Intel led chipmaking.", "For decades"),
+    ("To understand the sunk cost fallacy, think of a gym.", "To understand"),
+    ("Let's start with a simple question about money.", "Let's start with"),
+    ("“Back in 2019,” the filing says, nothing was built.", "Back in"),  # behind an opening quote
+])
+def test_a_background_opening_is_refused_on_both_channels(opening, label):
+    for kwargs in ({"number_first": True}, {"concept_names": ["Sunk Cost Fallacy"]}, {}):
+        breaks = F.hook_breaks(f"{opening} Sunk Cost Fallacy has 3 parts.", **kwargs)
+        assert any(f'"{label} ...' in b for b in breaks), (opening, kwargs, breaks)
+
+
+def test_background_later_in_the_opening_passes():
+    # Plan R-9: checked at the start - "TSMC promised 20,000 jobs. In 2020, ..." passes.
+    assert F.hook_breaks("TSMC promised 20,000 jobs. In 2020, it broke ground.", number_first=True) == []
+    assert F.hook_breaks("Inside 2020 filings, TSMC promised 20,000 jobs.", number_first=True) == []
+
+
+def test_spec_0014_opening_checks_still_refuse_what_they_refused():
+    # AC-8: the 0014 opening rules are unchanged.
+    assert F.opening_breaks("Welcome back. Sunk cost fallacy keeps you stuck.", ["Sunk Cost Fallacy"]) == [
+        'opening: "welcome" in the first 75 words']
+    long_first = " ".join(["word"] * 21) + ". Sunk Cost Fallacy."
+    assert F.opening_breaks(long_first, ["Sunk Cost Fallacy"]) == ["opening: the first sentence has 21 words, at most 20"]
