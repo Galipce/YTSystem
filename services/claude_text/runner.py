@@ -42,7 +42,10 @@ _SIGN_IN_RE = re.compile(
     r"invalid (?:api key|bearer token|oauth token|x-api-key)|oauth token (?:has )?expired|token has expired"
     r"|please run /login|not logged in|authentication_error|unauthorized"
     # Seen live 2026-12-31: "Your organization has disabled Claude subscription access for Claude Code".
-    r"|organization has (?:been )?disabled",
+    r"|organization has (?:been )?disabled"
+    # `-p` mode words a refused key differently from the interactive CLI (docs, read 2026-12-31).
+    r"|failed to authenticate|oauth token (?:has been )?revoked|invalid authentication credentials"
+    r"|account does not have access to claude",
     re.IGNORECASE,
 )
 _EPOCH_RE = re.compile(r"\|(\d{10})\b")
@@ -272,17 +275,15 @@ async def run_once(
     if not isinstance(data, dict):
         data = None
     text = str(data.get("result") or "") if data else ""
-    failed = (
-        result.returncode != 0
-        or data is None
-        or bool(data.get("is_error"))
-        or data.get("subtype") not in (None, "success")
-    )
+    reported = data is not None and (bool(data.get("is_error")) or data.get("subtype") not in (None, "success"))
+    failed = result.returncode != 0 or data is None or reported
     if failed:
-        # A web-search run's raw output holds text from the web, which must not read as a refused
-        # key (spec 0031); the CLI names a failed sign-in in its result line there too.
-        raw = result.stdout if data is None and not web_search else ""
-        raise _classify("\n".join(part for part in (text, raw, result.stderr) if part), now, token)
+        # Only the CLI's own words may read as a refused key (spec 0031): `text` is the model's
+        # answer unless the result line reports the failure, and a stream's raw output holds text from
+        # the model and the web. The CLI names a failed sign-in in the result line there too.
+        said = text if reported else ""
+        raw = result.stdout if data is None and not (images or web_search) else ""
+        raise _classify("\n".join(part for part in (said, raw, result.stderr) if part), now, token)
 
     if schema is None:
         return text

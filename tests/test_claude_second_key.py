@@ -108,7 +108,10 @@ async def ask(client, **body):
 # CB-1
 
 
-@pytest.mark.parametrize("refusal", [DISABLED, "OAuth token has expired · Please run /login", "Invalid bearer token"])
+@pytest.mark.parametrize("refusal", [
+    DISABLED, "OAuth token has expired · Please run /login", "Invalid bearer token",
+    "Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token",
+])
 async def test_a_refused_key_hands_the_request_to_the_other(allowance, refusal):
     cli = Cli(one=failure(refusal), two=[answer("text"), answer(structured={"title": "ok"})])
     async with gateway(cli, allowance) as client:
@@ -402,6 +405,19 @@ async def test_web_text_never_counts_as_a_refusal(allowance):
     async with gateway(cli, allowance) as client:
         reply = await ask(client, schema={"type": "object"}, web_search=True)
     assert reply.json()["kind"] == "temporary" and cli.used == [ONE]
+
+
+async def test_the_models_own_words_never_count_as_a_refusal(allowance):
+    # Review round 1, L-1: an answer followed by a crash, and an image run that dies mid-stream.
+    words = "The memo said: 401 unauthorized, please run /login"
+    crashed = runner.ProcessResult(1, answer(words).stdout, "")
+    stream = json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": words}]}})
+    cli = Cli(one=[crashed, runner.ProcessResult(1, stream, "killed")])
+    async with gateway(cli, allowance) as client:
+        first = await ask(client)
+        second = await ask(client, images=[{"media_type": "image/jpeg", "data": "QUJD"}])
+    assert [first.json()["kind"], second.json()["kind"]] == ["temporary", "temporary"]
+    assert cli.used == [ONE, ONE]
 
 
 async def test_the_cli_gets_one_key(allowance):
