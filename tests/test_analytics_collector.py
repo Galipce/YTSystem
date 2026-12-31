@@ -6,6 +6,7 @@ from services.analytics_collector.generator import _due_windows, _to_float, _to_
 class _FakeVideo:
     def __init__(self, uploaded_at):
         self.uploaded_at = uploaded_at
+        self.scheduled_publish_at = self.shorts_scheduled_publish_at = None
 
 
 def test_due_windows_none_due_right_after_upload():

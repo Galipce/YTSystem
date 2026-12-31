@@ -1,6 +1,6 @@
 # Spec 0027 — Delta Ledger script length: at least 8 minutes, rewrites build on the draft (mini)
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0027-plan.md`
 - Self-critique: done
@@ -18,28 +18,28 @@ The channel's voice reads 145-159 words a minute (13 videos, 2026-12-11 to 2026-
 words last over 8 minutes even at the fastest.
 
 ## Changed behavior
-- [ ] CB-1 — The rewrite request carries the whole previous answer (script, Shorts segment,
+- [x] CB-1 — The rewrite request carries the whole previous answer (script, Shorts segment,
   closing line, sources) and asks for every field back in full, on both channels.
-- [ ] CB-2 — When the previous script was under the channel's minimum, the rewrite request says how
+- [x] CB-2 — When the previous script was under the channel's minimum, the rewrite request says how
   many words it has, how many are missing at least, and how many to add to reach the target (the
   minimum where the channel has no target); for any other break it does not ask for more words.
-- [ ] CB-3 — Delta Ledger accepts scripts of 1,300 to 2,300 words; 1,299 and 2,301 are sent back.
-- [ ] CB-4 — The first request for a Delta Ledger script names the range and a length to aim for
+- [x] CB-3 — Delta Ledger accepts scripts of 1,300 to 2,300 words; 1,299 and 2,301 are sent back.
+- [x] CB-4 — The first request for a Delta Ledger script names the range and a length to aim for
   (1,800 words), read from `config/channels/delta_ledger/format.yaml`.
-- [ ] CB-5 — Delta Ledger's minimum word count lasts at least 8 minutes at the fastest measured
+- [x] CB-5 — Delta Ledger's minimum word count lasts at least 8 minutes at the fastest measured
   voice (159 words a minute).
-- [ ] CB-6 — Every script request (draft and rewrite, both channels) may run up to 360 seconds.
-- [ ] CB-7 — The script job outlives a draft and a rewrite with two attempts each at that limit, and
+- [x] CB-6 — Every script request (draft and rewrite, both channels) may run up to 360 seconds.
+- [x] CB-7 — The script job outlives a draft and a rewrite with two attempts each at that limit, and
   the worker writes one script at a time, so no second job claims a video still being written.
 
 ## Preserved behavior
-- [ ] PB-1 — One rewrite at most; a second miss rejects and replaces the video (spec 0014, 0011).
-- [ ] PB-2 — Mind Patterns keeps 660-940 words, 3:30-5:00, and its first request is unchanged (no
+- [x] PB-1 — One rewrite at most; a second miss rejects and replaces the video (spec 0014, 0011).
+- [x] PB-2 — Mind Patterns keeps 660-940 words, 3:30-5:00, and its first request is unchanged (no
   target).
-- [ ] PB-3 — The assembled-video length check is unchanged: Delta Ledger 8:06-14:18, Mind Patterns
+- [x] PB-3 — The assembled-video length check is unchanged: Delta Ledger 8:06-14:18, Mind Patterns
   3:09-5:30.
-- [ ] PB-5 — No service other than asset_gen and script_gen asks Claude for a longer time limit.
-- [ ] PB-4 — Every break is still listed together in the one rewrite (spec 0014, AC-7).
+- [x] PB-5 — No service other than asset_gen and script_gen asks Claude for a longer time limit.
+- [x] PB-4 — Every break is still listed together in the one rewrite (spec 0014, AC-7).
 
 ## Out of scope
 - Mind Patterns at 8 minutes: its short format is deliberate (spec 0014).
@@ -48,7 +48,7 @@ words last over 8 minutes even at the fastest.
   Diamond change; this spec is deployed together with it.
 
 ## Definition of Done
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Criterion ↔ evidence table complete for CB-* **and** PB-*
-- [ ] Spec moved to `specs/done/` (immutable there)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Criterion ↔ evidence table complete for CB-* **and** PB-*
+- [x] Spec moved to `specs/done/` (immutable there)
