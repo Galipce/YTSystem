@@ -8,10 +8,13 @@
 - Agents never print secret values, even when debugging (`wc -l .env` is fine; `cat .env` is not).
 - Per-channel YouTube credentials live in the `channels` table. **Gap (2026-12-06):** they are
   stored as plain text, although the original constitution required encryption at rest — backlog B-3.
-- The Claude subscription token (`CLAUDE_CODE_OAUTH_TOKEN`, spec 0003) is used only by
+- The Claude subscription token (`CLAUDE_CODE_OAUTH_TOKEN`, spec 0003) and the optional second one
+  (`CLAUDE_CODE_OAUTH_TOKEN_2`, spec 0031: used while Claude refuses the first, never to get past a usage
+  limit) are used only by
   `services/claude_text`. Like every secret it reaches all containers through the one shared `.env`;
   the CLI that claude_text starts gets an allow-listed environment (no other secret of
-  the pipeline, never `ANTHROPIC_API_KEY`). The token is valid for one year — renew with
+  the pipeline, never `ANTHROPIC_API_KEY`). The CLI gets one
+  key at a time, and the key is taken out of every error text. A token is valid for one year — renew with
   `claude setup-token` when a sign-in failure alert arrives.
 
 ## Input & output

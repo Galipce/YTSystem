@@ -40,7 +40,9 @@ _USAGE_LIMIT_RE = re.compile(
 )
 _SIGN_IN_RE = re.compile(
     r"invalid (?:api key|bearer token|oauth token|x-api-key)|oauth token (?:has )?expired|token has expired"
-    r"|please run /login|not logged in|authentication_error|unauthorized",
+    r"|please run /login|not logged in|authentication_error|unauthorized"
+    # Seen live 2026-12-31: "Your organization has disabled Claude subscription access for Claude Code".
+    r"|organization has (?:been )?disabled",
     re.IGNORECASE,
 )
 _EPOCH_RE = re.compile(r"\|(\d{10})\b")
@@ -219,8 +221,13 @@ def parse_reset(text: str, now: datetime) -> datetime | None:
     return reset.astimezone(timezone.utc)
 
 
-def _classify(text: str, now: datetime) -> CliError:
-    snippet = " ".join(text.split())[:300] or "no output"
+def _without(token: str, text: str) -> str:
+    """`text` as one line without the key (spec 0031); call it before cutting, never before classifying."""
+    return " ".join((text.replace(token, "[key]") if token else text).split())
+
+
+def _classify(text: str, now: datetime, token: str) -> CliError:
+    snippet = _without(token, text)[:300] or "no output"
     if _USAGE_LIMIT_RE.search(text):
         return UsageLimit(snippet, parse_reset(text, now))
     if _SIGN_IN_RE.search(text):
@@ -253,7 +260,7 @@ async def run_once(
     except (asyncio.TimeoutError, TimeoutError):
         raise TemporaryFailure(f"claude -p ran past its time limit of {timeout:.0f}s and was stopped")
     except OSError as exc:  # binary missing, cannot fork
-        raise TemporaryFailure(f"claude -p could not start: {exc}")
+        raise TemporaryFailure(f"claude -p could not start: {_without(token, str(exc))}")
 
     if images or web_search:
         data = _result_line(result.stdout)
@@ -272,13 +279,16 @@ async def run_once(
         or data.get("subtype") not in (None, "success")
     )
     if failed:
-        raise _classify("\n".join(part for part in (text, result.stdout if data is None else "", result.stderr) if part), now)
+        # A web-search run's raw output holds text from the web, which must not read as a refused
+        # key (spec 0031); the CLI names a failed sign-in in its result line there too.
+        raw = result.stdout if data is None and not web_search else ""
+        raise _classify("\n".join(part for part in (text, raw, result.stderr) if part), now, token)
 
     if schema is None:
         return text
     structured = data.get("structured_output")
     if not isinstance(structured, dict):
-        raise InvalidAnswer(f"no structured output in the answer: {' '.join(text.split())[:200]}")
+        raise InvalidAnswer(f"no structured output in the answer: {_without(token, text)[:200]}")
     return structured
 
 

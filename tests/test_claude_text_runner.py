@@ -209,6 +209,11 @@ def test_reset_time_formats():
         (answer(result="Not logged in · Please run /login", is_error=True, subtype="success", returncode=1),
          runner.SignInFailed),
         (answer(result="OAuth token has expired", is_error=True, returncode=1), runner.SignInFailed),
+        # observed live 2026-12-31 (spec 0031)
+        (answer(result="Your organization has disabled Claude subscription access for Claude Code", is_error=True,
+                returncode=1), runner.SignInFailed),
+        (answer(result="API Error: 403 This organization has been disabled.", is_error=True, returncode=1),
+         runner.SignInFailed),
         (answer(result="You've hit your session limit", is_error=True, returncode=1), runner.UsageLimit),
         (answer(result="API Error: 529 overloaded", is_error=True, returncode=1), runner.TemporaryFailure),
         (runner.ProcessResult(1, "", "segfault"), runner.TemporaryFailure),

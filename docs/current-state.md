@@ -80,6 +80,15 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0031 (a second Claude key)** - home server, no migration, from the branch of spec 0031 (it
+holds 0030):
+1. `.env` (the owner): `CLAUDE_CODE_OAUTH_TOKEN` is the key to use first, `CLAUDE_CODE_OAUTH_TOKEN_2` the spare one.
+   Both come from `claude setup-token`, on accounts of the owner's own.
+2. `docker compose build claude_text`, then `docker compose up -d --no-deps claude_text` while no request is
+   running. No other service changes.
+3. One live call must answer. The log line `the key in ... was refused` and the Telegram message name a refused key.
+4. Rollback: the previous image; it reads the first key only.
+
 **Deploy note, spec 0030 (fact check before narration)** — home server: no `.env` change; migration 0041.
 1. Build all services one at a time (`shared/` changed; all at once exhausts the memory), stop `asset_gen` first, then `alembic upgrade head`, then start
    `claude_text`, `script_gen`, `originality_gate`, `asset_gen`, `quality_gate`, `metadata_gen`,

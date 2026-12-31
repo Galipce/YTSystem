@@ -1,6 +1,6 @@
 # Spec 0031 — A second Claude key takes over when the first is refused (mini)
 
-- Status: Approved
+- Status: In progress
 - Mode: lite
 - Plan: `specs/plans/0031-plan.md`
 - Self-critique: done
