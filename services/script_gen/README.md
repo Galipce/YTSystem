@@ -26,3 +26,7 @@ background opener on both channels, a number in Delta Ledger's first sentence, M
 concept within the first 40 words; same one-rewrite path. Prompts: Delta Ledger v5, Mind Patterns v4.
 
 Run locally: `docker compose up script_gen`
+
+Spec 0028: the answer also names the sentence carrying each Story Diamond corner (value, emotion,
+curiosity, proof); `shared/story_diamond.py` looks them up in the script and the history line says
+what is missing. A missing corner never causes a rewrite or a rejection by itself.

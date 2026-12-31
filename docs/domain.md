@@ -146,7 +146,10 @@ better place, one spec at a time.
   first 30 seconds) hold no greeting or preamble, a first sentence of at most 20 words, and the
   subject (Mind Patterns: the concept or an alias; Delta Ledger: the idea's main actor); the Short's
   first sentence has at most 8 words and no filler opener, and it is the on-screen text from frame 0.
-  Any break gets one rewrite (all reasons together, on top of the previous script), then the video is rejected and replaced. The
+  Any break gets one rewrite (all reasons together, on top of the previous script), then the video is rejected and replaced. A script also carries the Story Diamond (spec 0028): the
+  answer names the sentence for value, emotion, curiosity and proof, code finds each in the script
+  (curiosity within the first 75 words), and the history line says what is missing - never a rewrite
+  or a rejection by itself. The
   assembled video's length may stray at most 10% outside the range, checked before VidPulse. The
   first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
   the mark (`videos.format_rules`) are checked.
@@ -209,7 +212,7 @@ better place, one spec at a time.
   changes (a public playlist per non-retired sub-niche, retired playlists private, keywords without
   clinical terms within 500 characters) reach YouTube only after the owner approves the exact
   list on `/channel-changes`. The spec 0021 window restarted on the first Monday after the deploy
-  (`measurement_windows`); the scorecard states the restart and shows each long-form video's share
+  (`measurement_windows`), and again after spec 0028's deploy (the latest `start` counts); the scorecard states the restart and shows each long-form video's share
   still watching at 30 seconds and the channel median.
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·

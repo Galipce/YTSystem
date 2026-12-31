@@ -217,7 +217,8 @@ def test_both_channels_use_the_v2_script_prompt():
     # Plan 0019, A-4: both moved one version on (the episode structure comes with the request).
     # Spec 0024: both moved one version on again (the number-first / concept-within-40 opening).
     # Spec 0027: Delta Ledger to v6 (at least 8 minutes, a word target).
-    for slug, version in (("mind_patterns", 4), ("delta_ledger", 6)):
+    # Spec 0028: both moved one version on (the Story Diamond).
+    for slug, version in (("mind_patterns", 5), ("delta_ledger", 7)):
         path = script_gen._prompt_path(slug)
         assert path.name == f"{slug}_v{version}.md"
         assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))
@@ -242,7 +243,9 @@ async def test_a_delta_ledger_script_without_a_number_first_is_rewritten(env):
     await env.add("delta_ledger", anchor="Nvidia's data-center claim", main_actor="Nvidia")
     no_number = answer(dl_script(opening="Everyone says Nvidia cannot lose this year."), sources=DL_SOURCES)
     _, claude, video, _ = await env.run([no_number, answer(dl_script(), sources=DL_SOURCES)])
-    assert "The first sentence contains a number" in claude.prompts[0]
+    assert "The first sentence contains a number: the claim's own figure or the one that tests it." in claude.prompts[0]
+    assert "The first 75 words state both the claim and the figure that tests it." in claude.prompts[0]
+    assert "If the material holds neither figure, never invent one: say the claim came with zero figures" in claude.prompts[0]
     assert "the first sentence states no number" in claude.prompts[1]
     assert video.state == VideoState.SCRIPTED
 
