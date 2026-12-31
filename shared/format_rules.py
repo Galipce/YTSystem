@@ -52,6 +52,7 @@ class Format:
     minutes_min: float
     minutes_max: float
     tolerance: float
+    words_target: int | None = None  # spec 0027: the length to aim for, inside the range
 
     @property
     def seconds_bounds(self) -> tuple[float, float]:
@@ -76,7 +77,8 @@ def load_format(slug: str, root: Path = ROOT) -> Format | None:
         return None
     doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     words, minutes = doc["words"], doc["minutes"]
-    return Format(int(words[0]), int(words[1]), float(minutes[0]), float(minutes[1]), float(doc.get("tolerance", 0.10)))
+    return Format(int(words[0]), int(words[1]), float(minutes[0]), float(minutes[1]), float(doc.get("tolerance", 0.10)),
+                  int(doc["words_target"]) if doc.get("words_target") else None)
 
 
 def word_count(text: str | None) -> int:

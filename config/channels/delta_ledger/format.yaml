@@ -1,5 +1,10 @@
-# Spec 0014 - Delta Ledger's long-form format (9-13 minutes, unchanged for now; a new range
-# after Delta Ledger's diagnosis is an edit here, not a new spec). See mind_patterns/format.yaml.
-words: [1600, 2300]
+# Spec 0014 - Delta Ledger's long-form format; spec 0027 - every video at least 8 minutes, from
+# 1300 words (was 1600). The channel's voice reads 145-159 words a minute (13 videos,
+# 2026-12-11..23), so 1300 words last over 8 minutes even at the fastest. words_target: the
+# length the writer is asked to aim for, well above the minimum, because its drafts come out
+# shorter than asked. minutes stays 9-13: with the tolerance the assembled video must last
+# 8:06-14:18. See mind_patterns/format.yaml.
+words: [1300, 2300]
+words_target: 1800
 minutes: [9.0, 13.0]
 tolerance: 0.10

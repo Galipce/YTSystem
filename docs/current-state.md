@@ -297,6 +297,15 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
+**Deploy note, spec 0027 (Delta Ledger script length)** - home server, no migration: `git pull`,
+`docker compose build script_gen scheduler`, `docker compose up -d script_gen scheduler` (script_gen
+is the only reader of the word range; the scheduler waits 30 minutes before it re-triggers one). The
+server's `.env` must not set `CLAUDE_CALL_TIMEOUT_MAX_S` under 360. A format change inside the spec 0021 window: the owner
+chose on 2026-12-24 to restart the window with the Story Diamond change, so deploy the two together.
+Watch for Delta Ledger: `script_gen: format rules still broken` lines (65 of about 77 scripts
+between 2026-12-12 and 2026-12-24), failed `generate_script` jobs (67 of 114 in ten days) and
+`narrated length` rejections (1,300 words at the fastest measured voice leave only ~5 s above 8:06).
+
 **Deploy note, spec 0026 (renew a YouTube connection from the dashboard)** - home server, no migration:
 `docker compose build dashboard scheduler`, `docker compose up -d --no-deps dashboard scheduler`. Optional: the
 owner sets `DASHBOARD_PUBLIC_URL` in the server's `.env`; without it the Telegram alert names the page in
@@ -309,7 +318,7 @@ last proof (all tests use a fake Google).
 2. `docker compose up -d --build` for every service (`shared/` changed; the assembler image now
    carries `config/channels/`), then `docker compose stop uploader competitor_scout`.
 3. Nothing else: the ranges live in `config/channels/<slug>/format.yaml` (Mind Patterns 660–940
-   words / 3:30–5:00, Delta Ledger 1,600–2,300 / 9–13 min); a new range is an edit there plus a
+   words / 3:30–5:00, Delta Ledger 1,300–2,300 / 9–13 min since spec 0027); a new range is an edit there plus a
    deploy. Only scripts written after deploy are checked; the old `channels.script_*` length columns
    are not read any more (B-23).
 
