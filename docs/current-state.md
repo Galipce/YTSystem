@@ -81,7 +81,7 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
    — read the checklist; every `attention` line is the owner's decision before activation.
 
 **Deploy note, spec 0030 (fact check before narration)** — home server: no `.env` change; migration 0041.
-1. Build all services (`shared/` changed), stop `asset_gen` first, then `alembic upgrade head`, then start
+1. Build all services one at a time (`shared/` changed; all at once exhausts the memory), stop `asset_gen` first, then `alembic upgrade head`, then start
    `claude_text`, `script_gen`, `originality_gate`, `asset_gen`, `quality_gate`, `metadata_gen`,
    `thumbnail_gen`, `scheduler`, `dashboard`. `uploader` and `competitor_scout` stay stopped.
 2. A video in ORIGINALITY_PASSED without narration is checked like a new one; one with narration goes on.
