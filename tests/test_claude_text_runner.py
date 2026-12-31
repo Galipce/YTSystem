@@ -217,6 +217,9 @@ def test_reset_time_formats():
         # `-p` wording from code.claude.com/docs/en/errors, read 2026-12-31 (spec 0031, review round 1, M-1)
         (answer(result="Failed to authenticate: OAuth token revoked. Set CLAUDE_CODE_OAUTH_TOKEN to a new token",
                 is_error=True, returncode=1), runner.SignInFailed),
+        (answer(result="Failed to authenticate: OAuth session ended and could not be refreshed", is_error=True,
+                returncode=1), runner.SignInFailed),
+        (answer(result="OAuth token revoked", is_error=True, returncode=1), runner.SignInFailed),
         (answer(result="API Error: 401 Invalid authentication credentials", is_error=True, returncode=1),
          runner.SignInFailed),
         (answer(result="Your account does not have access to Claude. Please login again", is_error=True, returncode=1),
