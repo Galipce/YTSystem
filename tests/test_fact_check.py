@@ -212,6 +212,13 @@ def test_a_qualified_claim_is_a_correction():
     texts, findings = only_script(old, old, "raised to 135 billion dollars")
     changed, _, again, problems = corrected((old, new), texts=texts, findings=findings)
     assert problems == [] and changed["script"] == new and again == [new]
+    # Review round 3, M-11: 115 stays in the script, so the Short's own 115 must still be asked about.
+    short = "The guide is 115 billion dollars. Why so much?"
+    texts, findings = only_script(old, old, "raised to 135 billion dollars", short=short)
+    _, _, again, problems = corrected((old, new), texts=texts, findings=findings)
+    assert problems == [] and "The guide is 115 billion dollars." in again
+    listed, known_wrong = FC.unjudged(again, [claim("supported", quote=new)], findings, [{"old": old, "new": new}])
+    assert [c["quote"] for c in listed] == ["The guide is 115 billion dollars."] and known_wrong == []
 
 
 @pytest.mark.parametrize("old, new, correct, short", [

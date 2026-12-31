@@ -370,10 +370,10 @@ def _again(before: dict, after: dict, findings: list[dict], done: list[dict]) ->
     """What the re-check must read: every changed sentence, every one a finding named that still
     stands, and every one that still holds a figure the correction took out."""
     known = {_key(s) for text in before.values() for s in sentences(text)}
-    removed = _removed(done)
+    doubtful = _removed(done) | _outdated(findings)
     out: dict[tuple, str] = {}
     for sentence in (s for text in after.values() for s in sentences(text)):
-        if _key(sentence) not in known or any(_names(f, sentence) for f in findings) or _traces(sentence) & removed:
+        if _key(sentence) not in known or any(_names(f, sentence) for f in findings) or _traces(sentence) & doubtful:
             out.setdefault(_key(sentence), sentence)
     return list(out.values())
 
@@ -382,15 +382,22 @@ def _removed(corrections: list[dict]) -> set[str]:
     return set().union(*(_traces(d["old"]) - _traces(d["new"]) for d in corrections))
 
 
+def _outdated(findings: list[dict]) -> set[str]:
+    """The figures a finding calls wrong. A correction may keep one ("115 in January, then raised to
+    135"), and it is still wrong where another text says it alone (review round 3, M-11)."""
+    return set().union(*(_traces(f["quote"]) - _traces(f["correct"]) for f in findings))
+
+
 def unjudged(asked: list[str], again: list[dict], findings: list[dict], corrections: list[dict]
              ) -> tuple[list[dict], list[str]]:
     """What the re-check was asked about and did not settle: (claims to list as "not found" on the
     card, sentences that still hold the figure a finding took out - known wrong, never let through)."""
-    removed = _removed(corrections)
+    removed = _removed(corrections)  # rejects; the wider set only lists, so a shared year stops nothing
+    doubtful = removed | _outdated(findings)
     listed, known_wrong = [], []
     for sentence in asked:
         about = [c for c in again if contains(sentence, c["quote"]) or contains(c["quote"], sentence)]
-        if any(c["verdict"] == SUPPORTED for c in about) or not (_traces(sentence) & removed or figures(sentence)):
+        if any(c["verdict"] == SUPPORTED for c in about) or not (_traces(sentence) & doubtful or figures(sentence)):
             continue
         if _traces(sentence) & removed and any(_names(f, sentence) for f in findings):
             known_wrong.append(sentence)
