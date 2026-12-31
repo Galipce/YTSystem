@@ -229,10 +229,12 @@ async def test_overlapping_requests_send_one_message(allowance):
     assert len([t for t in sender.tried if "the key in CLAUDE_CODE_OAUTH_TOKEN_2 (" in t]) == 1
 
 
-@pytest.mark.parametrize("prefix", ["", "x" * 290 + " "])
+@pytest.mark.parametrize("at_the_cut", [False, True])
 @pytest.mark.parametrize("text", [DISABLED, "API Error: 529 overloaded", "You've hit your weekly limit", None])
-async def test_the_key_is_never_shown(allowance, caplog, prefix, text):
+async def test_the_key_is_never_shown(allowance, caplog, at_the_cut, text):
     caplog.set_level(logging.DEBUG)
+    # An error text is cut at 300 characters, that of an invalid answer at 200: the key lies across the cut.
+    prefix = "x" * ((300 if text else 200) - 11) + " " if at_the_cut else ""
     said = f"{prefix}{ONE} {text or 'no json'}"
     cli, sender = Cli(one=failure(said) if text else answer(said), two=failure(f"{TWO} {DISABLED}")), Sender()
     async with gateway(cli, allowance, sender) as client:
