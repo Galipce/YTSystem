@@ -88,8 +88,8 @@ async def env(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("slug, seconds, ok", [
-    ("mind_patterns", 188, False), ("mind_patterns", 189, True),     # 3:08 / 3:09
-    ("mind_patterns", 330, True), ("mind_patterns", 331, False),     # 5:30 / 5:31
+    ("mind_patterns", 323, False), ("mind_patterns", 324, True),     # 5:23 / 5:24
+    ("mind_patterns", 528, True), ("mind_patterns", 529, False),     # 8:48 / 8:49
     ("delta_ledger", 485, False), ("delta_ledger", 486, True),       # 8:05 / 8:06
     ("delta_ledger", 858, True), ("delta_ledger", 859, False),       # 14:18 / 14:19
 ])
@@ -111,15 +111,15 @@ async def test_narrated_length_bounds_both_channels(env, slug, seconds, ok):
 
 
 async def test_out_of_range_rejected_before_vidpulse(env):
-    await env.add("mind_patterns", 400)  # 6:40 - VidPulse would raise if it were reached
+    await env.add("mind_patterns", 600)  # 10:00 - VidPulse would raise if it were reached
     result = await QG.run_quality_gate()
     assert result == {"video_id": str(env.video_id), "passed": False,
-                      "reason": "narrated length 6:40 is outside 3:09-5:30"}
+                      "reason": "narrated length 10:00 is outside 5:24-8:48"}
 
 
 async def test_unmarked_video_not_checked(env):
-    """AC-10: a video scripted before deploy (no mark) goes on as before, even at 7:30."""
-    await env.add("mind_patterns", 450, mark=None)
+    """AC-10: a video scripted before deploy (no mark) goes on as before, even at 10:00."""
+    await env.add("mind_patterns", 600, mark=None)
     with pytest.raises(ReachedVidPulse):
         await QG.run_quality_gate()
     video, reasons = await env.get()

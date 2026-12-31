@@ -297,6 +297,15 @@ stay paused:
 3. The calendar lives in `config/channels/<slug>/calendar.yaml`; a change is an edit there plus a
    deploy.
 
+**Deploy note, spec 0029 (Mind Patterns 6 to 8 minutes)** - home server, no migration: **done from the
+branch on 2026-12-25, before the measurement window started on 2026-12-28**; the steps are the record. script_gen and quality_gate both carry the range in their image, so they
+switch together: fetch and fast-forward, `docker compose build script_gen quality_gate`; when no script job is
+running, `docker compose stop script_gen`; when no Mind Patterns video is in SCRIPTED, ORIGINALITY_PASSED,
+ASSETS_READY or ASSEMBLED, `docker compose up -d --no-deps script_gen quality_gate` (a video at IDEA is fine; never
+pause the channel to drain it, BR-9; if no such moment comes before 2026-12-28, switch anyway and accept one
+rejected and replaced video). Read back `load_format("mind_patterns")` in both containers. Watch
+`format rules still broken` and `narrated length` lines.
+
 **Deploy note, spec 0028 (Story Diamond), together with 0027** - home server: **done from the
 branch on 2026-12-24, the window starts 2026-12-28**; the steps are the record. `git pull`,
 `docker compose build script_gen scheduler dashboard`, `docker compose stop script_gen` (B-46),
@@ -326,8 +335,8 @@ last proof (all tests use a fake Google).
    `videos.format_rules`, `.main_actor`, `.narrated_seconds` — all nullable).
 2. `docker compose up -d --build` for every service (`shared/` changed; the assembler image now
    carries `config/channels/`), then `docker compose stop uploader competitor_scout`.
-3. Nothing else: the ranges live in `config/channels/<slug>/format.yaml` (Mind Patterns 660–940
-   words / 3:30–5:00, Delta Ledger 1,300–2,300 / 9–13 min since spec 0027); a new range is an edit there plus a
+3. Nothing else: the ranges live in `config/channels/<slug>/format.yaml` (Mind Patterns 1,100–1,400
+   words / 6–8 min since spec 0029, Delta Ledger 1,300–2,300 / 9–13 min since spec 0027); a new range is an edit there plus a
    deploy. Only scripts written after deploy are checked; the old `channels.script_*` length columns
    are not read any more (B-23).
 

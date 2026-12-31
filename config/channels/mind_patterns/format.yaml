@@ -1,7 +1,11 @@
-# Spec 0014 - Mind Patterns' long-form format. The owner changes these numbers here (a deploy,
-# no code change). words: the script the narration reads, measured at ~188 words a minute;
-# minutes: the narrated video; tolerance: how far the narrated length may stray outside minutes
-# before the video is rejected after assembly.
-words: [660, 940]
-minutes: [3.5, 5.0]
+# Spec 0014 - Mind Patterns' long-form format; spec 0029 - 6 to 8 minutes (was 3:30-5:00). The
+# owner changes these numbers here (a deploy, no code change; script_gen and quality_gate both read
+# them). words: the script the narration reads - the channel's voice reads 164-187 words a minute
+# (14 videos, 2026-12-10..24); words_target: the length the writer is asked to aim for, above the
+# minimum, because its drafts come out shorter than asked; minutes: the narrated video; tolerance:
+# how far the narrated length may stray outside minutes before the video is rejected after assembly
+# (5:24-8:48).
+words: [1100, 1400]
+words_target: 1250
+minutes: [6.0, 8.0]
 tolerance: 0.10

@@ -158,7 +158,7 @@ async def test_history_line_names_the_corners(env):
     corners = {"curiosity": "Sunk cost fallacy keeps you in a job you hate.", "proof": "Never written."}
     _, _, video, [reason] = await env.run([{**answer(script), "story_diamond": corners}])
     assert video.state == VideoState.SCRIPTED
-    assert "word_count=700" in reason
+    assert "word_count=1250" in reason
     assert "curiosity ok" in reason and "value missing (no sentence named)" in reason
     assert "proof missing (the named sentence is not in the script)" in reason
 

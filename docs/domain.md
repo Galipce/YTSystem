@@ -141,7 +141,7 @@ better place, one spec at a time.
   the list, added by the system; a break gets one rewrite, then the video is rejected and never
   uploads.
 - **BR-22 Format rules (spec 0014), for a channel with `config/channels/<slug>/format.yaml`
-  (Mind Patterns 660–940 words / 3:30–5:00, Delta Ledger 1,300–2,300 / 9–13 min, never under 8, aiming for about 1,800 words, spec 0027):** checked by
+  (Mind Patterns 1,100–1,400 words / 6–8 min, aiming for about 1,250 words, spec 0029; Delta Ledger 1,300–2,300 / 9–13 min, never under 8, aiming for about 1,800 words, spec 0027):** checked by
   code, no Claude request. The long-form script stays inside its word range; its first 75 words (the
   first 30 seconds) hold no greeting or preamble, a first sentence of at most 20 words, and the
   subject (Mind Patterns: the concept or an alias; Delta Ledger: the idea's main actor); the Short's
