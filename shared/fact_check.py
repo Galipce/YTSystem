@@ -383,9 +383,9 @@ def _removed(corrections: list[dict]) -> set[str]:
 
 
 def _outdated(findings: list[dict]) -> set[str]:
-    """The figures a finding calls wrong. A correction may keep one ("115 in January, then raised to
-    135"), and it is still wrong where another text says it alone (review round 3, M-11)."""
-    return set().union(*(_traces(f["quote"]) - _traces(f["correct"]) for f in findings))
+    """Every figure of a sentence a finding calls wrong. The correction, and the finding itself, may name
+    the old one again ("raised from 115 to 135"); alone in another text it is still wrong (M-11, M-12)."""
+    return set().union(*(_traces(f["quote"]) for f in findings))
 
 
 def unjudged(asked: list[str], again: list[dict], findings: list[dict], corrections: list[dict]

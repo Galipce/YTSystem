@@ -206,15 +206,16 @@ def test_short_sentences_and_short_quotes_can_be_corrected():
     assert corrected(GOOD[0], texts=texts, findings=findings)[3] == []
 
 
-def test_a_qualified_claim_is_a_correction():
+@pytest.mark.parametrize("correct", ["raised to 135 billion dollars", "raised from 115 to 135 billion dollars"])
+def test_a_qualified_claim_is_a_correction(correct):
     old = "Meta guides 2026 spending at 115 billion dollars."
     new = "Meta guides 2026 spending at 115 billion dollars in January, then raised it to 135."
-    texts, findings = only_script(old, old, "raised to 135 billion dollars")
+    texts, findings = only_script(old, old, correct)
     changed, _, again, problems = corrected((old, new), texts=texts, findings=findings)
     assert problems == [] and changed["script"] == new and again == [new]
     # Review round 3, M-11: 115 stays in the script, so the Short's own 115 must still be asked about.
     short = "The guide is 115 billion dollars. Why so much?"
-    texts, findings = only_script(old, old, "raised to 135 billion dollars", short=short)
+    texts, findings = only_script(old, old, correct, short=short)
     _, _, again, problems = corrected((old, new), texts=texts, findings=findings)
     assert problems == [] and "The guide is 115 billion dollars." in again
     listed, known_wrong = FC.unjudged(again, [claim("supported", quote=new)], findings, [{"old": old, "new": new}])
