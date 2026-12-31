@@ -30,7 +30,7 @@ here: thumbnails, video length, cadence, Shorts packaging, a new channel.
    or changed.
 2. **Every idea targets a searched term.** Each long-form idea names one search term it targets:
    on Delta Ledger, a company, product or event name (with an optional qualifier, e.g. "tsmc
-   arizona"); on Mind Patterns, a concept name (e.g. "temporal discounting"). The term counts as
+   arizona"), asked for by the prompt and judged on the ideas that get a script (plan 0024 A-8); on Mind Patterns, a concept name (e.g. "temporal discounting"). The term counts as
    searched when, at the time the idea is chosen, YouTube's search suggestions for the term
    itself contain a suggestion that equals the term or starts with it, ignoring letter case. The
    check costs nothing; no paid service is added.
