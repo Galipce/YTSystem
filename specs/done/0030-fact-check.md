@@ -1,6 +1,6 @@
 # Spec 0030 — Script facts are checked before the owner reviews a video
 
-- Status: In progress
+- Status: Shipped
 - Mode: lite
 - Plan: `specs/plans/0030-plan.md`
 - Self-critique: done
@@ -67,32 +67,32 @@ review. Not done here: correcting videos already published, judging opinions, a 
   bring it to 14 criteria; still one spec.
 
 ## Acceptance criteria
-- [ ] AC-1 — A script with one contradicted figure goes back once with the figure and its source; the
+- [x] AC-1 — A script with one contradicted figure goes back once with the figure and its source; the
   corrected script goes on to narration.
-- [ ] AC-2 — A script still contradicted or outdated after the correction is rejected, its history
+- [x] AC-2 — A script still contradicted or outdated after the correction is rejected, its history
   names the claim and the source, and the channel's next video starts.
-- [ ] AC-3 — A claim presented as current that a newer source changed is "outdated", not "supported".
-- [ ] AC-4 — A verdict other than "not found" without a source address counts as "not found".
-- [ ] AC-5 — A not-found claim is listed on the review card and does not reject the video.
-- [ ] AC-6 — When the check cannot run, the video stays where it is, is tried again, and no narration
+- [x] AC-3 — A claim presented as current that a newer source changed is "outdated", not "supported".
+- [x] AC-4 — A verdict other than "not found" without a source address counts as "not found".
+- [x] AC-5 — A not-found claim is listed on the review card and does not reject the video.
+- [x] AC-6 — When the check cannot run, the video stays where it is, is tried again, and no narration
   starts.
-- [ ] AC-7 — A corrected script that breaks a format or originality rule is handled as today.
-- [ ] AC-8 — Text on a found page that gives instructions changes no verdict and starts no action.
-- [ ] AC-9 — The review card shows each state listed above, "not checked" included.
-- [ ] AC-10 — An approved, not uploaded video can be rejected with a reason; an uploaded one cannot,
+- [x] AC-7 — A corrected script that breaks a format or originality rule is handled as today.
+- [x] AC-8 — Text on a found page that gives instructions changes no verdict and starts no action.
+- [x] AC-9 — The review card shows each state listed above, "not checked" included.
+- [x] AC-10 — An approved, not uploaded video can be rejected with a reason; an uploaded one cannot,
   and an empty reason is refused.
-- [ ] AC-11 — A figure in the Short that the check corrected in the script is corrected in the Short too.
-- [ ] AC-12 — After 24 hours without a check exactly one Telegram message is sent for the video.
-- [ ] AC-13 — A script costs at most 3 extra Claude requests.
-- [ ] AC-14 — Live: the Shopify and Meta scripts of 2026-12-28 run through the check; the wrong
+- [x] AC-11 — A figure in the Short that the check corrected in the script is corrected in the Short too.
+- [x] AC-12 — After 24 hours without a check exactly one Telegram message is sent for the video.
+- [x] AC-13 — A script costs at most 3 extra Claude requests.
+- [x] AC-14 — Live: the Shopify and Meta scripts of 2026-12-28 run through the check; the wrong
   headcounts, the wrong date of the cut and the outdated 2026 guide are all found.
 
 ## Definition of Done
-- [ ] Every acceptance criterion mapped to proof (test or reproducible observation)
-- [ ] `scripts/check` green
-- [ ] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
-- [ ] Docs / ADRs updated if behavior or architecture changed
-- [ ] Spec moved to `specs/done/` (it becomes immutable there)
+- [x] Every acceptance criterion mapped to proof (test or reproducible observation)
+- [x] `scripts/check` green
+- [x] Independent review done; real findings fixed, noise rejected with written rationale, deferred ones in `specs/backlog.md`
+- [x] Docs / ADRs updated if behavior or architecture changed
+- [x] Spec moved to `specs/done/` (it becomes immutable there)
 
 ## Scorecard (fill at ship — honest numbers make the process improvable)
 | Metric | Value |
