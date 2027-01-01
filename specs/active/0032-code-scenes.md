@@ -44,7 +44,7 @@ none — no user interface. The video's history line says how many scenes were d
 ## Acceptance criteria
 - [ ] AC-1 — A channel without the config file gets a manifest identical to today's and makes no extra Claude request.
 - [ ] AC-2 — With it, at most the configured number of scenes is drawn; each is an `.mp4` in the manifest with source `code`.
-- [ ] AC-3 — The scene request names the scene model; every other request keeps the text model; a model outside the allowed list is refused.
+- [ ] AC-3 — The requests that write a scene and look at it name the scene model; every other request keeps the text model; a model outside the allowed list is refused.
 - [ ] AC-4 — Code with a network address, a loader, a timer, randomness, or a text change is refused, one test per kind.
 - [ ] AC-5 — A number on screen that the script does not hold is refused; the same number in another notation ($1.4 billion, 1.4B) passes.
 - [ ] AC-6 — A scene whose stills fail the look is rewritten once with the reason; a second failure uses the stock path.
