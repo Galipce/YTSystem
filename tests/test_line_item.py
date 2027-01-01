@@ -1,5 +1,6 @@
 """Spec 0033 - the third channel: complete, and nothing like the two others."""
 
+from datetime import date
 from io import BytesIO
 from itertools import combinations
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import yaml
 from PIL import Image
 
 from scripts import bootstrap_channels
+from services.idea_gen.generator import _offer_context
 from services.scene_render import main as scene_render
 from services.thumbnail_gen import generator as thumbs
 from shared import concepts as C
@@ -51,7 +53,35 @@ def test_every_line_has_a_source_and_a_document():
     assert len(labels) == len(set(labels))
     assert C.unused(concepts, set()) == concepts
     for c in concepts:
-        assert 1933 <= c.year <= 2026 and len(c.source_line) < 200 and len(c.name) <= 30
+        assert 1933 <= c.year <= date.today().year + 1 and len(c.source_line) < 260 and len(c.name) <= 30
+        assert "(" not in c.name  # the search seed is cut at the first bracket
+
+
+def test_every_description_says_it_is_no_advice():
+    concept = C.load_concepts(SLUG)[0]
+    text = C.with_source_line("What the line is.\nSource: made up by the model", concept)
+    assert text.endswith("not financial, tax or legal advice.") and "made up" not in text
+    assert C.source_line_problem(text, concept) is None
+    assert C.source_line_problem(text.replace(", tax or legal", ""), concept)
+    assert all(not c.note for c in C.load_concepts("mind_patterns"))
+
+
+def test_figures_written_as_the_prompt_asks_can_be_drawn():
+    prompt = (ROOT / "prompts" / "script_gen" / "line_item_v1.md").read_text(encoding="utf-8")
+    assert "$41.80, 6.2%, $2,400, 2027" in prompt
+    html = "<p id=\"a\">$41.80</p><p>6.2%</p><p>$2,400</p><p>2027</p>"
+    scene = {"html": html, "css": "", "js": 'tl.to("#a", {x: 1}, 0);'}
+    assert scene_code.problems(scene, "It took $41.80, which is 6.2% of something near $2,400 in 2027.") == []
+
+
+def test_the_pilot_publishes_twice_a_week():
+    doc = yaml.safe_load((ROOT / "config" / "channels" / SLUG / "calendar.yaml").read_text(encoding="utf-8"))
+    assert len(doc["long_form"]["weekdays"]) == 2
+
+
+def test_the_clinical_rule_goes_to_mind_patterns_only():
+    said = {slug: "clinical" in _offer_context(C.load_concepts(slug), C.active_sub_niches(slug)) for slug in ("mind_patterns", SLUG)}
+    assert said == {"mind_patterns": True, SLUG: False}
 
 
 def test_no_line_of_one_channel_is_offered_by_another():

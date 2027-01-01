@@ -99,7 +99,7 @@ async def claude_classify(items: list[tuple[str, str]], concepts: list[C.Concept
             f"## Concepts\n{listed}\n\n## Videos\n{videos}"
         ),
         schema=_schema(concepts),
-        system="You classify YouTube videos of a psychology channel against a fixed concept list. Be strict.",
+        system="You classify YouTube videos of one channel against a fixed concept list. Be strict.",
         max_tokens=8192,
     )
     return {str(m["id"]): m["concept"] for m in answer.get("mappings") or []}

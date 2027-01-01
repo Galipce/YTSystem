@@ -134,7 +134,7 @@ better place, one spec at a time.
   retries it. Limits: `PRODUCTION_IN_FLIGHT_LIMIT`, `DAILY_REVIEW_LIMIT`, `WAITING_REVIEW_LIMIT`; on a
   calendar channel also `SCHEDULED_AHEAD_LIMIT` (BR-23).
 - **BR-21 Topic discipline (spec 0013), for a channel with a trusted concept list
-  (`config/channels/<slug>/concepts.yaml`; today Mind Patterns):** every video explains one listed
+  (`config/channels/<slug>/concepts.yaml`; Mind Patterns and, by BR-28, Line Item):** every video explains one listed
   concept, and a concept is used once — by a published video (long-form or Short, mapped once by
   `scripts/map_concepts.py`; the owner's corrections win) or by a video not rejected. Idea generation
   is offered only unused concepts of the allowed areas (decisions, money, work, everyday relationships
@@ -158,7 +158,7 @@ better place, one spec at a time.
   first like/subscribe popup starts at 40% of the video, never before 0:30. Only scripts carrying
   the mark (`videos.format_rules`) are checked.
 - **BR-23 Publishing calendar (spec 0015), for a channel with `config/channels/<slug>/calendar.yaml`
-  (since spec 0022, owner 2026-12-12: every day one long-form and one Short; Mind Patterns' Short
+  (since spec 0022, owner 2026-12-12: every day one long-form and one Short; Line Item, a pilot: Tuesday and Friday, 15:MM and 16:MM; Mind Patterns' Short
   18:MM and long-form 19:MM, Delta Ledger's 11:MM and 12:MM New York time, MM the day's minute
   0-45 (spec 0019) shared by the Short and its long-form, so the Short comes out the same day
   exactly one hour before its long-form):** a long-form upload takes the first calendar slot after
@@ -196,7 +196,7 @@ better place, one spec at a time.
   gets one rewrite, then the video is rejected and replaced; the uploader re-checks the actor,
   "quietly" and the block (not the 15-title window). The owner checks the sources themselves at
   review, where the description shows the block.
-- **BR-25 Search-first topics, titles and openings (spec 0024), both channels:** every long-form
+- **BR-25 Search-first topics, titles and openings (spec 0024), every channel (Line Item like Mind Patterns):** every long-form
   idea names one search term (Delta Ledger: a company, product or event name of at most 5 words;
   Mind Patterns: the chosen concept's name or alias). The term counts as searched when one of
   YouTube's free search suggestions for it equals it or starts with it (case ignored); each idea
@@ -222,7 +222,12 @@ better place, one spec at a time.
   `max_scenes` scenes of a video, never the first or the last, are drawn with code Claude writes for that slice alone - there is no library
   of ready layouts. A number on screen must be in the checked script, shares in words included; the stills are looked at before
   the clip is kept; one rewrite, then stock. They count as AI-made media for BR-6, not in `ai_visual_ratio`.
-- **BR-26 Fact check (spec 0030), both channels:** after the originality gate and before narration every
+- **BR-28 Line Item (spec 0033)** explains one line of one US household document per video and never advises: nothing to buy, sell, sign
+  or claim, no promised saving, no company called good or bad. Rules and figures come from the law or the agency that sets them, a
+  yearly figure is said with its year, amounts are written in digits, examples are invented and said to be. Each listed line names its law or
+  publication; the system closes every description with that source and the no-advice note. 1,100-1,400 words, 6-8 minutes. The
+  channel is a pilot: 4 videos, at most 2 a week, then the thresholds of `docs/roadmap.md`.
+- **BR-26 Fact check (spec 0030), every channel:** after the originality gate and before narration every
   script (with its Short, the title drawn on screen and the closing line) is checked by a separate request that searches the web. Each figure, date, quote,
   named event, study result and claim presented as current is "supported", "contradicted", "outdated" or
   "not found"; a verdict without an address the search returned counts as "not found". Contradicted and

@@ -297,7 +297,7 @@ def _experiment(look: ThumbnailLook, design: str, hook: str, accent_word: str, f
                   boxes=boxes)
     elif design == "torn_slip":
         if focal is not None:
-            _paste_cover(img, focal, (0, 0, 640, H))
+            _paste_cover(img, focal, (0, 0, 680, H))
         else:
             _fallback_art(draw, fb, (0, 0, 600, H), look, boxes)
         tear = [(600 + (40 if n % 2 else 0) + 12 * (n % 3), y) for n, y in enumerate(range(0, H + 45, 45))]

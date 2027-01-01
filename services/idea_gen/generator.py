@@ -14,7 +14,7 @@ import yaml
 from sqlalchemy import select
 
 from shared import search_demand
-from shared.concepts import AREAS, Concept, active_sub_niches, load_concepts, unused_concepts
+from shared.concepts import AREAS, PSYCHOLOGY_AREAS, Concept, active_sub_niches, load_concepts, unused_concepts
 from shared.concepts import find as find_concept
 from shared.actors import WINDOW as ACTOR_WINDOW
 from shared.actors import load_actor_rules, recent_long_form, repeated_actor
@@ -128,7 +128,7 @@ def _brief_schema(slug: str, concept_names: list[str] | None = None, sub_niche_n
         "properties": {
             "sub_niche": {"type": "string", "enum": sub_niche_names or _sub_niche_names(slug), "description": "One name from config/channels/<slug>/sub_niches.yaml"},
             "concept_anchor": concept_anchor,
-            "concept_source": {"type": "string", "description": "The researcher/book this concept traces to"},
+            "concept_source": {"type": "string", "description": "The source this concept traces to"},
             "angle": {"type": "string", "description": "Why this concept, today, framed through the sub-niche"},
             "title": {"type": "string", "description": "Working title, plain language, no clickbait"},
             "hook_direction": {"type": "string", "description": "How the first 15 seconds opens the loop"},
@@ -278,9 +278,8 @@ def _offer_context(unused: list[Concept], sub_niches: list[dict]) -> str:
         f"{concept_lines}\n\n"
         "## Sub-niches you may choose from - the sub-niche must be in the same [area] as the concept\n"
         f"{niche_lines}\n\n"
-        "Never pitch a clinical topic (depression, anhedonia, anxiety disorders, trauma, or any other "
-        "diagnosable mental-health condition).\n\n"
-    )
+    ) + ("Never pitch a clinical topic (depression, anhedonia, anxiety disorders, trauma, or any other "
+         "diagnosable mental-health condition).\n\n" if any(c.area in PSYCHOLOGY_AREAS for c in unused) else "")
 
 
 def _refusal(brief: dict, concepts: list[Concept], unused: list[Concept], sub_niches: list[dict]) -> str | None:

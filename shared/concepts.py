@@ -22,7 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Requirement 1: the only areas an idea may come from - Mind Patterns' four, then Line Item's documents (spec 0033).
 # An entry with any other area is never offered and never counts as unused.
-AREAS = ("decisions", "money", "work", "relationships", "paycheck", "home", "credit", "bank", "taxes", "health")
+PSYCHOLOGY_AREAS = ("decisions", "money", "work", "relationships")
+AREAS = (*PSYCHOLOGY_AREAS, "paycheck", "home", "credit", "bank", "taxes", "health")
 
 SOURCE_PREFIX = "source:"
 
@@ -35,6 +36,7 @@ class Concept:
     work: str
     year: int
     area: str
+    note: str = ""  # the list's own closing note, part of the source line (spec 0033: no advice)
 
     @property
     def labels(self) -> tuple[str, ...]:
@@ -42,7 +44,8 @@ class Concept:
 
     @property
     def source_line(self) -> str:
-        return f"Source: {self.author} ({self.year}), {self.work}"
+        line = f"Source: {self.author} ({self.year}), {self.work}"
+        return f"{line}. {self.note}" if self.note else line
 
 
 def concepts_path(slug: str, root: Path = ROOT) -> Path:
@@ -73,6 +76,7 @@ def load_concepts(slug: str, root: Path = ROOT) -> list[Concept] | None:
             work=str(e["work"]).strip(),
             year=int(e["year"]),
             area=str(e["area"]).strip(),
+            note=str(doc.get("note") or "").strip(),
         )
         for e in doc.get("concepts") or []
     ]

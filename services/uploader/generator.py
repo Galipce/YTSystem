@@ -104,7 +104,6 @@ PUBLISH_TIMEZONE = ZoneInfo("America/New_York")
 DEFAULT_PUBLISH_HOUR_LOCAL = 19  # 7:00 PM - fallback for any channel not listed below
 PUBLISH_HOUR_LOCAL_BY_SLUG = {
     "mind_patterns": 19,  # 7:00 PM - evening unwind watch
-    "line_item": 16,  # 4:00 PM - its calendar.yaml decides; this is the fallback (spec 0033)
     "delta_ledger": 7,  # 7:00 AM - before/during-work business-news read
 }
 

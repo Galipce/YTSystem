@@ -17,4 +17,5 @@ step it stays closed: no video is made and nothing is uploaded.
 6. On the server: `docker compose --profile tools run --rm channel_setup python -m scripts.bootstrap_channels --activate line_item`.
    It prints only "set" or "missing" per key and opens the channel when YouTube answers with its name.
 
-**Pilot:** 4 videos, then the thresholds of `docs/roadmap.md`. A miss pauses the channel.
+**Pilot:** two videos a week (Tuesday and Friday). After the 4th upload set the channel to paused, wait for the numbers and judge them by
+the thresholds of `docs/roadmap.md`. A miss keeps it paused; only a pass changes the calendar.

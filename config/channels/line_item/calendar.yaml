@@ -1,7 +1,7 @@
 # Spec 0033 - Line Item's publishing calendar, on spec 0015's mechanism (see mind_patterns/calendar.yaml
 # for the keys). Times are New York local time. No other channel publishes at this hour.
 long_form:
-  weekdays: [mon, tue, wed, thu, fri, sat, sun]
+  weekdays: [tue, fri]  # the pilot: at most 2 a week until its 4 videos are judged (docs/roadmap.md)
   hour: 16
 shorts_offset_days: 0
 shorts_hour: 15
