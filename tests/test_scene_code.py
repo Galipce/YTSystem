@@ -1,5 +1,6 @@
 """Spec 0032: what the code of a drawn scene may hold (AC-4, AC-5) and a channel's scenes.yaml."""
 
+import time
 from decimal import Decimal
 
 import pytest
@@ -106,7 +107,10 @@ def test_empty_and_oversized_code():
     ("$1.4 billion", "1400000000", ""), ("1.4B", "1400000000", ""), ("$1,400,000,000", "1400000000", ""),
     ("1.4-billion", "1400000000", ""), ("$764M", "764000000", ""), ("120K", "120000", ""), ("120,000", "120000", ""),
     ("39%", "39", "%"), ("39 percent", "39", "%"), ("twenty-three", "23", ""), ("Seven", "7", ""), (".5", "0.5", ""), ("half", "50", "%"),
-    ("Q3", "3", ""), ("2010s", "2010", ""), ("7.50", "7.5", ""),
+    ("Q3", "3", ""), ("2010s", "2010", ""), ("7.50", "7.5", ""), ("five hundred", "500", ""), ("Two thousand four hundred", "2400", ""),
+    ("a hundred and five", "105", ""), ("fifteen hundred", "1500", ""), ("two thousand twenty-one", "2021", ""), ("a dozen", "12", ""),
+    ("two dozen", "24", ""), ("a million", "1000000", ""), ("five hundred million", "500000000", ""), ("½", "50", "%"),
+    ("1/2", "50", "%"), ("3 hundred", "300", ""),
 ])
 def test_numbers_by_value(text, value, unit):
     (found, sign), = scene_code.numbers(text)
@@ -119,7 +123,11 @@ def test_a_number_of_the_script_passes(shown):
     assert scene_code.problems({**GOOD, "html": f"<p>{shown}</p>"}, SCRIPT) == []
 
 
-@pytest.mark.parametrize("shown", ["$1.5B", "1.4 million", "39", "40%", "2022", "Q3", "12", "half", "a third", "three quarters", "doubled"])
+@pytest.mark.parametrize("shown", ["$1.5B", "1.4 million", "39", "40%", "2022", "Q3", "12", "half", "a third", "three quarters", "doubled",
+                                   "½", "&frac12;", "¾", "a fifth", "a tenth", "a hundred", "a dozen", "dozens", "thousands", "a million",
+                                   "quadrupled", "tenfold", "10-fold", "23x", "23×", "twenty-three hundred", "twenty-three thousand", "23²", "$23 M", "$23MM",
+                                   "<tspan>$23</tspan> <tspan>M</tspan>", "a twelfth", "one-twentieth", "thousandfold", "❸", "Ⅳ", "1/12",
+                                   "fıve hundred", "ſixth"])
 def test_an_invented_number_is_refused(shown):
     found = scene_code.problems({**GOOD, "html": f"<p>{shown}</p>"}, SCRIPT)
     assert found and all("not in the script" in f for f in found)
@@ -130,6 +138,42 @@ def test_ratio_words_compare_by_meaning():
     assert scene_code.problems(share, "Half of them left.") == [] != scene_code.problems(share, "Most of them left.")
     twice = {**GOOD, "html": "<p>TWICE</p>"}
     assert scene_code.problems(twice, "Output doubled.") == [] != scene_code.problems(twice, "Output tripled.")
+    for shown, said in (("3x", "It tripled."), ("3x", "It is three times as big."), ("tenfold", "It is 10 times as big."), ("1/3", "A third left."),
+                        ("¾", "Three quarters left."), ("2x", "It doubled."), ("500", "Five hundred left."), ("A DOZEN", "12 left."), ("$764 M", "It lost 764 million."), ("4/5", "Four out of five left."),
+                        ("3/4", "Three in every four left."), ("1/12", "A twelfth a month."), ("DOZENS", "A few dozen left.")):
+        assert scene_code.problems({**GOOD, "html": f"<p>{shown}</p>"}, said) == [], shown
+
+
+def test_a_vague_amount_does_not_allow_an_exact_one():
+    for shown, said in (("1 MILLION", "Several million were sold."), ("12", "A few dozen left."), ("5 MILLION", "It is 5 m long.")):
+        assert scene_code.problems({**GOOD, "html": f"<p>{shown}</p>"}, said), shown
+
+
+@pytest.mark.parametrize("shown", ["-39%", "−39%", "–39%", "- 39%", "-$41.80", "−\n   39%", "<b>−</b> <b>39%</b>", "Sales -39%"])
+def test_a_minus_sign_needs_a_decline_of_that_figure(shown):
+    scene = {**GOOD, "html": f"<p>{shown}</p>"}
+    down = "Sales fell 39%. They took $41.80 out of the pay."
+    assert scene_code.problems(scene, down) == []
+    up = scene_code.problems(scene, "Sales grew 39%. A lunch costs $41.80. Everything else fell.")
+    assert len(up) == 1 and "minus sign" in up[0]
+
+
+@pytest.mark.parametrize("said, good", [("It plummeted 39%.", True), ("Losing 39% a year hurts.", True), ("It collapsed by 39 percent.", True),
+                                        ("It turned out sales grew 39%.", False), ("Profit rose 39% as the product took off.", False)])
+def test_which_words_say_down(said, good):
+    assert (scene_code.problems({**GOOD, "html": "<p>-39%</p>"}, said) == []) is good
+
+
+def test_many_minus_signs_are_checked_quickly():
+    script = " ".join(f"Sales fell {n}% that year." for n in range(1, 200))
+    started = time.perf_counter()
+    scene_code._minus_problems(["- 39% " * 13000], script)
+    assert time.perf_counter() - started < 2
+
+
+def test_a_range_or_a_hyphen_is_no_minus():
+    scene = {**GOOD, "html": "<p>2020-2021</p><p>Form W-2</p><p>10–12 weeks</p><p>2020 – 2021</p><p>10 - 12 weeks</p><p>Kodak – 2021</p>"}
+    assert scene_code.problems(scene, "From 2020 to 2021, 10 to 12 weeks, on the W-2.") == []
 
 
 @pytest.mark.parametrize("html", [
