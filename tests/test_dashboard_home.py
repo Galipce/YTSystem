@@ -100,7 +100,11 @@ async def test_half_uploaded_stuck_and_running_uploads(env):
     assert ([v.id for v in got["half"]], [v.id for v in got["stuck"]], [v.id for v in got["upload"]]) == ([waited, half], [stuck], [dead])
     assert [v.id for v in got["no_short"]] == [refused]
     html = env.page().text
-    assert "4 iş seni bekliyor" in html and "yüklenemez; YouTube" in html and "Short&#39;u yüklenmedi" in html and "yüklenemez" in html
+    assert "4 iş seni bekliyor" in html and "yüklenemez; YouTube" in html and "Short&#39;u yüklenmedi" in html
+    tasks = html[html.index('id="tasks-h"'):html.index('id="next-h"')]
+    assert tasks.count("onaylandı ama yüklenemez") == 1
+    links = re.findall(r'class="btn go" href="([^"]+)"', tasks)
+    assert links == [f"/videos/{v}" for v in (dead, waited, half, stuck)]  # the refused Short is a note, not a task
 
 
 async def test_a_paused_channel_keeps_its_diagnosis_link(env):

@@ -372,17 +372,17 @@ async def upload_video_now(video_id: str):
     async with get_session() as session:
         video = await session.get(Video, uuid.UUID(video_id))
         if video is None:
-            return RedirectResponse("/videos?error=Video+not+found", status_code=303)
+            return RedirectResponse("/videos?error=" + quote("Video bulunamadı"), status_code=303)
         if video.youtube_video_id:
-            return RedirectResponse(f"/videos/{video_id}?error=Already+uploaded", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=" + quote("Uzun video zaten yüklenmiş"), status_code=303)
         if not video.video_path:
-            return RedirectResponse(f"/videos/{video_id}?error=Not+assembled+yet", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=" + quote("Uzun video henüz hazır değil"), status_code=303)
 
     try:
         youtube_id = await upload_video_by_id(uuid.UUID(video_id))
     except Exception as exc:
-        return RedirectResponse(f"/videos/{video_id}?error=Upload+failed:+{exc}", status_code=303)
-    return RedirectResponse(f"/videos/{video_id}?msg=Uploaded+as+{youtube_id}", status_code=303)
+        return RedirectResponse(f"/videos/{video_id}?error=" + quote(f"Uzun video yüklenemedi: {exc}"), status_code=303)
+    return RedirectResponse(f"/videos/{video_id}?msg=" + quote(f"Uzun video yüklendi: {youtube_id}"), status_code=303)
 
 
 @app.post("/videos/{video_id}/upload-shorts")
@@ -390,17 +390,17 @@ async def upload_shorts_now(video_id: str):
     async with get_session() as session:
         video = await session.get(Video, uuid.UUID(video_id))
         if video is None:
-            return RedirectResponse("/videos?error=Video+not+found", status_code=303)
+            return RedirectResponse("/videos?error=" + quote("Video bulunamadı"), status_code=303)
         if video.shorts_youtube_video_id:
-            return RedirectResponse(f"/videos/{video_id}?error=Shorts+already+uploaded", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=" + quote("Short zaten yüklenmiş"), status_code=303)
         if not video.shorts_video_path:
-            return RedirectResponse(f"/videos/{video_id}?error=No+shorts+cut+yet", status_code=303)
+            return RedirectResponse(f"/videos/{video_id}?error=" + quote("Short henüz hazır değil"), status_code=303)
 
     try:
         youtube_id = await upload_shorts_by_id(uuid.UUID(video_id))
     except Exception as exc:
-        return RedirectResponse(f"/videos/{video_id}?error=Shorts+upload+failed:+{exc}", status_code=303)
-    return RedirectResponse(f"/videos/{video_id}?msg=Shorts+uploaded+as+{youtube_id}", status_code=303)
+        return RedirectResponse(f"/videos/{video_id}?error=" + quote(f"Short yüklenemedi: {exc}"), status_code=303)
+    return RedirectResponse(f"/videos/{video_id}?msg=" + quote(f"Short yüklendi: {youtube_id}"), status_code=303)
 
 
 @app.post("/videos/{video_id}/upload-all")
@@ -411,7 +411,7 @@ async def upload_all_now(video_id: str):
     async with get_session() as session:
         video = await session.get(Video, uuid.UUID(video_id))
         if video is None:
-            return RedirectResponse("/videos?error=Video+not+found", status_code=303)
+            return RedirectResponse("/videos?error=" + quote("Video bulunamadı"), status_code=303)
         cuts = [
             ("Uzun video", video.video_path, video.youtube_video_id, upload_video_by_id),
             ("Short", video.shorts_video_path, video.shorts_youtube_video_id, upload_shorts_by_id),
@@ -754,7 +754,7 @@ async def youtube_connection_start(request: Request, slug: str):
 
     channel = await _channel_by_slug(slug)
     if channel is None:
-        return HTMLResponse("Unknown channel", status_code=404)
+        return HTMLResponse("Kanal bulunamadı", status_code=404)
     if not channel.youtube_client_id:
         return RedirectResponse("/youtube-connections?error=" + quote(
             f"{channel.name}: OAuth istemcisi kayıtlı değil, önce kanal kurulumu çalışmalı"), status_code=303)
@@ -777,7 +777,7 @@ async def youtube_connection_complete(slug: str, pasted: str = Form("")):
 
     channel = await _channel_by_slug(slug)
     if channel is None:
-        return HTMLResponse("Unknown channel", status_code=404)
+        return HTMLResponse("Kanal bulunamadı", status_code=404)
     redis = _renewal_redis()
     try:
         try:
