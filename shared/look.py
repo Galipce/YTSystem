@@ -21,11 +21,12 @@ FONTS = {
     "archivo-black": str(ROOT / "assets" / "fonts" / "ArchivoBlack-Regular.ttf"),
     "alfa-slab-one": str(ROOT / "assets" / "fonts" / "AlfaSlabOne-Regular.ttf"),
 }
-LAYOUTS = ("bottom_left_box", "top_band")
+LAYOUTS = ("bottom_left_box", "top_band", "side_slip")
 # Spec 0023: the variant layouts shared/thumbnail_render.py draws; a channel names three of its own.
-VARIANT_LAYOUTS = ("left_stack", "right_stack", "center_low", "top_banner", "left_block", "split")
+VARIANT_LAYOUTS = ("left_stack", "right_stack", "center_low", "top_banner", "left_block", "split",
+                   "slip_left", "slip_right", "slip_low")  # spec 0033: a paper slip on the picture
 # Spec 0025: the experimental designs; a channel names two of its own, no two channels share one.
-EXPERIMENT_DESIGNS = ("big_word", "full_illustration", "big_number", "before_after")
+EXPERIMENT_DESIGNS = ("big_word", "full_illustration", "big_number", "before_after", "one_line", "torn_slip")
 HOOK_POSITIONS = {"lower": "h*0.72", "upper": "h*0.12"}
 
 

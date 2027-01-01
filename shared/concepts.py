@@ -20,9 +20,9 @@ from sqlalchemy import select
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Requirement 1: the only areas a Mind Patterns idea may come from. An entry with any other
-# area is never offered and never counts as unused.
-AREAS = ("decisions", "money", "work", "relationships")
+# Requirement 1: the only areas an idea may come from - Mind Patterns' four, then Line Item's documents (spec 0033).
+# An entry with any other area is never offered and never counts as unused.
+AREAS = ("decisions", "money", "work", "relationships", "paycheck", "home", "credit", "bank", "taxes", "health")
 
 SOURCE_PREFIX = "source:"
 

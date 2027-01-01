@@ -1,0 +1,35 @@
+# Spec 0033 - Line Item's episode structures; the mechanism is spec 0019's (see mind_patterns/structures.yaml).
+# No structure is shared with another channel; ids are recorded on videos, so keep an id once used.
+structures:
+  - id: follow-the-dollar
+    name: Follow the dollar
+    outline: |
+      1. Open on the document with the viewer's finger on the line: the name of the line and the amount it takes.
+      2. Follow one amount out of the viewer's hand: who takes it first, where it goes next, who keeps it.
+      3. Stop at the one place where the amount is decided and show that sum with an invented, round example.
+      4. Change one input and run the same sum again; the result is not what most people expect.
+      5. End where that dollar finally lies, in one plain sentence.
+  - id: why-it-changed
+    name: Why it changed
+    outline: |
+      1. Open with two copies of the same document, last time and this time: one line moved and nobody asked.
+      2. Rule out the two explanations people reach for first, each in a sentence or two.
+      3. Show what really moved it: the rule, the date or the threshold, with its source.
+      4. Work the change through an invented example, from the old amount to the new one.
+      5. End with the sign that tells beforehand that the line is about to move.
+  - id: who-wrote-this-line
+    name: Who wrote this line
+    outline: |
+      1. Open on the line as it is printed today and say what it does to the amount at the bottom.
+      2. Ask who decided it has to stand there, then go to the moment the rule was made and the problem it answered.
+      3. Show what the same document hid or left out before the rule.
+      4. Come back to today: what the line still does not tell, with an invented example.
+      5. End on the gap between what the rule's authors wanted and what is printed.
+  - id: two-people-one-line
+    name: Two people, one line
+    outline: |
+      1. Open with two invented people who earn, owe or pay the same and get a different amount on this line.
+      2. Let the viewer guess why; take away the obvious reason.
+      3. Explain the rule through the one thing that differs between them.
+      4. Follow both forward - a month, a year - until the gap is a real sum.
+      5. End on the one of them who never noticed.

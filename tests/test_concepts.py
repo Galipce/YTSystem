@@ -143,7 +143,8 @@ def test_mind_patterns_sub_niches_have_areas_and_retired_ones():
     assert all(s.get("area") in C.AREAS for s in active), active
     assert {"money_psychology", "decision_psychology"} <= {s["name"] for s in active}
     concepts = C.load_concepts("mind_patterns")
-    for area in C.AREAS:
+    assert {s["area"] for s in active} == {"decisions", "money", "work", "relationships"}  # never another channel's areas (spec 0033)
+    for area in ("decisions", "money", "work", "relationships"):
         assert any(s["area"] == area for s in active), f"no sub-niche for area {area}"
         assert any(c.area == area for c in concepts), f"no concept for area {area}"
 

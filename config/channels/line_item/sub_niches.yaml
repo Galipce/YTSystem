@@ -1,0 +1,27 @@
+# Spec 0033 - the documents Line Item reads. idea_gen rotates through them; an idea's document is in its
+# concept's area (concepts.yaml). `playlist_id` is added once the owner has created the channel.
+sub_niches:
+  - name: reading_your_paycheck
+    playlist_title: "Your Paycheck, Line by Line"
+    area: paycheck
+    keywords: ["pay stub explained", "why is my paycheck so small", "paycheck deductions explained"]
+  - name: reading_your_mortgage
+    playlist_title: "Your Mortgage, Line by Line"
+    area: home
+    keywords: ["mortgage statement explained", "why did my mortgage payment go up", "closing costs explained"]
+  - name: reading_your_card_statement
+    playlist_title: "Your Card Statement, Line by Line"
+    area: credit
+    keywords: ["credit card statement explained", "credit card interest explained", "how credit works"]
+  - name: reading_your_bank_account
+    playlist_title: "Your Bank Account, Line by Line"
+    area: bank
+    keywords: ["bank fees explained", "how savings interest works", "why is my deposit pending"]
+  - name: reading_your_tax_return
+    playlist_title: "Your Tax Return, Line by Line"
+    area: taxes
+    keywords: ["tax return explained", "how tax brackets work", "why did i get a smaller refund"]
+  - name: reading_your_medical_bill
+    playlist_title: "Your Medical Bill, Line by Line"
+    area: health
+    keywords: ["medical bill explained", "how health insurance works", "explanation of benefits explained"]

@@ -1,0 +1,3 @@
+# Spec 0032/0033 - scenes Claude draws with code. This channel is built on them: the document whose line
+# the video explains is drawn, never photographed. max_scenes: the most drawn scenes in one video (1-12).
+max_scenes: 8

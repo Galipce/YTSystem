@@ -101,7 +101,7 @@ async def test_setup_twice_on_an_empty_store(store):
     for _ in range(2):
         assert await _run(store, {**MP_KEYS, **SHARED}, youtube) == 0
 
-    assert sorted(store.channels) == ["delta_ledger", "mind_patterns"]
+    assert sorted(store.channels) == ["delta_ledger", "line_item", "mind_patterns"]
     mp, dl = store.channels["mind_patterns"], store.channels["delta_ledger"]
     assert (mp.name, mp.niche, mp.youtube_category_id) == ("Mind Patterns", "psychology_behavior_daily", "27")
     assert (mp.script_target_words_min, mp.script_target_words_max, mp.script_min_words_hard_floor) == (1300, 1700, 1034)
@@ -141,7 +141,7 @@ async def test_shared_keys_refuse_both(store, capsys, shared_key):
     env[f"DELTA_LEDGER_YOUTUBE_{shared_key}"] = env[f"MIND_PATTERNS_YOUTUBE_{shared_key}"]
     youtube = FakeYouTube()
     assert await _run(store, env, youtube) == 1
-    assert store.channels == {} and youtube.calls == []
+    assert set(store.channels) <= {"line_item"} and youtube.calls == []  # a channel without keys is not part of the clash
     out = capsys.readouterr().out
     assert "mind_patterns: refused - shares" in out and "delta_ledger: refused - shares" in out
 

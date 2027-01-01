@@ -69,6 +69,17 @@ CHANNELS: dict[str, dict] = {
         "keys_required": False,  # closed until its own channel and OAuth client exist
         "new_status": "placeholder",
     },
+    "line_item": {  # spec 0033
+        "name": "Line Item",
+        "niche": "us_household_documents",
+        "youtube_category_id": "27",  # Education
+        "thumbnail_accent_color": "#D9480F",
+        "script_target_words_min": 1100,
+        "script_target_words_max": 1400,
+        "script_min_words_hard_floor": 1000,
+        "keys_required": False,  # closed until the owner has made its YouTube channel and OAuth client
+        "new_status": "placeholder",
+    },
 }
 
 # Spec 0004: each channel's Kokoro voice, chosen by the owner from the samples
@@ -78,6 +89,7 @@ CHANNELS: dict[str, dict] = {
 KOKORO_VOICES: dict[str, str | None] = {
     "mind_patterns": "af_heart",   # owner, 2026-12-07, from the samples
     "delta_ledger": "am_michael",  # owner, 2026-12-07, from the samples
+    "line_item": "af_bella",  # spec 0033, chosen under the owner's delegation; the owner may change it
 }
 
 

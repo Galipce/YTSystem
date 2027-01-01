@@ -21,7 +21,8 @@ from pydantic import BaseModel, Field
 
 FPS = 30
 ASSETS = Path(os.environ.get("SCENE_ASSETS", "/opt/scene"))
-FONTS = {"archivo-black": "ArchivoBlack-Regular.ttf", "alfa-slab-one": "AlfaSlabOne-Regular.ttf"}
+FONTS = {"archivo-black": "ArchivoBlack-Regular.ttf", "alfa-slab-one": "AlfaSlabOne-Regular.ttf",
+         "dejavu-sans-mono-bold": "DejaVuSansMono-Bold.ttf"}
 STILLS = (0.35, 0.7, 0.97)
 COLOUR = r"^#[0-9A-Fa-f]{6}$"
 
@@ -48,7 +49,7 @@ class RenderRequest(BaseModel):
     seconds: float = Field(ge=1, le=30)
     background: str = Field(pattern=COLOUR)
     ink: str = Field(pattern=COLOUR)
-    font: Literal["archivo-black", "alfa-slab-one"]
+    font: Literal["archivo-black", "alfa-slab-one", "dejavu-sans-mono-bold"]
 
 
 class RenderError(RuntimeError):

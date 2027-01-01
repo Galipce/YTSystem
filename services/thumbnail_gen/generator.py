@@ -265,6 +265,13 @@ def burn_text(image_bytes: bytes, text: str, accent_color: tuple[int, int, int] 
         band_bottom = text_h + 2 * BOX_PADDING
         draw.rectangle([0, 0, THUMBNAIL_SIZE[0], band_bottom], fill=box_fill)
         draw.multiline_text((LEFT_MARGIN - bbox[0], BOX_PADDING - bbox[1]), text, font=font, fill=text_fill)
+    elif layout == "side_slip":
+        # A strip down the whole left side (spec 0033), far from the duration badge.
+        text, font = _layout_text(draw, text, 560 - 2 * BOX_PADDING, font_path)
+        bbox = draw.multiline_textbbox((0, 0), text, font=font)
+        draw.rectangle([0, 0, bbox[2] - bbox[0] + 2 * BOX_PADDING, THUMBNAIL_SIZE[1]], fill=box_fill)
+        draw.multiline_text((BOX_PADDING - bbox[0], (THUMBNAIL_SIZE[1] - bbox[3] + bbox[1]) // 2 - bbox[1]), text, font=font,
+                            fill=text_fill)
     else:
         text, font = _layout_text(draw, text, int(THUMBNAIL_SIZE[0] * MAX_TEXT_WIDTH_FRAC) - 2 * BOX_PADDING, font_path)
         bbox = draw.multiline_textbbox((0, 0), text, font=font)
@@ -301,7 +308,8 @@ IMAGE_GUARD = (
 )
 FALLBACK_KINDS = ("shape", "number", "chart", "split")
 # Spec 0025: designs that never use a focal image (no image is requested for them, CB-2 / PB-2).
-NO_IMAGE_DESIGNS = ("big_word", "before_after")
+NO_IMAGE_DESIGNS = ("big_word", "before_after", "one_line")
+NO_PERSON_CHANNELS = ("mind_patterns", "line_item")  # their thumbnails show no person and name none (specs 0023, 0033)
 SLOTS = 5  # the channel's five designs: look.thumbnail.designs, slot n = designs[n - 1]
 SLOT_LOOKBACK = 20  # recent thumbnails read to find the channel's last slot
 BEFORE_AFTER_MAX_WORDS = 2
@@ -314,6 +322,12 @@ DESIGN_NOTES = {
     "top_banner": "the hook in a banner across the top, the focal image below",
     "left_block": "the hook on a dark block on the left, the focal image on the right",
     "split": "the focal image on the left, the hook on a panel on the right",
+    "slip_left": "the focal image over the whole frame, the hook stacked on a torn paper slip on the left",
+    "slip_right": "the focal image over the whole frame, the hook stacked on a torn paper slip on the right",
+    "slip_low": "the focal image over the whole frame, the hook on a torn paper slip along the bottom",
+    "one_line": "EXPERIMENT - no image: a page of unreadable lines with one marked line, and the hook printed on it; "
+                "image_prompt is ignored",
+    "torn_slip": "EXPERIMENT - the focal image on the left, torn off along a jagged edge, the hook stacked on the right",
     "big_word": "EXPERIMENT - no image: the accent word alone fills most of the frame on the channel's "
                 "flat colour; image_prompt is ignored",
     "full_illustration": "EXPERIMENT - the focal illustration fills the whole frame with NO text; make the "
@@ -410,10 +424,11 @@ def _spec_problems(spec: dict, video: Video, slug: str) -> list[str]:
     accent = words(spec.get("accent_word") or "")
     if len(accent) != 1 or accent[0] not in hook_words:
         problems.append("accent_word must be one word of the hook")
-    if slug == "mind_patterns" and (spec.get("person") or "").strip():
-        # Mind Patterns is never a photograph and names no person (AC-5, A-10): refused, so nothing
+    if slug in NO_PERSON_CHANNELS and (spec.get("person") or "").strip():
+        # Mind Patterns (and Line Item) is never a photograph and names no person (AC-5, A-10): refused, so nothing
         # about the person reaches Commons or the image model (review r5, Low-1).
-        problems.append("Mind Patterns variants name no person: person must be empty")
+        problems.append("Mind Patterns variants name no person: person must be empty" if slug == "mind_patterns"
+                        else "this channel's thumbnails name no person: person must be empty")
     # an entry with no letter or digit is no name (live CB-6 samples: the model wrote names ['""'],
     # two quote characters, which refused an honest big_number - review round 2, finding 1)
     names = [n for n in list(spec.get("names") or []) if isinstance(n, str) and re.search(r"\w", n)]
@@ -560,7 +575,7 @@ async def make_thumbnail(video: Video, slug: str, design: str, slot: int | None 
     else:  # the concept's honest hook on a fallback composition (0023's replacement rule)
         hook, accent = _safe_fallback_hook(video)
         fb, framing = _fallback_from(None, slug), "fallback composition"
-    if slug == "mind_patterns" and fb.kind == "shape" and used in look.layouts:
+    if slug in NO_PERSON_CHANNELS and fb.kind == "shape" and used in look.layouts:
         fb = Fallback("word", left=accent)  # the hook's own accent word, not one shape on every card
     rendered = await asyncio.to_thread(render_variant, look, used, hook, accent, focal, fb)
     (out_dir / "thumbnail-1.jpg").write_bytes(rendered.data)

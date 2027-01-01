@@ -14,7 +14,8 @@ RUN npx --yes @puppeteer/browsers install chrome-headless-shell@${CHROME_VERSION
  && ln -s "$(find /opt/chrome -name chrome-headless-shell -type f | head -1)" /usr/local/bin/chrome-headless-shell \
  && npm install -g hyperframes@${HYPERFRAMES_VERSION} \
  && mkdir -p /opt/scene \
- && cp "$(npm root -g)/hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js" /opt/scene/
+ && cp "$(npm root -g)/hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js" /opt/scene/ \
+ && cp /usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf /opt/scene/
 
 WORKDIR /app
 COPY services/scene_render/requirements.txt ./requirements.txt

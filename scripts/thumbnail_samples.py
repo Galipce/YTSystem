@@ -41,7 +41,7 @@ from shared.look import load_look
 from shared.models import Channel, Video
 from shared.thumbnail_concept import concept_refusal, normalize
 
-CHANNELS = ("mind_patterns", "delta_ledger")
+CHANNELS = ("mind_patterns", "delta_ledger", "line_item")
 TOPICS = 3
 
 CONCEPT_PROMPT = (

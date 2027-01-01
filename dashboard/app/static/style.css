@@ -318,6 +318,7 @@ a.link:hover { text-decoration: underline; }
   --on-accent: #ffffff;
   --ch-mp: #5b3cc4;
   --ch-dl: #946200;
+  --ch-li: #a8380a;
   --shadow: none;
   display: grid;
   grid-template-columns: 15rem minmax(0, 1fr);
@@ -350,6 +351,7 @@ a.link:hover { text-decoration: underline; }
     --on-accent: #08231a;
     --ch-mp: #b3a0ff;
     --ch-dl: #f0c05a;
+    --ch-li: #ff9d70;
   }
 }
 .app a { color: var(--series-1); }
@@ -392,6 +394,7 @@ a.link:hover { text-decoration: underline; }
 .app .ch { font-weight: 600; color: var(--text-secondary); }
 .app .ch[data-channel="Mind Patterns"] { color: var(--ch-mp); }
 .app .ch[data-channel="Delta Ledger"] { color: var(--ch-dl); }
+.app .ch[data-channel="Line Item"] { color: var(--ch-li); }
 
 /* buttons and fields */
 .app .btn { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 1.1rem; border-radius: 6px; border: 1px solid var(--baseline); background: var(--surface); color: var(--text-primary); font: inherit; font-size: 0.93rem; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }

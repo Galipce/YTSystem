@@ -1,0 +1,28 @@
+# Spec 0033 - Line Item's look: pale green ledger paper, typewriter figures, one orange highlighter stroke.
+# See mind_patterns/look.yaml for the keys. No two channels share one (the channel audit checks).
+thumbnail:
+  box: "#14261C"
+  text: "#FFE9A3"
+  font: dejavu-sans-mono-bold
+  layout: side_slip
+  hook_font: dejavu-sans-mono-bold
+  accent: "#D9480F"
+  palette:
+    background: "#E6F0E4"
+    ink: "#14261C"
+    shape: "#1F7A4D"
+  styles: [document-object, household-object, document-scene]
+  layouts: [slip_left, slip_right, slip_low]
+  experiments: [one_line, torn_slip]
+  image_style: >-
+    Cut-paper still life, clearly an illustration and never a photograph: pale green ledger paper, dark
+    green shadows and one orange highlighter stroke, a single everyday household object that stands for
+    a bill, a payslip or a bank statement, seen from above at a slight angle, plenty of empty paper.
+video:
+  font: dejavu-sans-mono-bold
+  text: "#FFE9A3"
+  box: "#14261C"
+  box_opacity: 0.9
+  hook_position: upper
+  reminder:
+    card: "Subscribe: one line of your bills at a time"

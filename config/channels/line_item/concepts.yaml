@@ -1,0 +1,59 @@
+# Line Item - the lines this channel may explain (spec 0033, on spec 0013's mechanism).
+#
+# One entry = one line on a US household document. `author`, `year` and `work` name the public source the line
+# comes from: the law that created it or the agency's own publication. metadata_gen copies
+# `Source: <author> (<year>), <work>` into every description, and the long-form title starts with `name` or an alias.
+#
+# Rules for this file:
+# - only laws and official publications, with the title and year as published. An IRS publication's year is
+#   the edition; it is raised when the new edition is out;
+# - `name` is what people type into search, never a sentence; a name or an alias belongs to one entry only;
+# - area: paycheck | home | credit | bank | taxes | health;
+# - amounts, rates and limits never stand here: they change every year, and the fact check reads them fresh.
+
+concepts:
+  # --- the payslip ------------------------------------------------------------------------------
+  - {name: FICA Tax, aliases: [FICA], author: "Internal Revenue Service", work: "Publication 15 (Circular E), Employer's Tax Guide", year: 2026, area: paycheck}
+  - {name: Federal Withholding, aliases: [Federal Income Tax Withholding], author: "Internal Revenue Service", work: "Publication 505, Tax Withholding and Estimated Tax", year: 2026, area: paycheck}
+  - {name: Bonus Tax, aliases: [Supplemental Wages], author: "Internal Revenue Service", work: "Publication 15 (Circular E), Employer's Tax Guide", year: 2026, area: paycheck}
+  - {name: Imputed Income, aliases: [], author: "Internal Revenue Service", work: "Publication 15-B, Employer's Tax Guide to Fringe Benefits", year: 2026, area: paycheck}
+  - {name: Pre-Tax Deductions, aliases: [Section 125], author: "Internal Revenue Service", work: "Publication 15-B, Employer's Tax Guide to Fringe Benefits", year: 2026, area: paycheck}
+  - {name: Overtime Pay, aliases: [Time and a Half], author: "U.S. Congress", work: "Fair Labor Standards Act", year: 1938, area: paycheck}
+  - {name: 401(k) Match, aliases: [401k Match, Employer Match], author: "U.S. Congress", work: "Revenue Act of 1978, Section 401(k)", year: 1978, area: paycheck}
+  - {name: Vesting, aliases: [Vesting Schedule, 401k Vesting], author: "U.S. Congress", work: "Employee Retirement Income Security Act", year: 1974, area: paycheck}
+  - {name: Flexible Spending Account, aliases: [FSA], author: "Internal Revenue Service", work: "Publication 969, Health Savings Accounts and Other Tax-Favored Health Plans", year: 2025, area: paycheck}
+  # --- the mortgage ------------------------------------------------------------------------------
+  - {name: Escrow Shortage, aliases: [], author: "U.S. Congress", work: "Real Estate Settlement Procedures Act", year: 1974, area: home}
+  - {name: Private Mortgage Insurance, aliases: [PMI, Mortgage Insurance], author: "U.S. Congress", work: "Homeowners Protection Act", year: 1998, area: home}
+  - {name: Closing Costs, aliases: [Closing Disclosure], author: "Consumer Financial Protection Bureau", work: "Integrated Mortgage Disclosures Rule", year: 2013, area: home}
+  - {name: Mortgage Points, aliases: [Discount Points], author: "Internal Revenue Service", work: "Publication 936, Home Mortgage Interest Deduction", year: 2025, area: home}
+  - {name: Mortgage Amortization, aliases: [Amortization, Amortization Schedule], author: "U.S. Congress", work: "Truth in Lending Act", year: 1968, area: home}
+  # --- the card statement and the credit file ----------------------------------------------------
+  - {name: APR, aliases: [Annual Percentage Rate], author: "U.S. Congress", work: "Truth in Lending Act", year: 1968, area: credit}
+  - {name: Minimum Payment, aliases: [Credit Card Minimum Payment], author: "U.S. Congress", work: "Credit Card Accountability Responsibility and Disclosure Act", year: 2009, area: credit}
+  - {name: Credit Card Grace Period, aliases: [Grace Period], author: "U.S. Congress", work: "Credit Card Accountability Responsibility and Disclosure Act", year: 2009, area: credit}
+  - {name: Residual Interest, aliases: [Trailing Interest], author: "Consumer Financial Protection Bureau", work: "Regulation Z, Truth in Lending (12 CFR Part 1026)", year: 2011, area: credit}
+  - {name: Deferred Interest, aliases: [No Interest If Paid in Full], author: "Consumer Financial Protection Bureau", work: "Regulation Z, Truth in Lending (12 CFR Part 1026)", year: 2011, area: credit}
+  - {name: Credit Score, aliases: [Credit Report], author: "U.S. Congress", work: "Fair Credit Reporting Act", year: 1970, area: credit}
+  - {name: Chargeback, aliases: [Billing Error], author: "U.S. Congress", work: "Fair Credit Billing Act", year: 1974, area: credit}
+  - {name: Debt Collection, aliases: [Debt Collector], author: "U.S. Congress", work: "Fair Debt Collection Practices Act", year: 1977, area: credit}
+  - {name: Credit Freeze, aliases: [Security Freeze], author: "U.S. Congress", work: "Economic Growth, Regulatory Relief, and Consumer Protection Act", year: 2018, area: credit}
+  # --- the bank account -------------------------------------------------------------------------
+  - {name: APY, aliases: [Annual Percentage Yield], author: "U.S. Congress", work: "Truth in Savings Act", year: 1991, area: bank}
+  - {name: FDIC Insurance, aliases: [Deposit Insurance], author: "U.S. Congress", work: "Banking Act of 1933", year: 1933, area: bank}
+  - {name: Pending Deposit, aliases: [Deposit Hold, Funds Availability], author: "U.S. Congress", work: "Expedited Funds Availability Act", year: 1987, area: bank}
+  - {name: Unauthorized Transaction, aliases: [Debit Card Fraud], author: "U.S. Congress", work: "Electronic Fund Transfer Act", year: 1978, area: bank}
+  - {name: Swipe Fee, aliases: [Interchange Fee], author: "U.S. Congress", work: "Dodd-Frank Wall Street Reform and Consumer Protection Act, Section 1075", year: 2010, area: bank}
+  # --- the tax return ---------------------------------------------------------------------------
+  - {name: Tax Brackets, aliases: [Marginal Tax Rate], author: "Internal Revenue Service", work: "Publication 17, Your Federal Income Tax", year: 2025, area: taxes}
+  - {name: Standard Deduction, aliases: [], author: "Internal Revenue Service", work: "Publication 501, Dependents, Standard Deduction, and Filing Information", year: 2025, area: taxes}
+  - {name: Earned Income Tax Credit, aliases: [EITC, Earned Income Credit], author: "Internal Revenue Service", work: "Publication 596, Earned Income Credit (EIC)", year: 2025, area: taxes}
+  - {name: Estimated Tax Payments, aliases: [Underpayment Penalty], author: "Internal Revenue Service", work: "Publication 505, Tax Withholding and Estimated Tax", year: 2026, area: taxes}
+  - {name: Cost Basis, aliases: [Capital Gains Tax], author: "Internal Revenue Service", work: "Publication 550, Investment Income and Expenses", year: 2025, area: taxes}
+  - {name: Required Minimum Distribution, aliases: [RMD], author: "Internal Revenue Service", work: "Publication 590-B, Distributions from Individual Retirement Arrangements (IRAs)", year: 2025, area: taxes}
+  - {name: Roth IRA, aliases: [], author: "U.S. Congress", work: "Taxpayer Relief Act of 1997", year: 1997, area: taxes}
+  # --- the medical bill --------------------------------------------------------------------------
+  - {name: Out-of-Pocket Maximum, aliases: [Out of Pocket Max], author: "U.S. Congress", work: "Patient Protection and Affordable Care Act", year: 2010, area: health}
+  - {name: Balance Billing, aliases: [Surprise Medical Bill], author: "U.S. Congress", work: "No Surprises Act", year: 2020, area: health}
+  - {name: Health Savings Account, aliases: [HSA], author: "U.S. Congress", work: "Medicare Prescription Drug, Improvement, and Modernization Act", year: 2003, area: health}
+  - {name: COBRA Insurance, aliases: [COBRA], author: "U.S. Congress", work: "Consolidated Omnibus Budget Reconciliation Act of 1985", year: 1986, area: health}

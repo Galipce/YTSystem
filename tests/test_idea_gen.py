@@ -10,7 +10,7 @@ import pytest
 
 from services.idea_gen.generator import _brief_schema, _sub_niche_names, _system_prompt
 
-CHANNELS = ["mind_patterns", "delta_ledger"]
+CHANNELS = ["mind_patterns", "delta_ledger", "line_item"]
 
 
 @pytest.mark.parametrize("slug", CHANNELS)

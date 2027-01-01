@@ -24,6 +24,7 @@ from shared.structures import load_structures
 CHANNELS = {
     "mind_patterns": ("SUNK COST TRAP", "You stayed because you already paid."),
     "delta_ledger": ("THE CHIP GLUT", "Nvidia is rehiring the engineers it said AI would replace."),
+    "line_item": ("ESCROW SHORTAGE", "A fixed loan. A payment that grew."),
 }
 
 

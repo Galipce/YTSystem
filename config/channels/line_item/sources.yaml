@@ -1,0 +1,19 @@
+# Spec 0033 - what Line Item may say, and on whose word.
+content_style: one_line_explained   # one line of one document per video; how it works, never what to do with your money
+
+credibility_rule: >
+  Every rule, rate, limit and date comes from the law or the agency that sets it (IRS, CFPB, Federal Reserve, FDIC,
+  Department of Labor, CMS, the statute itself). A figure that changes every year is always said with its year.
+  What differs by state, bank, lender or plan is said to differ. Nothing is stated from a blog, a forum or a seller.
+
+no_advice_rule: >
+  The channel explains how a line is calculated, who set the rule and where the money goes. It never tells the
+  viewer what to buy, sell, sign, claim or choose, never promises a saving or a refund, never ranks products, never
+  names a bank, lender, app or insurer as good or bad, and never says a case is legal or illegal.
+
+trusted_sources: >
+  config/channels/line_item/concepts.yaml - choose only from the lines offered in the prompt.
+
+example_rule: >
+  Example documents are invented and said to be: round, plausible amounts, a made-up person, no real company, bank or
+  account number. An example's arithmetic is right to the cent.

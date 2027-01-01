@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 from shared import look as L
 from shared import thumbnail_render as R
 
-CHANNELS = ("mind_patterns", "delta_ledger")
+CHANNELS = ("mind_patterns", "delta_ledger", "line_item")
 FALLBACKS = [
     R.Fallback("shape"),
     R.Fallback("number", number="$4B"),

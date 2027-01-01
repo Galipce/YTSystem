@@ -1,0 +1,2 @@
+# Documentation only: nothing parses this file (see mind_patterns/models.yaml). Line Item uses the system's shared
+# choices: Claude over the owner's subscription key for text, looking and drawing, Kokoro for the voice.

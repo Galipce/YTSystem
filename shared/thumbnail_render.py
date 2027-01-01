@@ -217,7 +217,25 @@ LAYOUT_GEOMETRY: dict[str, dict] = {
                    "panel": (0, 0, 560, H)},
     "split": {"focal": (0, 0, 640, H), "hook": (680, 60, W - MARGIN, 560), "stacked": True, "align": "left",
               "panel": (640, 0, W, DURATION_ZONE[1] - 1)},
+    # Spec 0033 (Line Item): a slip of paper lies on the picture; "art" is where a fallback is drawn instead.
+    "slip_left": {"focal": (0, 0, W, H), "art": (660, 0, W, H), "slip": (40, 40, 640, 660), "hook": (80, 80, 600, 600),
+                  "stacked": True, "align": "left"},
+    "slip_right": {"focal": (0, 0, W, H), "art": (0, 0, 620, H), "slip": (640, 30, 1240, 580), "hook": (680, 60, 1200, 530),
+                   "stacked": True, "align": "left"},
+    "slip_low": {"focal": (0, 0, W, H), "art": (0, 0, W, 380), "slip": (40, 400, 990, 690), "hook": (80, 420, 950, 640),
+                 "stacked": False, "align": "left"},
 }
+
+
+def _slip(draw, box: Box, look: ThumbnailLook, boxes: list) -> None:
+    """A slip of paper torn off at the bottom, with a hard shadow; all of it stays inside `box`."""
+    x0, y0, x1, y1 = box
+    teeth, shadow = 40, 14
+    edge = [(x, y1 - shadow - (22 if n % 2 else 0)) for n, x in enumerate(range(x1 - shadow, x0 - 1, -teeth))]
+    paper = [(x0, y0), (x1 - shadow, y0), *edge, (x0, y1 - shadow)]
+    draw.polygon([(x + shadow, y + shadow) for x, y in paper], fill=_rgb(look.ink))
+    draw.polygon(paper, fill=_rgb(look.background))
+    boxes.append(box)
 
 
 CLAIM_GREY = "#9A9A9A"  # spec 0025, before_after: the faded claim half
@@ -225,7 +243,7 @@ CLAIM_GREY = "#9A9A9A"  # spec 0025, before_after: the faded claim half
 
 def _experiment(look: ThumbnailLook, design: str, hook: str, accent_word: str, focal: bytes | None,
                 fallback: Fallback | None) -> Rendered:
-    """Spec 0025, CB-2: the four experimental designs, in the channel's palette and hook font.
+    """Spec 0025, CB-2 (and spec 0033: one_line, torn_slip): the experimental designs, in the channel's palette and hook font.
     Nothing drawn reaches DURATION_ZONE; only the background or the focal image shows there."""
     img = Image.new("RGB", SIZE, _rgb(look.background))
     draw = ImageDraw.Draw(img)
@@ -266,6 +284,26 @@ def _experiment(look: ThumbnailLook, design: str, hook: str, accent_word: str, f
         arrow = [(596, 300), (640, 300), (640, 260), (700, 360), (640, 460), (640, 420), (596, 420)]
         draw.polygon(arrow, fill=_rgb(look.ink))
         boxes.append((596, 260, 700, 460))
+    elif design == "one_line":
+        # A page of unreadable lines and one that is marked: the hook.
+        faint = tuple((a + 2 * b) // 3 for a, b in zip(_rgb(look.shape), _rgb(look.background)))
+        for n, (left, right) in enumerate(((520, 180), (640, 120), (430, 200), (0, 0), (560, 150), (470, 190))):
+            y = 50 + n * 78 + (150 if n > 3 else 0)
+            if left and y + 30 < DURATION_ZONE[1]:
+                draw.rectangle((MARGIN, y, MARGIN + left, y + 30), fill=faint)
+                draw.rectangle((W - MARGIN - right, y, W - MARGIN, y + 30), fill=faint)
+        _panel(draw, (0, 275, W, 485), look.accent, boxes)
+        draw_hook(draw, hook, "", look, (MARGIN, 285, W - MARGIN, 475), stacked=False, align="center", ink="#FFFFFF",
+                  boxes=boxes)
+    elif design == "torn_slip":
+        if focal is not None:
+            _paste_cover(img, focal, (0, 0, 640, H))
+        else:
+            _fallback_art(draw, fb, (0, 0, 600, H), look, boxes)
+        tear = [(600 + (40 if n % 2 else 0) + 12 * (n % 3), y) for n, y in enumerate(range(0, H + 45, 45))]
+        draw.polygon([*tear, (W, H), (W, 0)], fill=_rgb(look.background))
+        draw.line(tear, fill=_rgb(look.accent), width=16)
+        draw_hook(draw, hook, accent_word, look, (710, 60, W - MARGIN, 560), stacked=True, align="left", boxes=boxes)
     else:
         raise ValueError(f"unknown thumbnail design {design!r}")
     out = BytesIO()
@@ -290,7 +328,7 @@ def render_variant(look: ThumbnailLook, layout: str, hook: str, accent_word: str
         _paste_cover(img, focal, g["focal"])
     else:
         fb = fallback or Fallback("shape")
-        area = g["focal"]
+        area = g.get("art", g["focal"])
         hx0, hy0, hx1, hy1 = g["hook"]
         if fb.kind == "word" and area[1] < hy0 < area[3] and hx0 < area[2] and hx1 > area[0]:
             area = (area[0], area[1], area[2], hy0 - 20)  # the word stays clear of a hook set below it
@@ -300,6 +338,8 @@ def render_variant(look: ThumbnailLook, layout: str, hook: str, accent_word: str
         if layout == "top_banner":
             colour = look.ink
         _panel(draw, g["panel"], colour, boxes)
+    if "slip" in g:
+        _slip(draw, g["slip"], look, boxes)
     ink = None
     if layout in ("left_block", "top_banner"):
         ink = look.background  # light type on the dark panel
