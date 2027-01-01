@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 import dashboard.app.main as main
 from dashboard.app import home
 from shared.config import settings
-from shared.models import Channel, ImageSpendMonth, LlmSpendMonth, LlmUsageDay, Video, VideoState
+from shared.models import Channel, ImageSpendMonth, LlmSpendMonth, LlmUsageDay, StateTransition, Video, VideoState
 
 AUTH = ("operator", "s3cret-Passw0rd-for-tests-xyz")
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
@@ -48,7 +48,7 @@ class Env:
 async def env(tmp_path, monkeypatch):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'home.db'}")
     async with engine.begin() as conn:
-        for model in (Channel, Video, LlmUsageDay, LlmSpendMonth, ImageSpendMonth):
+        for model in (Channel, Video, StateTransition, LlmUsageDay, LlmSpendMonth, ImageSpendMonth):
             await conn.run_sync(model.__table__.create)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     e = Env(factory)
@@ -185,3 +185,17 @@ async def test_the_menu_marks_the_page_and_loads_nothing_from_outside(env):
 
 def test_research_needs_the_sign_in():
     assert TestClient(main.app).get("/research").status_code == 401
+
+
+async def test_video_page_opens_with_the_history_that_starts_from_no_state(env):
+    """idea_gen writes the first transition with from_state=None, so every real video has one."""
+    vid = await env.video("Real history", VideoState.APPROVED)
+    async with env.factory() as s:
+        for minutes, (before, after) in enumerate([(None, VideoState.IDEA), (VideoState.PENDING_REVIEW, VideoState.APPROVED)]):
+            s.add(StateTransition(id=uuid.uuid4(), video_id=vid, from_state=before, to_state=after,
+                                  created_at=NOW + timedelta(minutes=minutes)))
+        await s.commit()
+    page = env.page(f"/videos/{vid}")
+    assert page.status_code == 200
+    assert "<td>Fikir</td>" in page.text
+    assert "<td>İnceleme bekliyor &rarr; Onaylandı</td>" in page.text
