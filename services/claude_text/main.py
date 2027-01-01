@@ -2,9 +2,10 @@
 
 Every text request of the pipeline on TEXT_PROVIDER=claude_code arrives here,
 so one semaphore is the system-wide concurrency limit and the subscription
-token lives in this container only. Before the CLI starts: the token must be
+tokens live in this container only. Before the CLI starts: a token must be
 set, no usage-limit pause may hold, and today's allowance must have room. Every
-attempt handed to the CLI is counted.
+attempt handed to the CLI is counted. A request whose key is refused is tried at once with the
+second key, when one is set (spec 0031, keys.py).
 
 Run: uvicorn services.claude_text.main:create_app --factory --host 0.0.0.0 --port 8100
 Internal network only - no published port.
@@ -15,17 +16,19 @@ import logging
 import math
 import os
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Literal
 from datetime import datetime, timedelta, timezone
 
-from fastapi import FastAPI, Request
+from fastapi import BackgroundTasks, FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from services.claude_text import runner
+from services.claude_text.keys import Keys
 from shared.config import settings
 from shared.llm_allowance import Allowance, AllowanceExhausted, SubscriptionPaused
+from shared.notify import notify_telegram
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +87,7 @@ def create_app(
     allowance: Allowance | None = None,
     env: Mapping[str, str] | None = None,
     now: Callable[[], datetime] | None = None,
+    notify: Callable[[str], Awaitable[bool]] | None = None,
 ) -> FastAPI:
     host_env = os.environ if env is None else env
     if host_env.get("ANTHROPIC_API_KEY"):
@@ -94,6 +98,7 @@ def create_app(
     start = starter or runner.run_process
     usage = allowance or Allowance()
     clock = now or (lambda: datetime.now(timezone.utc))
+    keys = Keys(notify or notify_telegram, clock)
     workdir = host_env.get("CLAUDE_TEXT_WORKDIR") or tempfile.gettempdir()
     turn = asyncio.Semaphore(max(1, int(settings.claude_max_concurrent)))
 
@@ -104,9 +109,8 @@ def create_app(
         return {"ok": True}
 
     @app.post("/generate")
-    async def generate(request: GenerateRequest, http: Request):
-        token = settings.claude_code_oauth_token
-        if not token:
+    async def generate(request: GenerateRequest, http: Request, background: BackgroundTasks):
+        if not keys.all():
             return _refusal(
                 503, "missing_token",
                 "CLAUDE_CODE_OAUTH_TOKEN is not set - run `claude setup-token` and put the token in "
@@ -125,49 +129,60 @@ def create_app(
             return outcome
 
         effort = request.effort if request.effort in EFFORTS else "low"
+        # After the answer, whatever it is: a slow Telegram must not cost the caller theirs.
+        background.add_task(keys.tell)
         async with turn:
-            # uvicorn keeps running a request whose client has gone; a caller that
-            # gave up while waiting must not cost a CLI run nor an allowance slot
-            # (review round 1, M-1).
-            if await http.is_disconnected():
-                return _refusal(503, "temporary", "the caller disconnected before its turn")
-            try:
-                await usage.ensure_open()
-            except SubscriptionPaused as exc:
-                return _refusal(429, "paused", str(exc))
-            except AllowanceExhausted as exc:
-                return _refusal(429, "allowance", str(exc))
-            await usage.count()
-            try:
-                result = await runner.run_once(
-                    starting,
-                    prompt=request.prompt,
-                    system=request.system,
-                    schema=request.json_schema,
-                    effort=effort,
-                    model=settings.claude_text_model,
-                    token=token,
-                    timeout=_run_limit(request.time_limit_s),
-                    now=clock(),
-                    host_env=host_env,
-                    cwd=workdir,
-                    images=[i.model_dump() for i in request.images] if request.images else None,
-                    web_search=request.web_search,
-                )
-            except runner.UsageLimit as exc:
-                until = exc.reset_at if exc.reset_at and exc.reset_at > clock() else clock() + PAUSE_WITHOUT_RESET
-                await usage.pause(until, str(exc))
-                return _refusal(429, "usage_limit", f"Claude subscription usage limit reached: {exc}")
-            except runner.SignInFailed as exc:
-                return _refusal(
-                    401, "sign_in",
-                    f"Claude Code sign-in failed ({exc}) - renew the token with `claude setup-token`",
-                )
-            except runner.InvalidAnswer as exc:
-                return _refusal(502, "invalid_answer", str(exc))
-            except runner.CliError as exc:
-                logger.warning("claude_text: temporary failure: %s", exc)
-                return _refusal(503, "temporary", str(exc))
-        return {"result": result, "searched": searched} if request.web_search else {"result": result}
+            for key in keys.usable():
+                # uvicorn keeps running a request whose client has gone; a caller that
+                # gave up while waiting must not cost a CLI run nor an allowance slot
+                # (review round 1, M-1) - nor a second run with the other key.
+                if await http.is_disconnected():
+                    return _refusal(503, "temporary", "the caller disconnected before its turn")
+                try:
+                    await usage.ensure_open()
+                except SubscriptionPaused as exc:
+                    return _refusal(429, "paused", str(exc))
+                except AllowanceExhausted as exc:
+                    return _refusal(429, "allowance", str(exc))
+                await usage.count()
+                searched.clear()
+                try:
+                    result = await runner.run_once(
+                        starting,
+                        prompt=request.prompt,
+                        system=request.system,
+                        schema=request.json_schema,
+                        effort=effort,
+                        model=settings.claude_text_model,
+                        token=key.token,
+                        timeout=_run_limit(request.time_limit_s),
+                        now=clock(),
+                        host_env=host_env,
+                        cwd=workdir,
+                        images=[i.model_dump() for i in request.images] if request.images else None,
+                        web_search=request.web_search,
+                    )
+                except runner.SignInFailed as exc:
+                    logger.warning("claude_text: the key in %s was refused: %s", key.name, exc)
+                    keys.refused(key, str(exc))
+                    continue
+                except runner.UsageLimit as exc:
+                    # The plan's limit, not a refused key: everything waits, the other key too (PB-2).
+                    keys.accepted(key)
+                    until = exc.reset_at if exc.reset_at and exc.reset_at > clock() else clock() + PAUSE_WITHOUT_RESET
+                    await usage.pause(until, str(exc))
+                    return _refusal(429, "usage_limit", f"Claude subscription usage limit reached: {exc}")
+                except runner.InvalidAnswer as exc:
+                    keys.accepted(key)
+                    return _refusal(502, "invalid_answer", str(exc))
+                except runner.CliError as exc:
+                    logger.warning("claude_text: temporary failure: %s", exc)
+                    return _refusal(503, "temporary", str(exc))
+                keys.accepted(key)
+                return {"result": result, "searched": searched} if request.web_search else {"result": result}
+            return _refusal(
+                401, "sign_in",
+                f"Claude Code sign-in failed ({keys.refusals()}) - renew the token with `claude setup-token`",
+            )
 
     return app

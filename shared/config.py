@@ -59,6 +59,8 @@ class Settings(BaseSettings):
     # silently replaces the subscription (claude_text refuses to start).
     claude_text_url: str = "http://claude_text:8100"
     claude_code_oauth_token: str = ""
+    # Spec 0031: optional; used while Claude refuses the first one (services/claude_text/keys.py).
+    claude_code_oauth_token_2: str = ""
     claude_daily_request_cap: int = 100      # attempts per UTC day, all services
     claude_max_concurrent: int = 1           # CLI runs at the same time, system-wide - keep 1 (B-11)
     claude_call_timeout_s: float = 120.0     # one CLI run; past it the process is killed

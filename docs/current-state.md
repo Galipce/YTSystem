@@ -80,6 +80,15 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0031 (a second Claude key)** - home server, no migration, from the branch of spec 0031 (it
+holds 0030):
+1. `.env` (the owner): `CLAUDE_CODE_OAUTH_TOKEN` is the key to use first, `CLAUDE_CODE_OAUTH_TOKEN_2` the spare one.
+   Both come from `claude setup-token`, on accounts of the owner's own.
+2. `docker compose build claude_text`, then `docker compose up -d --no-deps claude_text` while no request is
+   running. No other service changes.
+3. One live call must answer. The log line `the key in ... was refused` and the Telegram message name a refused key.
+4. Rollback: the previous image; it reads the first key only.
+
 **Deploy note, spec 0030 (fact check before narration)** — home server: no `.env` change; migration 0041.
 1. Build all services one at a time (`shared/` changed; all at once exhausts the memory), stop `asset_gen` first, then `alembic upgrade head`, then start
    `claude_text`, `script_gen`, `originality_gate`, `asset_gen`, `quality_gate`, `metadata_gen`,
@@ -91,9 +100,9 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 
 **Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
 channel hygiene)** - home server:
-**Done from the branch on 2026-12-17. Do not deploy `master` until specs 0027, 0028, 0029 and 0030 are all merged:**
-production runs the branch of spec 0030 (migration 0041, since 2026-12-31), which holds all of them; a `master` without
-one of them does not know that migration or goes back to older prompts. The steps below are the record of that deploy.
+**Done from the branch on 2026-12-17. Deploy `master` only when it holds the specs that run in production:**
+since 2027-01-01 production runs the branch of spec 0034 (migration 0041), which also holds 0032 (drawn scenes); a `master` without
+them does not know that migration, goes back to older prompts or reads the first Claude key only. The steps below are the record of that deploy.
 1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
    dashboard and every image that reads `shared/`).
 2. **No upload from here until step 4a:** do not press Upload on `/videos` (uploads run only from

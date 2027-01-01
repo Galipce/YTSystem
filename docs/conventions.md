@@ -97,6 +97,9 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - The Claude Code CLI version is pinned in `services/claude_text/Dockerfile` (autoupdater off):
   its flags and JSON output are not a stable API; upgrade it deliberately and re-run the live smoke
   call — from plan 0003.
+- `claude -p` words a refused key differently from the interactive CLI ("Failed to authenticate: OAuth token revoked"
+  instead of "Please run /login"), and a new wording reads as a temporary failure — check
+  `services/claude_text/runner.py::_SIGN_IN_RE` against code.claude.com/docs/en/errors when the CLI is upgraded — from plan 0031.
 - uvicorn keeps running a non-streaming request after its client disconnects — check
   `await request.is_disconnected()` before costly work (a CLI run, an allowance slot) — from plan
   0003 review round 1.
