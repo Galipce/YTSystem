@@ -129,6 +129,7 @@ def test_compose_isolates_the_renderer():
     assert not {"env_file", "environment", "ports", "volumes", "privileged", "network_mode", "secrets"} & set(box)
     assert box["networks"] == ["scenes"] and compose["networks"]["scenes"]["internal"] is True
     assert box["read_only"] is True and box["cap_drop"] == ["ALL"] and box["mem_limit"] == "1g"
+    assert box["tmpfs"] == ["/tmp:size=3g,mode=1777"]  # 512m made the renderer refuse every scene (server probe)
     assert [n for n, s in compose["services"].items() if "scenes" in (s.get("networks") or [])] == [
         "scene_render", "asset_gen"]
     assert "default" in compose["services"]["asset_gen"]["networks"]

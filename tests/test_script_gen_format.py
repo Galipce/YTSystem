@@ -219,7 +219,8 @@ def test_both_channels_use_the_v2_script_prompt():
     # Spec 0027: Delta Ledger to v6 (at least 8 minutes, a word target).
     # Spec 0028: both moved one version on (the Story Diamond).
     # Spec 0029: Mind Patterns to v6 (6-8 minutes).
-    for slug, version in (("mind_patterns", 6), ("delta_ledger", 7)):
+    # Spec 0032: both moved one version on (scenes the viewer can see).
+    for slug, version in (("mind_patterns", 7), ("delta_ledger", 8)):
         path = script_gen._prompt_path(slug)
         assert path.name == f"{slug}_v{version}.md"
         assert all((path.parent / f"{slug}_v{v}.md").exists() for v in range(1, version))

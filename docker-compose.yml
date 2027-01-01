@@ -87,7 +87,8 @@ services:
     networks: [scenes]
     read_only: true
     tmpfs:
-      - /tmp:size=512m,mode=1777
+      # The renderer refuses to start with about 0.5 GB free; what is really used still counts toward mem_limit.
+      - /tmp:size=3g,mode=1777
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     init: true
