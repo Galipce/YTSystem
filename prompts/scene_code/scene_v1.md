@@ -38,6 +38,25 @@ sentence.
 6. Animate `transform` (x, y, scale, rotation), `opacity` and `strokeDashoffset` only.
 7. Use only the palette and fonts you are given. Text has strong contrast with what is behind it.
 
+## It must look made by a person
+
+A viewer who thinks "a machine made this" leaves. Work like an editorial illustrator with one idea:
+
+- Start from one concrete, surprising image that only this slice could have: the object, the place, the
+  moment the narrator describes. Not a symbol for it. "The warehouse is half empty" is a warehouse with
+  dust outlines where the pallets stood, not a box icon with an arrow.
+- Put in two or three small, observed details a careful person would notice: a crooked label, a
+  coffee ring, one lit window, a chair pushed back. They must fit the narration and claim nothing new.
+- Flat colour, solid shapes, hard cut-paper shadows, slightly uneven outlines and spacing. Objects overlap and
+  run off the edge of the frame. Nothing sits exactly in the middle unless the idea is balance.
+- Never: purple or blue gradients, glow, glass panels, rounded cards, floating icons, emoji, sparkles,
+  particles, grids of equal boxes, a centred title with a line under it, dashed connectors between circles, robots,
+  brains, light bulbs, gears or globes as symbols.
+- Motion has weight: things fall, tip, drag, hesitate and settle. Not everything fades in, and not
+  everything moves at the same speed.
+- The first half second already shows something unfinished or wrong that the viewer wants resolved; the
+  picture resolves it when the narrator does.
+
 ## Craft
 
 - Draw the thing, not a slide about it. Each scene is an illustrated moment built as one

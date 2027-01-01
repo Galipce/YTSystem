@@ -30,6 +30,7 @@ sign). Hence R-3 and R-5.
 - R-6 A refused or failed scene gets its picture the way it does today. A drawn scene never stops a video.
 - R-7 The code runs in a container with no network route out, no secret, no database, a read-only root, and CPU, memory and time limits.
 - R-8 The clip is as long as its narration, so it is never looped and never cut short.
+- R-10 (owner, 2027-01-01: "çok ai gözükmesin anlatım ve betimleme güçlü olsun izleyen kişinin dikkatini çeksin") Drawn scenes look made by a person, and both channels' script prompts ask for scenes, exact details and turns. On Delta Ledger every such detail comes from the sources. The AI disclosure (BR-6) stays as it is.
 - R-9 Drawn scenes count as AI-made media for the disclosure (BR-6) and are counted on their own in the video's history and manifest. They do not count in `ai_visual_ratio`, which measures unedited generated images; the cap in R-1 keeps the share bounded.
 
 ## User experience
@@ -51,6 +52,7 @@ none — no user interface. The video's history line says how many scenes were d
 - [ ] AC-7 — Renderer down, render timeout, Claude paused or an invalid answer: the video is finished with stock, and its narration is not made twice.
 - [ ] AC-8 — On the server the render container reaches neither the internet nor Postgres nor Redis, and its environment holds no secret.
 - [ ] AC-9 — Each clip's length is its narration's length, within 0.1 s, at 1920x1080 and 30 fps.
+- [ ] AC-11 — Both channels' newest script prompt holds the scene section and every rule of the version before it; the drawing and look prompts name what looks machine-made.
 - [ ] AC-10 — Live: one real video per channel is finished with drawn scenes, each looked at frame by frame, with no wrong number and no hidden text.
 
 ## Definition of Done
