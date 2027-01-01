@@ -144,7 +144,7 @@
           <tr><th>Adım</th><th class="num">Süre</th><th>Zaman</th></tr>
           {% for t in timeline %}
           <tr>
-            <td>{{ state_label(t.from_state.value) }} &rarr; {{ state_label(t.to_state.value) }}</td>
+            <td>{% if t.from_state %}{{ state_label(t.from_state.value) }} &rarr; {% endif %}{{ state_label(t.to_state.value) }}</td>
             <td class="num">{{ t.duration }}</td>
             <td>{{ local_time(t.at) }}</td>
           </tr>
