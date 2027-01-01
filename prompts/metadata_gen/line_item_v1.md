@@ -15,9 +15,8 @@ labels, and the title and description of its Short.
   narrower phrase: what someone types with the paper in hand ("why did my escrow go up") is winnable, a head term is not. Put the
   phrase nearly verbatim after the term. If none fits, write a natural consequence and say so in the rationale.
 - **Description**: the first two lines are what shows. The matched phrase stands verbatim in the first sentence. Then what the video
-  works out, and which law or agency the rule comes from, in your own words. One line that it is an explanation with invented example
-  figures, not financial, tax or legal advice. A short invitation to subscribe or comment and 3-5 hashtags. **Never write a line that starts
-  with "Source:"** - the system adds it.
+  works out, and which law or agency the rule comes from, in your own words. A short invitation to subscribe or comment and
+  3-5 hashtags. **Never write a line that starts with "Source:"** and no "not advice" line: the system adds both.
 - **Tags**: 10-15, broad ones ("personal finance", "money explained") and narrow ones (the line, its aliases, the document).
 - **Chapters**: about one per minute, at least 3, never closer than 45 seconds; each names a real `scene_index` from the list you are given and
   a label of 3-6 words. The first is scene_index 0.

@@ -43,8 +43,12 @@ class Concept:
         return (self.name, *self.aliases)
 
     @property
+    def citation(self) -> str:
+        return f"{self.author} ({self.year}), {self.work}"
+
+    @property
     def source_line(self) -> str:
-        line = f"Source: {self.author} ({self.year}), {self.work}"
+        line = f"Source: {self.citation}"
         return f"{line}. {self.note}" if self.note else line
 
 

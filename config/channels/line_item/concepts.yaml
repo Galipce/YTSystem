@@ -23,8 +23,8 @@ concepts:
   - {name: Imputed Income, aliases: [], author: "Internal Revenue Service", work: "Publication 15-B, Employer's Tax Guide to Fringe Benefits", year: 2026, area: paycheck}
   - {name: Pre-Tax Deductions, aliases: [Section 125], author: "Internal Revenue Service", work: "Publication 15-B, Employer's Tax Guide to Fringe Benefits", year: 2026, area: paycheck}
   - {name: Overtime Pay, aliases: [Time and a Half], author: "U.S. Congress", work: "Fair Labor Standards Act", year: 1938, area: paycheck}
-  - {name: 401k Match, aliases: [Employer Match], author: "U.S. Congress", work: "Tax Reform Act of 1986", year: 1986, area: paycheck}
-  - {name: Vesting, aliases: [Vesting Schedule, 401k Vesting], author: "U.S. Congress", work: "Employee Retirement Income Security Act", year: 1974, area: paycheck}
+  - {name: 401k Match, aliases: ["401(k) Match", Employer Match], author: "U.S. Congress", work: "Tax Reform Act of 1986", year: 1986, area: paycheck}
+  - {name: Vesting, aliases: [Vesting Schedule, 401k Vesting, "401(k) Vesting"], author: "U.S. Congress", work: "Employee Retirement Income Security Act", year: 1974, area: paycheck}
   - {name: Flexible Spending Account, aliases: [FSA], author: "Internal Revenue Service", work: "Publication 969, Health Savings Accounts and Other Tax-Favored Health Plans", year: 2025, area: paycheck}
   # --- the mortgage ------------------------------------------------------------------------------
   - {name: Escrow Shortage, aliases: [], author: "U.S. Congress", work: "Real Estate Settlement Procedures Act", year: 1974, area: home}

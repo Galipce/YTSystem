@@ -483,7 +483,7 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
     if concepts is not None:
         concept = find_concept(concepts, brief["concept_anchor"])
         brief["concept_anchor"] = concept.name
-        concept_source = concept.source_line.removeprefix("Source: ")
+        concept_source = concept.citation
 
     brief_text = (
         f"Sub-niche: {brief['sub_niche']}\n"

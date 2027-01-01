@@ -66,6 +66,16 @@ def test_every_description_says_it_is_no_advice():
     assert all(not c.note for c in C.load_concepts("mind_patterns"))
 
 
+def test_the_printed_form_of_401k_counts_as_the_name():
+    match = C.find(C.load_concepts(SLUG), "401(k) Match")
+    assert match.name == "401k Match" and C.find(C.load_concepts(SLUG), "401(k) Vesting").name == "Vesting"
+
+
+def test_the_brief_cites_the_source_without_the_note():
+    concept = C.load_concepts(SLUG)[0]
+    assert concept.note and concept.note not in concept.citation and concept.citation in concept.source_line
+
+
 def test_figures_written_as_the_prompt_asks_can_be_drawn():
     prompt = (ROOT / "prompts" / "script_gen" / "line_item_v1.md").read_text(encoding="utf-8")
     assert "$41.80, 6.2%, $2,400, 2027" in prompt
