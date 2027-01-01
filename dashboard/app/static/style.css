@@ -384,6 +384,7 @@ a.link:hover { text-decoration: underline; }
 .app .grid { margin-top: 0; }
 .app .full { grid-column: 1 / -1; }
 .app .hint, .app .note { color: var(--text-muted); font-size: 0.87rem; font-weight: 400; }
+.app ul + .empty { margin-top: 1rem; border-top: 1px solid var(--gridline); padding-top: 1rem; }
 .app .empty { font-style: normal; font-size: 0.95rem; color: var(--text-secondary); margin: 0; }
 .app .pill { padding: 0.15rem 0.6rem; font-size: 0.8rem; }
 .app .pill.good { background: var(--status-good-wash); }
