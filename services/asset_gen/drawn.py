@@ -177,12 +177,11 @@ class _Artist:
             return "no scene was written"
         if stop := await self._stop():
             return stop
-        scene = scene_code.clean(scene)
         if found := scene_code.problems(scene, self.script):
             return "; ".join(found)
         try:
-            made = await self.render(scene, part.seconds, background=self.look.background, ink=self.look.ink,
-                                     font=self.look.hook_font)
+            made = await self.render(scene_code.clean(scene), part.seconds, background=self.look.background,
+                                     ink=self.look.ink, font=self.look.hook_font)
         except scene_render_client.SceneRenderFailed as exc:
             return str(exc)
         seen = await self.llm.generate_json_vision(

@@ -240,6 +240,13 @@ async def test_the_checked_scene_is_rendered_not_the_raw_text(tmp_path):
     assert render.calls[0][0]["html"] == CODE["html"] and "</script>" not in render.calls[0][0]["js"]
 
 
+async def test_a_text_that_cleans_differently_twice_is_never_rendered(tmp_path):
+    tricky = {**CODE, "js": '" /*\n*/ "//" </script><img src=x onerror=alert(1)>\n' + CODE["js"]}
+    render = Renderer()
+    out, _ = await _draw(Claude(picks=[1], code=[tricky, tricky]), tmp_path, render)
+    assert not render.calls and "markup" in out.refused[1]
+
+
 async def test_a_pause_stops_the_drawing(tmp_path):
     claude = Claude(picks=[1, 2, 3, 4], code=[ClaudeCodeRefused("paused", "until noon")])
     out, _ = await _draw(claude, tmp_path)

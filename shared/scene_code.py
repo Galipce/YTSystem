@@ -156,7 +156,7 @@ def _script_problems(js: str) -> list[str]:
     if "<" in js:
         out.append("markup")
     code = _STRING.sub('""', js)
-    if not _ALLOWED_CHARS.fullmatch(code):
+    if not _ALLOWED_CHARS.fullmatch(code) or '"' in code.replace('""', ""):
         out.append("something other than timeline calls with plain values")
     if re.search(r'""\s*:', code):
         out.append("a quoted property name")
@@ -220,13 +220,15 @@ def clean(scene: dict) -> dict:
 
 
 def problems(scene: dict, script: str) -> list[str]:
-    """Why this scene must not be rendered; empty = `clean(scene)` may be."""
+    """Why this scene must not be rendered; empty = `clean(scene)` may be. The rules read that same text: cleaned once more it
+    could come out different (review round 2, H-2), so whoever renders cleans the scene as it was given here, once."""
     raw = str(scene.get("html") or "")
     if not raw.strip():
         return ["no markup"]
     if sum(len(str(scene.get(k) or "")) for k in ("html", "css", "js")) > MAX_CODE_CHARS:
         return [f"more than {MAX_CODE_CHARS} characters of code"]
-    html, css, js = (clean(scene)[k] for k in ("html", "css", "js"))
+    done = clean(scene)
+    html, css, js = (done[k] for k in ("html", "css", "js"))
     markup = _read(html)
     out = [f"html: {p}" for p in markup.problems]
     if "<!" in raw or "<?" in raw:

@@ -77,6 +77,8 @@ def test_refused_code(part, code, word):
     ("js", 'tl.to("#a", {x: /"/}); document.title=1; tl.to("#a", {x: /"/}, 0);', "plain values"),
     ("js", "tl.to('#a', {x: /\"/}); document.title=1; tl.to('#b', {x: /\"/}, 0);", "plain values"),
     ("js", 'tl.to("#a", {fill: "//"}, 0); document.title=1;', "document"),
+    ("js", '" /*\n*/ "//" </script><img src=x onerror=alert(1)>\n' + GOOD["js"], "markup"),  # another text when cleaned twice
+    ("js", '" \n' + GOOD["js"], "plain values"),
     ("css", 'p:after{content/**/:"99"}', "generated text"),
 ])
 def test_code_hidden_by_a_comment_is_found(part, code, word):
