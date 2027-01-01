@@ -1,7 +1,8 @@
 """Scenes Claude draws with code (spec 0032): what a channel allows, and what a scene may hold.
 
-Claude writes each scene as markup, style and GSAP calls. Nothing it writes is trusted: `problems`
-lets through a small language only - plain `tl.to/from/fromTo/set` calls with literal values, no
+Claude writes each scene as markup, style and GSAP calls. Nothing it writes is trusted: `clean` rebuilds
+the scene from what the checks can read, so the browser gets what was checked and not the raw text; `problems`
+then lets through a small language only - plain `tl.to/from/fromTo/set` calls with literal values, no
 address, no loader, no text change - and every number on screen must be in the checked script.
 These rules keep a bad scene out of the video; the render container (services/scene_render), which
 has no network and no secret, keeps a hostile one away from everything else.
@@ -10,6 +11,7 @@ has no network and no secret, keeps a hostile one away from everything else.
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -61,14 +63,24 @@ def _value_problems(value: str) -> list[str]:
     return out
 
 
+_NAME = re.compile(r"[a-z][a-z0-9:-]*")
+
+
 class _Markup(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.problems: list[str] = []
         self.text: list[str] = []
+        self.out: list[str] = []  # the markup again, from the parsed parts only
         self._joined = False  # only inline elements since the last text: both read as one word
 
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        self.out[-1] = self.out[-1][:-1] + "/>"
+        self.handle_endtag(tag, shown=False)
+
     def handle_starttag(self, tag, attrs):
+        self.out.append(f"<{tag}{''.join(f' {n}=\"{escape(v or str())}\"' for n, v in attrs)}>")
         if tag not in _TAGS:
             self.problems.append(f"the element <{tag}> is not allowed")
         self._joined = self._joined and tag in _INLINE
@@ -83,15 +95,21 @@ class _Markup(HTMLParser):
             elif name in ("href", "xlink:href") and not value.startswith("#"):
                 self.problems.append(f"{name} points outside the scene")
             elif name != "xmlns" and not name.startswith("xmlns:"):
-                self.problems += [f"{name}: {p}" for p in _value_problems(value)]
+                found = _css_problems(value) if name == "style" else _value_problems(value)
+                self.problems += [f"{name}: {p}" for p in found]
+                if not _NAME.fullmatch(name):
+                    self.problems.append(f"the attribute {name!r} is not a plain name")
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag, shown=True):
+        if shown:
+            self.out.append(f"</{tag}>")
         self._joined = self._joined and tag in _INLINE
 
     def handle_data(self, data):
         if self._joined and _ENDS_IN_NUMBER.search(self.text[-1]) and _STARTS_WITH_NUMBER.match(data):
             self.problems.append(f"the number {self.text[-1][-9:]}{data[:9]} is split over elements")
         self.text.append(data)
+        self.out.append(escape(data, quote=False))
         self._joined = True
 
 
@@ -105,7 +123,7 @@ def _read(html: str) -> _Markup:
 def _css_problems(css: str) -> list[str]:
     low = css.lower()
     out = _value_problems(css)
-    out += [f"{word} is not allowed" for word in ("@", "animation", "transition", "<") if word in low]
+    out += [f"{word} is not allowed" for word in ("@", "animation", "transition", "list-style", "<", "/*") if word in low]
     if re.search(r"(?<![-\w])content\s*:", low):
         out.append("generated text is not allowed")
     return out
@@ -113,8 +131,12 @@ def _css_problems(css: str) -> list[str]:
 
 # --- script: a list of timeline calls, nothing else ---------------------------------------------
 
-_STRING = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'")
-_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+_TEXT = r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'"
+_STRING = re.compile(_TEXT)
+# One scan from left to right: a quote inside a comment, or "//" inside a text, is what it is for the browser too.
+_TEXT_OR_COMMENT = re.compile(rf"({_TEXT})|/\*.*?\*/|//[^\n]*", re.S)
+_CSS_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+_LINE_ENDS = re.compile("[\r\u2028\u2029]")  # they end a line, and so a "//" comment, for the browser
 _WORD = re.compile(r"[A-Za-z_$][\w$]*")
 _CALLS = frozenset({"to", "from", "fromTo", "set"})
 _PROPS = frozenset(
@@ -123,7 +145,7 @@ _PROPS = frozenset(
     "repeat yoyo immediateRender overwrite fill stroke".split()
 )
 _NEGATIVE_REPEAT = re.compile(r"\brepeat\s*:\s*-")
-_ALLOWED_CHARS = re.compile(r"[\w\s$.,:;(){}+\-*/\"]*")
+_ALLOWED_CHARS = re.compile(r"[\w\s$.,:;(){}+\-*\"]*")  # no "/": it could open a regular expression
 
 
 def _script_problems(js: str) -> list[str]:
@@ -131,7 +153,9 @@ def _script_problems(js: str) -> list[str]:
     out = []
     if any("<" in s or "\\" in s or "random" in s.lower() or _ADDRESS.search(s) for s in strings):
         out.append("a text value with markup, an address, an escape or a random value")
-    code = _COMMENT.sub(" ", _STRING.sub('""', js))
+    if "<" in js:
+        out.append("markup")
+    code = _STRING.sub('""', js)
     if not _ALLOWED_CHARS.fullmatch(code):
         out.append("something other than timeline calls with plain values")
     if re.search(r'""\s*:', code):
@@ -187,16 +211,25 @@ def numbers(text: str) -> set[tuple[Decimal, str]]:
     return out
 
 
+def clean(scene: dict) -> dict:
+    """The scene as it is checked and rendered: its markup built again from the parsed parts, no comments."""
+    js = _LINE_ENDS.sub("\n", str(scene.get("js") or ""))
+    return {**scene, "html": "".join(_read(str(scene.get("html") or "")).out),
+            "css": _CSS_COMMENT.sub(" ", str(scene.get("css") or "")),
+            "js": _TEXT_OR_COMMENT.sub(lambda m: m[1] or " ", js)}
+
+
 def problems(scene: dict, script: str) -> list[str]:
-    """Why this scene must not be rendered; empty = it may be."""
-    html, css, js = (str(scene.get(k) or "") for k in ("html", "css", "js"))
-    if not html.strip():
+    """Why this scene must not be rendered; empty = `clean(scene)` may be."""
+    raw = str(scene.get("html") or "")
+    if not raw.strip():
         return ["no markup"]
-    if len(html) + len(css) + len(js) > MAX_CODE_CHARS:
+    if sum(len(str(scene.get(k) or "")) for k in ("html", "css", "js")) > MAX_CODE_CHARS:
         return [f"more than {MAX_CODE_CHARS} characters of code"]
+    html, css, js = (clean(scene)[k] for k in ("html", "css", "js"))
     markup = _read(html)
     out = [f"html: {p}" for p in markup.problems]
-    if "<!" in html or "<?" in html:
+    if "<!" in raw or "<?" in raw:
         out.append("html: a declaration or a comment")
     out += [f"css: {p}" for p in _css_problems(css)]
     out += [f"js: {p}" for p in _script_problems(js)]

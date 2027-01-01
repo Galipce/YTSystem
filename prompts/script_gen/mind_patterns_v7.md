@@ -179,6 +179,8 @@ come before the script's closing line.
 The script is heard, so the words have to make the pictures. An explanation without a scene is a lecture, and the
 viewer leaves.
 
+- **The first 75 words keep their own rules** (see Structure): name the concept there, in a few words, and go on. The long scene
+  comes after them.
 - **Stay in the moment longer than feels necessary.** The main example is a scene, not a mention: a place, an hour, something in
   the person's hand, the sentence they nearly say. Let it run for four to eight sentences before you explain anything.
 - **One exact detail beats three adjectives.** "The gym bag is still in the boot from March" - not "you feel deeply guilty".

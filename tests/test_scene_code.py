@@ -61,10 +61,38 @@ def test_a_plain_scene_passes():
     ("js", 'tl.to("#a", {fill: "url(http://a.b)"}, 0);', "address"),
     ("js", 'tl.to("#a", {fill: "</script>"}, 0);', "markup"),
     ("js", "", "nothing would move"),
+    ("css", "p{color:red} /* never closed", "/*"),
+    ("css", 'p{display:list-item;list-style-type:"99"}', "list-style"),
+    ("html", '<p style="transition:all 1s">a</p>', "transition"),
 ])
 def test_refused_code(part, code, word):
     found = scene_code.problems({**GOOD, part: code}, SCRIPT + " 99")
     assert any(word in f and f.startswith(part) for f in found), found
+
+
+@pytest.mark.parametrize("part, code, word", [
+    ("js", '/* " */ document.title=1; /* " */ tl.to("#a", {x: 1}, 0);', "document"),
+    ("js", '// a\rdocument.title=1; tl.to("#a", {x: 1}, 0);', "document"),
+    ("js", '// a\u2028document.title=1; tl.to("#a", {x: 1}, 0);', "document"),
+    ("js", 'tl.to("#a", {x: /"/}); document.title=1; tl.to("#a", {x: /"/}, 0);', "plain values"),
+    ("js", "tl.to('#a', {x: /\"/}); document.title=1; tl.to('#b', {x: /\"/}, 0);", "plain values"),
+    ("js", 'tl.to("#a", {fill: "//"}, 0); document.title=1;', "document"),
+    ("css", 'p:after{content/**/:"99"}', "generated text"),
+])
+def test_code_hidden_by_a_comment_is_found(part, code, word):
+    found = scene_code.problems({**GOOD, part: code}, SCRIPT + " 99")
+    assert any(word in f and f.startswith(part) for f in found), found
+
+
+def test_what_is_rendered_is_what_was_checked():
+    raw = {"html": '<svg viewBox="0 0 9 9"><path d="M0 0" fill=\'red\'/><text x=1>a &lt;b&gt; &amp; c</text></svg><!-- n -->'
+                   '<p title="a>b">ok</p><img src=x onerror=alert(1) ',
+           "css": "p{color:red}/* note */", "js": 'tl.to("#a", {x: 1}, 0); // </script><b>'}
+    done = scene_code.clean(raw)
+    assert done["html"].startswith('<svg viewbox="0 0 9 9"><path d="M0 0" fill="red"/><text x="1">a &lt;b&gt; &amp; c</text></svg>')
+    assert '<p title="a&gt;b">ok</p>' in done["html"] and "<img" not in done["html"] and "<!--" not in done["html"]
+    assert "/*" not in done["css"] and done["js"].rstrip() == 'tl.to("#a", {x: 1}, 0);'
+    assert scene_code.clean(done) == done
 
 
 def test_empty_and_oversized_code():

@@ -15,7 +15,7 @@ sentence.
   svg with its shapes, text, gradients, clip paths and masks. No images, comments or `data-` attributes.
 - `css`: rules for that markup. No at-rules, `animation`, `transition` or `content`; `url(#id)` only.
 - `js`: GSAP calls that add tweens to the existing paused timeline `tl`. Nothing else exists: no
-  imports, no timers, no fetch. Write plain calls with literal values only: no variables, no
+  imports, no timers, no fetch. Write plain calls with literal values only (no division, no comments): no variables, no
   loops, no functions, no `document`. Allowed properties: x, y, xPercent, yPercent, scale, scaleX, scaleY,
   rotation, skewX, skewY, opacity, strokeDashoffset, transformOrigin, svgOrigin, duration, stagger, ease,
   fill, stroke, repeat (a small whole number), yoyo.
