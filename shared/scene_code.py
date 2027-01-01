@@ -9,6 +9,7 @@ has no network and no secret, keeps a hostile one away from everything else.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 from html import escape
@@ -187,27 +188,93 @@ _UNITS = ("zero one two three four five six seven eight nine ten eleven twelve t
           "seventeen eighteen nineteen").split()
 _TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
 _WORD_VALUE = {w: n for n, w in enumerate(_UNITS)} | {w: (n + 2) * 10 for n, w in enumerate(_TENS)}
-_TENS_UNITS = re.compile(rf"\b({'|'.join(_TENS)})[- ]({'|'.join(_UNITS[1:10])})\b", re.I)
-_ONE_WORD = re.compile(rf"\b({'|'.join(_WORD_VALUE)})\b", re.I)
-# Shares and multiples in words count as numbers too: an invented "half" is as wrong as an invented 50%.
-_RATIO = {"half": "50%", "halves": "50%", "halved": "50%", "third": "1/3", "thirds": "1/3", "quarter": "1/4", "quarters": "1/4",
-          "double": "2x", "doubled": "2x", "doubles": "2x", "twice": "2x", "triple": "3x", "tripled": "3x", "triples": "3x"}
+_UNIT, _TEN = "|".join(_UNITS[1:10]), "|".join(_TENS)
+_BELOW_100 = rf"(?:(?:{_TEN})(?:[ -](?:{_UNIT}))?|(?:{'|'.join(_UNITS)}))"
+_BELOW_1000 = rf"(?:(?:(?:{_BELOW_100}|\d+(?:\.\d+)?|an?)[ -])?hundred(?:[ -](?:and )?{_BELOW_100})?|{_BELOW_100})"
+_DOZEN = re.compile(rf"\b(?:({_BELOW_1000}|\d+(?:\.\d+)?|an?)[ -])?dozen\b", re.I)
+_THOUSANDS = re.compile(rf"\b({_BELOW_1000}|an?)[ -]thousand(?:[ -](?:and )?({_BELOW_1000}))?\b", re.I)
+_WORDS = re.compile(rf"\b{_BELOW_1000}\b", re.I)
+_BARE_SCALE = re.compile(r"(?<![\d])(?<![\d][ -])\b(thousand|million|billion|trillion)\b", re.I)
+# Shares, multiples and vague amounts in words count as numbers too: an invented "half" is as wrong as an invented 50%.
+_SHARES = ("", "", "half", "third", "quarter", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth")
+_RATIO = {"half": "50%", "halves": "50%", "halved": "50%", "halve": "50%", "halving": "50%", "fourth": "1/4", "fourths": "1/4",
+          "hundredth": "1/100", "hundredths": "1/100", "thousandth": "1/1000", "thousandths": "1/1000",
+          **{w + s: f"1/{n}" for n, w in enumerate(_SHARES) if n > 2 for s in ("", "s")},
+          **{w: f"{n}x" for n, words in {2: "double doubled doubles doubling twice", 3: "triple tripled triples tripling treble trebled thrice",
+                                         4: "quadruple quadrupled quadruples quadrupling", 5: "quintuple quintupled quintuples"}.items()
+             for w in words.split()},
+          **{w: w for w in ("dozens", "hundreds", "thousands", "millions", "billions", "trillions")}}
 _RATIO_WORD = re.compile(rf"\b({'|'.join(_RATIO)})\b", re.I)
+_FRACTION = re.compile(r"(?<![\d.,/])(\d{1,2}) ?[/\u2044] ?(\d{1,2})(?![\d/])")
+_FOLD = re.compile(rf"\b({_BELOW_1000}|\d+(?:\.\d+)?)[ -]?fold\b", re.I)
+_TIMES = re.compile(r"(?<![\d.,])(\d+(?:,\d{3})*(?:\.\d+)?)(?: ?[x\u00d7](?!\w)|[ -](times)\b)", re.I)
 _NUMBER = re.compile(
     r"(?<![\d.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
     r"(?:\s*(%|percent\b|per cent\b)|[\s-]*(thousand|million|billion|trillion)\b|(k|mn|m|bn|b|tn|t)\b)?", re.I)
+# A minus sign before a figure says "down" or "taken off": the script must say so of that very figure.
+_MINUS = re.compile(r"(?<![\w.%)])[-\u2212\u2013] ?[$\u20ac\u00a3]?(?=\.?\d)")
+_DOWN = re.compile(r"\b(?:minus|negative|fell|fall|falls|falling|fallen|drop\w*|down|declin\w*|los[est]\w*|loss\w*|less|lower\w*|shr[aiu]nk\w*|cut\w*|"
+                   r"decreas\w*|reduc\w*|deduct\w*|subtract\w*|withh\w+|tak(?:e|es|en|ing)|took|slip\w*|plung\w*|slid\w*|sank|sink\w*|off|out)\b", re.I)
+
+
+def _amount(words: str | None) -> Decimal:
+    """The value of a run of number words below a thousand ("two hundred and five"); "a" and nothing are 1."""
+    total = Decimal(0)
+    for word in re.split(r"[ -]+", (words or "a").lower()):
+        if word in ("a", "an"):
+            total = Decimal(1)
+        elif word == "hundred":
+            total = (total or Decimal(1)) * 100
+        elif word != "and":
+            total += _WORD_VALUE[word] if word in _WORD_VALUE else Decimal(word)
+    return total
+
+
+def _in_digits(text: str) -> str:
+    """The text with its number words and fraction signs written as digits or as the plain word of a share."""
+    # One sign for several digits (a fraction, a raised or a circled digit) is spelled out, apart from the digits before it.
+    text = "".join(f" {unicodedata.normalize('NFKC', c)} " if unicodedata.category(c) == "No" else c for c in text)
+    text = re.sub(r"\s+", " ", text)
+
+    def share(m):
+        top, bottom = int(m[1]), int(m[2])
+        if not 0 < top < bottom <= 10:
+            return m[0]
+        return f" {'' if top == 1 else top} {_SHARES[bottom]} "
+
+    text = _FRACTION.sub(share, text)
+    text = _FOLD.sub(lambda m: f"{_amount(m[1]):f}x", text)
+    text = _DOZEN.sub(lambda m: f"{_amount(m[1]) * 12:f}", text)
+    text = _THOUSANDS.sub(lambda m: f"{_amount(m[1]) * 1000 + (_amount(m[2]) if m[2] else 0):f}", text)
+    text = _WORDS.sub(lambda m: f"{_amount(m[0]):f}", text)
+    return _BARE_SCALE.sub(r"1 \1", text)
 
 
 def numbers(text: str) -> set[tuple[Decimal, str]]:
-    """Every number in a text as (value, unit), whatever its notation: $1.4 billion = 1.4B, half = 50%.
-    The unit is "%", "" or, for a third, a quarter, twice and triple, the word's own sign."""
-    text = _TENS_UNITS.sub(lambda m: str(_WORD_VALUE[m[1].lower()] + _WORD_VALUE[m[2].lower()]), text)
-    text = _ONE_WORD.sub(lambda m: str(_WORD_VALUE[m[1].lower()]), text)
+    """Every number in a text as (value, unit), whatever its notation: $1.4 billion = 1.4B, half = 50%, five hundred = 500.
+    The unit is "%", "" or, for a share, a multiple and a vague amount, the word's own sign ("1/3", "2x", "dozens")."""
+    text = _in_digits(text)
     signs = {_RATIO[w.lower()] for w in _RATIO_WORD.findall(text)}
+
+    def multiple(m):
+        signs.add(f"{Decimal(m[1].replace(',', '')).normalize():f}x")
+        return m[0] if m[2] else " "  # "3 times" is a count as well, "3x" is not
+
+    text = _TIMES.sub(multiple, text)
     out = {(Decimal(50), "%") if s == "50%" else (Decimal(1), f" ({s})") for s in signs}
     for raw, percent, word, short in _NUMBER.findall(text):
         value = Decimal(raw.replace(",", "")) * (Decimal(10) ** _SCALE.get((word or short).lower(), 0))
         out.add((value.normalize(), "%" if percent else ""))
+    return out
+
+
+def _minus_problems(shown: str, script: str) -> list[str]:
+    down = [numbers(s) for s in re.split(r"(?<=[.!?])\s+", script) if _DOWN.search(s) or _MINUS.search(s)]
+    out = []
+    for sign in _MINUS.finditer(shown):
+        figure = _NUMBER.match(shown, sign.end())
+        if figure and not any(numbers(figure[0]) <= found for found in down):
+            out.append(f"a minus sign before {figure[0].strip()}, but the script does not say that figure went down or was taken off")
     return out
 
 
@@ -237,4 +304,5 @@ def problems(scene: dict, script: str) -> list[str]:
     out += [f"js: {p}" for p in _script_problems(js)]
     for value, unit in sorted(numbers(" ".join(markup.text)) - numbers(script)):
         out.append(f"the number {value:f}{unit} is on screen but not in the script")
+    out += _minus_problems(" ".join(markup.text), script)
     return list(dict.fromkeys(out))

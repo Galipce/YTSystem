@@ -138,6 +138,10 @@ def test_compose_isolates_the_renderer():
     box = compose["services"]["scene_render"]
     assert not {"env_file", "environment", "ports", "volumes", "privileged", "network_mode", "secrets"} & set(box)
     assert box["networks"] == ["scenes"] and compose["networks"]["scenes"]["internal"] is True
+    # Without it the host's published ports, Postgres among them, are in reach.
+    assert compose["networks"]["scenes"]["driver_opts"] == {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"}
+    assert box["security_opt"] == ["no-new-privileges:true"] and box["cpus"] == 2.0
+    assert box["memswap_limit"] == "1g" and box["pids_limit"] == 400
     assert box["read_only"] is True and box["cap_drop"] == ["ALL"] and box["mem_limit"] == "1g"
     assert box["tmpfs"] == ["/tmp:size=3g,mode=1777"]  # 512m made the renderer refuse every scene (server probe)
     assert [n for n, s in compose["services"].items() if "scenes" in (s.get("networks") or [])] == [
