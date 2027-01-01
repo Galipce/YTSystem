@@ -106,15 +106,25 @@ async def test_failures_reach_the_caller_as_one_kind(assets):
             await client.render(BODY, 5.0, background="#000000", ink="#ffffff", font="archivo-black", transport=transport)
 
 
-async def test_a_timeout_kills_the_group(tmp_path):
-    # The program starts a child that would write a file later; the kill must reach the child too.
+async def test_a_timeout_ends_everything_it_started(tmp_path):
+    # The child would write a file later. It leads a session of its own, as the browser does.
     child = "import time,pathlib; time.sleep(1.5); pathlib.Path('late').write_text('x')"
-    parent = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}]); time.sleep(30)"
+    parent = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{child!r}], start_new_session=True); time.sleep(30)"
     started = time.monotonic()
     with pytest.raises(main.RenderError, match="longer than"):
         await main.run([sys.executable, "-c", parent], tmp_path, 0.7)
     assert time.monotonic() - started < 5
     await asyncio.sleep(1.5)
+    assert not (tmp_path / "late").exists()
+
+
+async def test_a_failure_leaves_nothing_behind(tmp_path):
+    child = "import time,pathlib; time.sleep(1.5); pathlib.Path('late').write_text('x')"
+    parent = ("import subprocess,sys; subprocess.Popen([sys.executable,'-c'," + repr(child) + "], start_new_session=True, "
+              "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); sys.exit('broken')")
+    with pytest.raises(main.RenderError, match="broken"):
+        await main.run([sys.executable, "-c", parent], tmp_path, 20)
+    await asyncio.sleep(1.8)
     assert not (tmp_path / "late").exists()
 
 

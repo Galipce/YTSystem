@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import logging
+import os
 import time
 import wave
 from collections.abc import Awaitable, Callable
@@ -120,8 +121,14 @@ class _Artist:
                 self.out.visuals[i] = part.clip_name
             elif MIN_SECONDS <= part.seconds <= MAX_SECONDS:
                 todo.append(part)
-        for at in range(0, len(todo), BATCH):
-            await self._batch(todo[at:at + BATCH])
+        try:
+            for at in range(0, len(todo), BATCH):
+                await self._batch(todo[at:at + BATCH])
+        except ClaudeCodeRefused:
+            for part in todo:
+                if part.index not in self.out.visuals:
+                    self.out.refused.setdefault(part.index, "Claude refused the request")
+            raise
 
     async def _batch(self, parts: list[_Slice]) -> None:
         if stop := await self._stop():
@@ -173,8 +180,8 @@ class _Artist:
         if found := scene_code.problems(scene, self.script):
             return "; ".join(found)
         try:
-            made = await self.render(scene, part.seconds, background=self.look.background, ink=self.look.ink,
-                                     font=self.look.hook_font)
+            made = await self.render(scene_code.clean(scene), part.seconds, background=self.look.background,
+                                     ink=self.look.ink, font=self.look.hook_font)
         except scene_render_client.SceneRenderFailed as exc:
             return str(exc)
         seen = await self.llm.generate_json_vision(
@@ -182,5 +189,8 @@ class _Artist:
             images=[(made.sheet, "image/jpeg")], schema=LOOK_SCHEMA, system=_prompt("look_v1.md"), purpose="scene")
         if seen["passes"] is not True or seen["problems"]:
             return "; ".join(map(str, seen["problems"])) or "the look did not pass"
-        (self.video_dir / part.clip_name).write_bytes(made.clip)
+        # Whole or not at all: a repeated job takes an existing clip as finished.
+        half = self.video_dir / f"{part.clip_name}.part"
+        half.write_bytes(made.clip)
+        os.replace(half, self.video_dir / part.clip_name)
         return None

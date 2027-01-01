@@ -11,6 +11,7 @@ import os
 import shutil
 import signal
 import tempfile
+import uuid
 from pathlib import Path
 from typing import Literal
 
@@ -65,28 +66,57 @@ def page(request: RenderRequest) -> str:
                        seconds=f"{whole_frames(request.seconds):.4f}")
 
 
+def _started_by(mark: str) -> list[int]:
+    """Every live process that inherited this run's mark, whatever its session or parent is now."""
+    found = []
+    for entry in Path("/proc").glob("[0-9]*"):
+        try:
+            if mark.encode() in (entry / "environ").read_bytes():
+                found.append(int(entry.name))
+        except OSError:  # gone meanwhile, or not ours
+            pass
+    return found
+
+
+async def _end(mark: str) -> None:
+    """The browser leads a session of its own (Puppeteer starts it detached), so killing the program's group
+    would leave it alive with its memory. Waits until all are gone: a dying one still writes into the work folder."""
+    for _ in range(50):
+        alive = _started_by(mark)
+        for pid in alive:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if not alive:
+            return
+        await asyncio.sleep(0.1)
+
+
 async def run(argv: list[str], cwd: Path, limit_s: float) -> None:
-    """One program in its own process group: on a time-out its browser goes with it."""
+    """One program; whatever happens to it, nothing it started outlives it."""
+    mark = f"SCENE_RUN={uuid.uuid4().hex}"
+    name, value = mark.split("=")
     process = await asyncio.create_subprocess_exec(
         *argv, cwd=cwd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True)
+        start_new_session=True, env={**os.environ, name: value, "TMPDIR": str(cwd)})
     try:
         output, _ = await asyncio.wait_for(process.communicate(), limit_s)
     except (TimeoutError, asyncio.CancelledError) as exc:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        await _end(mark)
         await process.wait()
         if isinstance(exc, asyncio.CancelledError):
             raise
         raise RenderError(f"{argv[0]} took longer than {limit_s:.0f} s") from None
+    await _end(mark)
     if process.returncode:
         raise RenderError(f"{argv[0]} failed: {output.decode(errors='replace')[-400:]}")
 
 
 async def render(request: RenderRequest, runner=run) -> dict:
     seconds = whole_frames(request.seconds)
+    for left in Path(tempfile.gettempdir()).glob("scene-*"):  # one render at a time: whatever is here is finished
+        shutil.rmtree(left, ignore_errors=True)
     work = Path(tempfile.mkdtemp(prefix="scene-"))
     try:
         (work / "assets").mkdir()

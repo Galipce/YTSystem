@@ -163,16 +163,18 @@ async def test_purpose_picks_the_model(monkeypatch, tmp_path):
     schema = {"type": "object", "required": ["ok"]}
     await client.generate_json(prompt="x", schema=schema)
     await client.generate_json(prompt="x", schema=schema, purpose="scene")
-    assert models == ["claude-haiku-5-5", "claude-sonnet-5-6"]
+    monkeypatch.setattr(settings, "vision_provider", "claude_code")
+    await client.generate_json_vision(prompt="x", images=[(b"jpeg", "image/jpeg")], schema=schema, purpose="scene")
+    assert models == ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-sonnet-5-6"]
 
     async with httpx.AsyncClient(transport=client._claude_code_transport, base_url="http://t") as http:
         assert (await http.post("/generate", json={"prompt": "x", "purpose": "other"})).status_code == 422
-    assert len(models) == 2
+    assert len(models) == 3
 
 
 async def test_an_unknown_model_or_purpose_is_refused():
     with pytest.raises(ValidationError):
-        Settings(claude_scene_model="some-other-model")
+        Settings(claude_scene_model="claude-haiku-5-5")  # too weak to draw or to look (probe, plan step 4)
 
 
 async def test_only_writing_and_looking_use_the_scene_model(tmp_path):
@@ -223,10 +225,43 @@ async def test_every_failure_leaves_the_scene_to_stock(tmp_path, claude, render)
     assert out.visuals == {}
 
 
+async def test_an_unexpected_error_leaves_the_video_to_stock(tmp_path, monkeypatch):
+    def broken(slug):
+        raise ValueError("bad scenes.yaml")
+
+    monkeypatch.setattr(drawn.scene_code, "load_rules", broken)
+    assert (await _draw(Claude(), tmp_path))[0].visuals == {}
+
+
+async def test_the_checked_scene_is_rendered_not_the_raw_text(tmp_path):
+    raw = {**CODE, "html": '<p id=a>$764M</p><img src=x ', "js": CODE["js"] + " // </script>"}
+    claude, render = Claude(picks=[1], code=[raw]), Renderer()
+    await _draw(claude, tmp_path, render)
+    assert render.calls[0][0]["html"] == CODE["html"] and "</script>" not in render.calls[0][0]["js"]
+
+
+async def test_a_text_that_cleans_differently_twice_is_never_rendered(tmp_path):
+    tricky = {**CODE, "js": '" /*\n*/ "//" </script><img src=x onerror=alert(1)>\n' + CODE["js"]}
+    render = Renderer()
+    out, _ = await _draw(Claude(picks=[1], code=[tricky, tricky]), tmp_path, render)
+    assert not render.calls and "markup" in out.refused[1]
+
+
 async def test_a_pause_stops_the_drawing(tmp_path):
     claude = Claude(picks=[1, 2, 3, 4], code=[ClaudeCodeRefused("paused", "until noon")])
-    await _draw(claude, tmp_path)
+    out, _ = await _draw(claude, tmp_path)
     assert len(claude.writes) == 1
+    assert sorted(out.refused) == [1, 2, 3, 4] and "Claude refused" in out.refused[3]
+
+
+async def test_a_half_written_clip_is_never_taken_as_finished(tmp_path, monkeypatch):
+    def stopped(src, dst):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(drawn.os, "replace", stopped)
+    await _draw(Claude(picks=[1]), tmp_path)
+    monkeypatch.undo()
+    assert not [p for p in tmp_path.iterdir() if p.suffix == ".mp4"]
 
 
 async def test_nothing_starts_after_the_budget(tmp_path, monkeypatch):

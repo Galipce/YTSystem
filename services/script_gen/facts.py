@@ -105,7 +105,7 @@ async def _ask(client, data: dict | None, **request) -> dict:
 async def check(client, texts: dict, now: datetime, only: list[str] | None = None, data: dict | None = None) -> list[dict]:
     """One request; the claims with the verdicts code can stand behind."""
     answer = await _ask(client, data, prompt=_check_request(texts, now, only, (data or {}).get("findings")),
-                        schema=CHECK_SCHEMA, system=_prompt("check_v1.md"), web_search=True)
+                        schema=CHECK_SCHEMA, system=_prompt("check_v2.md"), web_search=True)
     return FC.clean(answer.get("claims"), answer.get(SEARCHED) or [], texts, only)
 
 

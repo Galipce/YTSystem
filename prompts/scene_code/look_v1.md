@@ -17,5 +17,9 @@ Set `passes` to false and name each fault in `problems` in one short, concrete s
 - the picture says something the narration does not, or contradicts it;
 - there is a logo or a real person's likeness.
 
-When nothing is wrong, `passes` is true and `problems` is empty. Be strict: a viewer sees this full
-screen, and a refused scene is simply replaced.
+Judge like a viewer who watches once at normal speed and never pauses. A fault counts when that viewer would notice it
+or be misled by it. Do not refuse for what only a close study of a still shows: a hairline gap, a part a few pixels off, a
+cable end, uneven outlines or spacing (they are wanted), shadow, or a picture you would have composed differently. Text
+that touches or lies over other text or a shape it does not belong to is always a fault, however small.
+
+When nothing is wrong, `passes` is true and `problems` is empty. A refused scene is simply replaced by stock footage.

@@ -149,13 +149,15 @@ come before the script's closing line.
 The script is heard, so the words have to make the pictures. Evidence told as a list loses the viewer even
 when every line is true.
 
-- **Put the viewer somewhere.** At least three times, stop explaining and show one moment: who is in the room, what is on
-  the table, what someone is about to sign, say or find out. Two to four sentences, then move on.
+- **Put the viewer somewhere, where the material holds the moment.** Up to three times, stop explaining and show one: who
+  said it and where, what was signed, switched on, shut or found. Two to four sentences, then move on. None is fine
+  when the material has none.
 - **One exact detail beats three adjectives.** "Eight pounds, and it stored the picture on a cassette" - not "a bulky,
   primitive device". No "stunning", "massive", "shocking", "remarkable": the detail does that work.
 - **The detail comes from the source, never from you.** On this channel a scene is real: only places, objects, times and words
   the sourced material holds. What nobody recorded stays out - no weather, no faces, no thoughts, no "imagine the silence".
-  If the record is thin, describe the document itself: the line, the footnote, the number that changed between two filings.
+  If the record is thin, stay with what the material quotes: its exact words, its figure, its date. Never describe a page,
+  a footnote or a meeting the material does not.
 - **Turn a figure into something with a size.** Next to the sourced number, say what it is against another sourced number.
   Never work out a new figure of your own.
 - **Verbs carry it.** Someone cuts, signs, ships, walks out. Not "there was a reduction", not "it was decided".
