@@ -76,7 +76,7 @@ def _refused(video: Video) -> bool:
 
 
 async def overview(session_factory: Callable, now: datetime | None = None) -> dict | None:
-    """`half`: the long video is on YouTube, its Short is not. `stuck`: approved, but YouTube would refuse its texts.
+    """`half`: the long video is on YouTube, its Short is not (`no_short`: and cannot be, YouTube would refuse its texts). `stuck`: approved, but YouTube would refuse its texts.
     An upload that runs now is nobody's task. None when the database cannot be read - the home page still opens and says so."""
     now = now or datetime.now(timezone.utc)
     shown = [VideoState(s) for _, states in STEPS for s in states]
@@ -94,7 +94,7 @@ async def overview(session_factory: Callable, now: datetime | None = None) -> di
                 select(Video).where(
                     Video.state.in_([VideoState.UPLOADED, VideoState.PUBLISHED, VideoState.ANALYZED]),
                     Video.shorts_video_path.is_not(None), Video.shorts_youtube_video_id.is_(None),
-                    Video.created_at > now - MISSING_SHORT_FOR)
+                    Video.uploaded_at > now - MISSING_SHORT_FOR)
                 .order_by(Video.created_at.asc()))).scalars().all()
             related = (await session.execute(
                 select(Video).where(
@@ -120,7 +120,8 @@ async def overview(session_factory: Callable, now: datetime | None = None) -> di
         "review": [v for v in waiting if v.state == VideoState.PENDING_REVIEW],
         "upload": [v for v in approved if not _refused(v)],
         "stuck": [v for v in approved if _refused(v)],
-        "half": [v for v in half if not _uploading(v, now)],
+        "half": [v for v in half if not _uploading(v, now) and not _refused(v)],
+        "no_short": [v for v in half if _refused(v)],
         "related": related,
         "lines": lines,
         "resting": [c for c in channels if c.status != "active"],

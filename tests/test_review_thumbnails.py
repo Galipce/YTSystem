@@ -86,7 +86,7 @@ def test_three_variants_side_by_side_with_the_first_selected():
     for n in (1, 2, 3):
         assert f'<a href="/media/{vid}/thumbnail-{n}.jpg" download>Tam boy indir</a>' in html
     assert ">yedek kapak<" in html and "Wikimedia Commons, CC BY-SA 4.0" in html
-    assert 'alt="thumbnail"' not in html  # no second, single thumbnail
+    assert 'alt="Kapak"' not in html  # no second, single thumbnail
 
 
 def test_selecting_another_moves_the_mark_and_survives_a_reload(dash):
@@ -132,7 +132,7 @@ def test_a_video_from_before_the_deploy_shows_one_thumbnail_without_a_selector()
 def test_a_video_without_any_thumbnail_shows_no_thumbnail_section():
     v = _video(thumbnail_path=None)
     html = card(v)
-    assert 'class="thumb-variants"' not in html and 'alt="thumbnail"' not in html
+    assert 'class="thumb-variants"' not in html and 'alt="Kapak"' not in html
 
 
 # --- AC-7: the spend line ----------------------------------------------------------------------

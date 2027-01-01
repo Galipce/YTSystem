@@ -87,17 +87,20 @@ async def test_the_home_page_lists_what_waits(env):
 
 
 async def test_half_uploaded_stuck_and_running_uploads(env):
-    short = {"shorts_video_path": "s.mp4", "youtube_video_id": "L"}
+    short = {"shorts_video_path": "s.mp4", "youtube_video_id": "L", "uploaded_at": NOW}
     half = await env.video("Half", VideoState.UPLOADED, **short)
     await env.video("Whole", VideoState.UPLOADED, shorts_youtube_video_id="S", **short)
-    await env.video("Old half", VideoState.UPLOADED, **{**short, "created_at": NOW - timedelta(days=40)})
+    await env.video("Old half", VideoState.UPLOADED, **{**short, "uploaded_at": NOW - timedelta(days=40)})
+    waited = await env.video("Waited long for its upload", VideoState.UPLOADED, **short, created_at=NOW - timedelta(days=39))
+    refused = await env.video("Short refused", VideoState.UPLOADED, **short, metadata_validation={"status": "blocked", "hard": ["x"]})
     stuck = await env.video("Stuck", VideoState.APPROVED, metadata_validation={"status": "blocked", "hard": ["x"]})
     await env.video("Running", VideoState.APPROVED, claimed_at=NOW - timedelta(minutes=5))
     dead = await env.video("Stopped upload", VideoState.APPROVED, claimed_at=NOW - timedelta(minutes=31))
     got = await home.overview(env.session, NOW)
-    assert ([v.id for v in got["half"]], [v.id for v in got["stuck"]], [v.id for v in got["upload"]]) == ([half], [stuck], [dead])
+    assert ([v.id for v in got["half"]], [v.id for v in got["stuck"]], [v.id for v in got["upload"]]) == ([waited, half], [stuck], [dead])
+    assert [v.id for v in got["no_short"]] == [refused]
     html = env.page().text
-    assert "3 iş seni bekliyor" in html and "Short&#39;u yüklenmedi" in html and "yüklenemez" in html
+    assert "4 iş seni bekliyor" in html and "yüklenemez; YouTube" in html and "Short&#39;u yüklenmedi" in html and "yüklenemez" in html
 
 
 async def test_a_paused_channel_keeps_its_diagnosis_link(env):

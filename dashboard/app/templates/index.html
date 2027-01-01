@@ -39,6 +39,9 @@
     {% else %}
     <p class="empty">Yeni bir video hazır olunca burada görünür.</p>
     {% endif %}
+    {% for v in o.no_short %}
+    <p class="empty"><a href="/videos/{{ v.id }}">{{ v.title or "Başlıksız" }}</a>: uzun videosu yüklendi, Short'u yüklenemez; YouTube başlık ya da açıklamasını kabul etmez.</p>
+    {% endfor %}
   </section>
 
   <section class="next" aria-labelledby="next-h">
