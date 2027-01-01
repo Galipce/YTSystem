@@ -111,7 +111,8 @@ def test_the_script_prompt_asks_for_the_legal_meaning_and_a_story_that_adds_up()
     """Review of the live sample (VERIFY round 2): right sums around a wrong definition, an invented person told as real."""
     prompt = (ROOT / "prompts" / "script_gen" / "line_item_v1.md").read_text(encoding="utf-8")
     for rule in ("Define the line as the law or the agency defines it", "Examples are invented and say so aloud",
-                 "The story produces every figure in it", "never contradicted or loosened"):
+                 "The story produces every figure in it", "never contradicted or loosened",
+                 "The Short is watched alone: it says that its example is invented"):
         assert rule in prompt
 
 

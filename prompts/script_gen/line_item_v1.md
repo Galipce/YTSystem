@@ -25,7 +25,7 @@ or differs. Never with filler, restatement, or by delaying what the opening prom
 - **Examples are invented and say so aloud** when they begin ("Say her name is Ines", "Suppose a payslip reads..."): a first name only, no real
   company, bank, place or person. Later sentences may simply go on with the story.
 - **The story produces every figure in it.** Before you write, work out where each amount comes from: what was paid in, what went out and when, what
-  the rule compares it with. An amount nobody can derive from what the script has said is taken out. Causes, months and the order of
+  the rule compares it with. An amount nobody can derive from what the script has said, or that is not named as read from the document, is taken out. Causes, months and the order of
   letters and bills fit together from the first line to the last, and the Short says the same as the script.
 - **Arithmetic is right to the cent**; work every sum twice before you write it. The example must itself fall under the rule you
   state (a shortage of less than one payment does not show the rule for larger ones).
@@ -91,6 +91,7 @@ or a result to fill one, and never announce them.
   most 8 words**, is a claim or a situation ("Your raise made this line bigger."), never "Did you know", "Here's why" or a
   question to the audience; it also stands on screen. Then one sum or one turn, then a closing line that sends the viewer
   to the full video, worded differently every time.
+  The Short is watched alone: it says that its example is invented ("Say a payment rises...") and names nobody it has not introduced.
 - `cta_line`, one spoken sentence of 5-12 words after the script's own ending, asking to like, comment or subscribe; other words
   every time.
 - `story_diamond`: for `value`, `emotion`, `curiosity` and `proof` the one sentence of `script` that carries it, **copied word for
