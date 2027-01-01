@@ -3,7 +3,8 @@
 - Status: Draft
 - Mode: lite (from AGENTS.md at creation time)
 - Plan: `specs/plans/0032-plan.md`
-- Self-critique: pending (until approval)
+- Self-critique: done
+- Source: owner, chat 2027-01-01: the order ("bana onaya gelme tüm önerilerini kabul ediyorum ayrıca kritik onaylarda mantıklı olanı yap"), and "yap" to the question whether this spec is approved
 
 ## Intent
 The owner wants Claude's ability to make video with code used in the two existing channels and in a
