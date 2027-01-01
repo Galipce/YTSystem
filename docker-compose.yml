@@ -77,6 +77,26 @@ services:
     cpus: 2.0
     mem_limit: 2g
 
+  # Spec 0032 / ADR 0026: renders scenes from code Claude wrote, so it is shut in: no env_file, no
+  # port, no volume, a network with no way out that only asset_gen shares, nothing writable but /tmp.
+  scene_render:
+    restart: unless-stopped
+    build:
+      context: .
+      dockerfile: services/scene_render/Dockerfile
+    networks: [scenes]
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    cpus: 2.0
+    mem_limit: 1g
+    memswap_limit: 1g
+    shm_size: 256m
+    pids_limit: 400
+
   # Spec 0005: the vision benchmark, run by hand only
   # (docker compose --profile tools run --rm vision_bench python -m scripts.vision_benchmark ...).
   vision_bench:
@@ -216,6 +236,7 @@ services:
       context: .
       dockerfile: services/asset_gen/Dockerfile
     env_file: .env
+    networks: [default, scenes]
     volumes:
       - report_data:/app/data
     depends_on:
@@ -330,6 +351,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+
+networks:
+  scenes:
+    internal: true
+    driver_opts:
+      # No address of the host on this network either: its published ports stay out of reach.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 
 volumes:
   pgdata:

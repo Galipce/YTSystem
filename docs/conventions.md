@@ -100,6 +100,8 @@ Redis 7 · ffmpeg (Debian package). Pin new dependencies at least to `x.y.*`
 - `claude -p` words a refused key differently from the interactive CLI ("Failed to authenticate: OAuth token revoked"
   instead of "Please run /login"), and a new wording reads as a temporary failure — check
   `services/claude_text/runner.py::_SIGN_IN_RE` against code.claude.com/docs/en/errors when the CLI is upgraded — from plan 0031.
+- HyperFrames and Chrome are pinned together in `services/scene_render/Dockerfile`; after an upgrade render one scene and
+  look at it before deploying - the tests run without Chrome - from plan 0032.
 - uvicorn keeps running a non-streaming request after its client disconnects — check
   `await request.is_disconnected()` before costly work (a CLI run, an allowance slot) — from plan
   0003 review round 1.

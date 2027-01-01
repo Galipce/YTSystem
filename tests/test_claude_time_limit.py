@@ -235,7 +235,8 @@ async def test_both_breakdowns_ask_for_the_long_limit(monkeypatch):
 
 def test_no_other_caller_asks_for_a_limit():
     """CB-3: only asset_gen's two breakdown calls pass `time_limit_s` - and, since spec 0027
-    (CB-6), script_gen's one request function, and since spec 0030 the fact check's one request function."""
+    (CB-6), script_gen's one request function, and since spec 0030 the fact check's one request function, and
+    since spec 0032 the drawn scenes' one writing request."""
     # Review round 1, I-2: every Python file outside tests/ (dashboard, scheduler, scripts too),
     # and any call passing the keyword, not only calls named generate_json. The client's own
     # plumbing in shared/llm_client.py is the one other place allowed to pass it on.
@@ -251,7 +252,8 @@ def test_no_other_caller_asks_for_a_limit():
                 name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "?")
                 callers.append((path.relative_to(ROOT).as_posix(), name))
     outside_client = sorted(c for c in callers if c[0] != "shared/llm_client.py")
-    assert outside_client == [("services/asset_gen/generator.py", "generate_json")] * 2 + [
+    assert outside_client == [("services/asset_gen/drawn.py", "generate_json")] + [
+        ("services/asset_gen/generator.py", "generate_json")] * 2 + [
         ("services/script_gen/facts.py", "generate_json"),
         ("services/script_gen/generator.py", "generate_json")]
     assert {name for path, name in callers if path == "shared/llm_client.py"} == {"_claude_code"}

@@ -80,6 +80,13 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0032 (drawn scenes)** - home server, no migration, from the branch of spec 0032 (it holds 0030 and 0031). Needs
+Docker Engine 28 or newer (the isolated network):
+1. Build `scene_render`, `claude_text`, `asset_gen` one at a time; `up -d --no-deps` in that order, while no video is in
+   ORIGINALITY_PASSED. `.env` may set `CLAUDE_SCENE_MODEL`, `CLAUDE_SCENE_REQUEST_CEILING`; the defaults are fine.
+2. Inside `scene_render`: no route to the internet, Postgres, Redis or the host, and no secret in `env`.
+3. Off switch for a channel: delete its `scenes.yaml` and rebuild `asset_gen`. Rollback: the previous images.
+
 **Deploy note, spec 0031 (a second Claude key)** - home server, no migration, from the branch of spec 0031 (it
 holds 0030):
 1. `.env` (the owner): `CLAUDE_CODE_OAUTH_TOKEN` is the key to use first, `CLAUDE_CODE_OAUTH_TOKEN_2` the spare one.

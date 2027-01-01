@@ -218,6 +218,10 @@ better place, one spec at a time.
   list on `/channel-changes`. The spec 0021 window restarted on the first Monday after the deploy
   (`measurement_windows`), and again after spec 0028's deploy (the latest `start` counts); the scorecard states the restart and shows each long-form video's share
   still watching at 30 seconds and the channel median.
+- **BR-27 Drawn scenes (spec 0032), for a channel with `config/channels/<slug>/scenes.yaml`:** at most
+  `max_scenes` scenes of a video, never the first or the last, are drawn with code Claude writes for that slice alone - there is no library
+  of ready layouts. A number on screen must be in the checked script, shares in words included; the stills are looked at before
+  the clip is kept; one rewrite, then stock. They count as AI-made media for BR-6, not in `ai_visual_ratio`.
 - **BR-26 Fact check (spec 0030), both channels:** after the originality gate and before narration every
   script (with its Short, the title drawn on screen and the closing line) is checked by a separate request that searches the web. Each figure, date, quote,
   named event, study result and claim presented as current is "supported", "contradicted", "outdated" or

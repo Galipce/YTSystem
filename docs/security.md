@@ -19,7 +19,10 @@
 
 ## Input & output
 - Model output is untrusted input: parsed leniently, then validated against its schema before use
-  (`docs/conventions.md`, Error handling). It is never executed or used to build shell commands.
+  (`docs/conventions.md`, Error handling). It is never used to build shell commands, and never executed, with one
+  exception: the code of a drawn scene (spec 0032, ADR 0026). That code passes the allow-lists of `shared/scene_code.py`
+  and then runs only in `scene_render`, a container with no secret, no port, no volume, no capability, a read-only root and a
+  network without a way out. Nothing else may ever run in or be added to that container or its network.
 - Web text reaches the model only in the fact check (spec 0030, ADR 0025): the CLI gets WebSearch and nothing
   else. Code reads the source addresses from the search results themselves, drops a verdict whose address is
   not among them, and lets a correction replace only sentences a finding names. The dashboard links only

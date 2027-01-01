@@ -67,6 +67,8 @@ class GenerateRequest(BaseModel):
     # Spec 0030: the CLI may search the web (and nothing else); the reply then has "searched",
     # the addresses its searches returned.
     web_search: bool = False
+    # Spec 0032: the caller names a purpose, never a model; "scene" = CLAUDE_SCENE_MODEL.
+    purpose: Literal["text", "scene"] = "text"
 
 
 def _run_limit(requested: float | None) -> float:
@@ -153,7 +155,7 @@ def create_app(
                         system=request.system,
                         schema=request.json_schema,
                         effort=effort,
-                        model=settings.claude_text_model,
+                        model=settings.claude_scene_model if request.purpose == "scene" else settings.claude_text_model,
                         token=key.token,
                         timeout=_run_limit(request.time_limit_s),
                         now=clock(),

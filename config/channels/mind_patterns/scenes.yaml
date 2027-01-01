@@ -1,0 +1,3 @@
+# Spec 0032 - scenes Claude draws with code. max_scenes: the most drawn scenes in one video (1-12);
+# all others stay stock footage. Without this file the channel draws nothing.
+max_scenes: 6

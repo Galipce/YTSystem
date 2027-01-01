@@ -452,7 +452,7 @@ class LLMClient:
     async def _claude_code_once(
         self, prompt: str, system: str | None, schema: dict | None, effort: str,
         images: list[dict] | None = None, time_limit_s: float | None = None,
-        web_search: bool = False,
+        web_search: bool = False, purpose: str = "text",
     ) -> str | dict:
         """One request to the claude_text service = one CLI attempt."""
         body = {"prompt": prompt, "system": system, "schema": schema, "effort": effort}
@@ -462,6 +462,8 @@ class LLMClient:
             body["time_limit_s"] = time_limit_s
         if web_search:
             body["web_search"] = True
+        if purpose != "text":
+            body["purpose"] = purpose
         try:
             async with httpx.AsyncClient(
                 transport=self._claude_code_transport, timeout=self._claude_code_wait(time_limit_s)
@@ -494,7 +496,7 @@ class LLMClient:
     async def _claude_code(
         self, prompt: str, system: str | None, schema: dict | None, effort: str,
         images: list[dict] | None = None, attempts: int = 2, time_limit_s: float | None = None,
-        web_search: bool = False,
+        web_search: bool = False, purpose: str = "text",
     ) -> str | dict:
         """Two attempts, as on every other path; a refusal (ClaudeCodeRefused)
         fails at once. A JSON answer missing required keys counts as a failed
@@ -502,7 +504,8 @@ class LLMClient:
         last_exc: Exception | None = None
         for attempt in range(attempts):
             try:
-                result = await self._claude_code_once(prompt, system, schema, effort, images, time_limit_s, web_search)
+                result = await self._claude_code_once(
+                    prompt, system, schema, effort, images, time_limit_s, web_search, purpose)
                 if schema is None:
                     return result
                 if not isinstance(result, dict):
@@ -616,6 +619,7 @@ class LLMClient:
         time_limit_s: float | None = None,
         web_search: bool = False,
         attempts: int = 2,
+        purpose: str = "text",  # spec 0032: "scene" = the scene model, on claude_code only
     ) -> dict:
         # TEXT_PROVIDER=claude_code: the owner's subscription through the
         # claude_text service (spec 0003); `model` is ignored here too.
@@ -623,7 +627,8 @@ class LLMClient:
         # providers never see it.
         if self._claude_code_mode:
             return await self._claude_code(
-                prompt, system, schema, effort, attempts=attempts, time_limit_s=time_limit_s, web_search=web_search)
+                prompt, system, schema, effort, attempts=attempts, time_limit_s=time_limit_s, web_search=web_search,
+                purpose=purpose)
         if web_search:
             # Spec 0030: never a paid search, never an unchecked answer passed off as a checked one.
             raise ClaudeCodeRefused("invalid_request", "web_search needs TEXT_PROVIDER=claude_code")
@@ -774,6 +779,7 @@ class LLMClient:
         system: str | None = None,
         model: str = DEFAULT_VISION_MODEL,
         max_tokens: int = 1024,
+        purpose: str = "text",
     ) -> dict:
         """Same contract as generate_json, plus one or more images. `images`
         is a list of (raw_bytes, media_type) pairs, e.g. (png_bytes,
@@ -810,7 +816,7 @@ class LLMClient:
                 {"media_type": media_type, "data": base64.standard_b64encode(image_bytes).decode("ascii")}
                 for image_bytes, media_type in images
             ]
-            return await self._claude_code(prompt, system, schema, "low", images=encoded, attempts=1)
+            return await self._claude_code(prompt, system, schema, "low", images=encoded, attempts=1, purpose=purpose)
 
         if self._routed:
             # Walk the chain rather than retrying one weak model - see

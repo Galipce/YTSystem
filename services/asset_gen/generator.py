@@ -25,7 +25,8 @@ import httpx
 
 from sqlalchemy import func, select
 
-from shared import fact_check, kokoro_tts, nvidia_tts
+from services.asset_gen import drawn
+from shared import fact_check, kokoro_tts, nvidia_tts, scene_code
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
@@ -613,14 +614,20 @@ def _already_closes_with(last_scene: dict, cta_line: str) -> bool:
     return bool(closing) and spoken.endswith(closing)
 
 
-def _borrowable_still(scene_manifest: list[dict], video_dir: Path, index: int) -> Path | None:
+def _borrowable_still(
+    scene_manifest: list[dict], video_dir: Path, index: int, drawn_too: bool = False,
+) -> Path | None:
     """A long-form visual to reuse when none can be generated.
 
     Stills first - a clip's own pacing has nothing to do with the line it
     would now sit under - but a clip beats failing, and a whole video can
     be sourced without a single still. Picks by position so consecutive
-    scenes do not all land on the same picture.
+    scenes do not all land on the same picture. Not a drawn scene (spec
+    0032), whose text belongs to its own line and would be cropped in a Short,
+    unless the caller has nothing else left (`drawn_too`).
     """
+    if not drawn_too:
+        scene_manifest = [s for s in scene_manifest if not s.get("visual", "").startswith(drawn.PREFIX)]
     stills = [
         video_dir / scene["visual"]
         for scene in scene_manifest
@@ -845,11 +852,26 @@ async def run_asset_gen() -> str | None:
             sorted(targeted), video_id, max(len(prior_scenes) - len(targeted), 0),
         )
 
+    # Spec 0032: on the first breakdown only - a video sent back for other pictures gets stock.
+    art = drawn.Drawn()
+    if not prior_slices:
+        art = await drawn.draw(
+            llm, channel.slug, breakdown["scenes"], script, video_dir,
+            lambda n: _synthesize_cached(
+                tts, breakdown["scenes"][n]["narration"], voice_id, video_dir / f"scene_{n}.{audio_ext}"),
+        )
+
     scene_manifest = []
     for i, scene in enumerate(breakdown["scenes"]):
         if targeted and i not in targeted and i < len(prior_scenes):
             prior_scenes[i] = await _keep_scene(tts, prior_scenes[i], i, voice_id, video_dir, audio_ext)
             scene_manifest.append(prior_scenes[i])
+            continue
+        if i in art.visuals:
+            audio_name = f"scene_{i}.{audio_ext}"
+            await _synthesize_cached(tts, scene["narration"], voice_id, video_dir / audio_name)
+            scene_manifest.append({"narration": scene["narration"], "visual": art.visuals[i], "audio": audio_name,
+                                   "source": scene_code.SOURCE})
             continue
         stock_pick = await _pick_stock_asset(
             pixabay, llm, scene["stock_search_query"], scene["narration"], channel.slug,
@@ -902,7 +924,8 @@ async def run_asset_gen() -> str | None:
                     # sends the video back for fresh visuals rather than
                     # binning it, so a repeat is recoverable and a dead
                     # job is not.
-                    borrowed = _borrowable_still(scene_manifest, video_dir, i)
+                    borrowed = _borrowable_still(scene_manifest, video_dir, i) or _borrowable_still(
+                        scene_manifest, video_dir, i, drawn_too=True)
                     if borrowed is None:
                         raise
                     logger.warning(
@@ -1029,7 +1052,9 @@ async def run_asset_gen() -> str | None:
             {"narration": shorts_scene["narration"], "image": shorts_image_name, "audio": shorts_audio_name}
         )
 
-    stock_count = sum(1 for s in scene_manifest if s["source"] != "ai_generated")
+    drawn_count = sum(1 for s in scene_manifest if s["source"] == scene_code.SOURCE)
+    stock_count = sum(1 for s in scene_manifest if s["source"] not in ("ai_generated", scene_code.SOURCE))
+    drawn_note = f", {drawn_count} drawn, {len(art.refused)} drawings refused" if drawn_count or art.refused else ""
 
     async with get_session() as session:
         fresh_video = await session.get(Video, video_id)
@@ -1048,7 +1073,7 @@ async def run_asset_gen() -> str | None:
                 to_state=VideoState.ASSETS_READY,
                 reason=(
                     f"asset_gen: {len(scene_manifest)} scenes ({stock_count} stock, "
-                    f"{len(scene_manifest) - stock_count} AI-generated) + shorts image/audio"
+                    f"{len(scene_manifest) - stock_count - drawn_count} AI-generated{drawn_note}) + shorts image/audio"
                 ),
             )
         )

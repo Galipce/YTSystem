@@ -11,10 +11,14 @@ sentence.
 
 - `index`: the scene's number, as given.
 - `idea`: one sentence - what the viewer sees and why it explains this slice.
-- `html`: the markup that goes inside the scene's root. No `<script>`, `<style>`, `<html>`.
-- `css`: rules for that markup. No `@import`, no `url(...)`.
+- `html`: the markup that goes inside the scene's root. Only div, span, p,
+  svg with its shapes, text, gradients, clip paths and masks. No images, comments or `data-` attributes.
+- `css`: rules for that markup. No at-rules, `animation`, `transition` or `content`; `url(#id)` only.
 - `js`: GSAP calls that add tweens to the existing paused timeline `tl`. Nothing else exists: no
-  imports, no timers, no fetch.
+  imports, no timers, no fetch. Write plain calls with literal values only: no variables, no
+  loops, no functions, no `document`. Allowed properties: x, y, xPercent, yPercent, scale, scaleX, scaleY,
+  rotation, skewX, skewY, opacity, strokeDashoffset, transformOrigin, svgOrigin, duration, stagger, ease,
+  fill, stroke, repeat (a small whole number), yoyo.
 
 ## Hard rules (a scene that breaks one is thrown away)
 
@@ -23,11 +27,13 @@ sentence.
    `setTimeout`, `requestAnimationFrame`.
 2. Never write or change text from `js`. All words and numbers are in `html`.
 3. Every number on screen must be in the narration you were given, written with the same value.
+   That holds for words too (half, a third, double). One number is never split over several elements.
    Never invent a figure, a date, a name, a quote or a source. If bars or areas show given numbers,
    their sizes are in true proportion from a zero baseline. Without numbers, draw the mechanism,
    not a fake chart.
 4. No logos, brand marks, real people's faces or copied interface designs. Simple shapes only.
-5. Keep all text inside x 130-1790 and y 90-990. Text is at least 36 px. At most 12 words on
+5. Keep all text inside x 130-1790 and y 90-860 (a reminder can cover the
+   part below for a few seconds). Text is at least 36 px. At most 12 words on
    screen at once. No two texts overlap, and no line crosses a text.
 6. Animate `transform` (x, y, scale, rotation), `opacity` and `strokeDashoffset` only.
 7. Use only the palette and fonts you are given. Text has strong contrast with what is behind it.

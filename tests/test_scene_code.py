@@ -1,0 +1,125 @@
+"""Spec 0032: what the code of a drawn scene may hold (AC-4, AC-5) and a channel's scenes.yaml."""
+
+from decimal import Decimal
+
+import pytest
+
+from shared import scene_code
+
+SCRIPT = ("Revenue fell from $1.4 billion in 2021 to 764 million dollars. Twenty-three people stayed, "
+          "39 percent of the team, and shipments peaked at 120,000 units.")
+GOOD = {
+    "html": '<svg viewBox="0 0 1920 1080"><defs><linearGradient id="s1-g"><stop offset="0" stop-color="#111"/>'
+            '</linearGradient></defs><rect id="s1-bar" x="200" y="300" width="400" height="500" fill="url(#s1-g)"/>'
+            '<text id="s1-t" x="300" y="250" font-size="90">$1.4B</text></svg>',
+    "css": "#s1-t{font-weight:700;fill:#E3262B}",
+    "js": '// the bar grows\ntl.from("#s1-bar", {scaleY: 0, transformOrigin: "50% 100%", duration: 1.2, '
+          'ease: "back.out(1.4)"}, 0.2);\n'
+          'tl.fromTo("#s1-t", {opacity: 0, y: -40}, {opacity: 1, y: 0, duration: .6}, 1.1)\n'
+          '  .to("#s1-bar", {x: "+=20", repeat: 2, yoyo: true, stagger: {each: 0.1}}, 2);',
+}
+
+
+def test_a_plain_scene_passes():
+    assert scene_code.problems(GOOD, SCRIPT) == []
+
+
+@pytest.mark.parametrize("part, code, word", [
+    ("html", '<svg><image href="#x"/></svg>', "<image>"),
+    ("html", "<script>1</script>", "<script>"),
+    ("html", "<style>p{}</style>", "<style>"),
+    ("html", "<iframe></iframe>", "<iframe>"),
+    ("html", '<p onclick="x">a</p>', "onclick"),
+    ("html", '<svg><use href="https://a.b/c.svg#d"/></svg>', "href"),
+    ("html", '<svg><use xlink:href="other.svg#d"/></svg>', "xlink:href"),
+    ("html", '<p style="background:url(//a.b/c)">a</p>', "address"),
+    ("html", '<p style="background:url(c.png)">a</p>', "address"),
+    ("html", '<p style="background:u\\72l(c.png)">a</p>', "escaped"),
+    ("html", '<div data-composition-src="x.html"></div>', "data-composition-src"),
+    ("html", "<!-- note --><p>a</p>", "comment"),
+    ("css", "@import 'a.css';", "@"),
+    ("css", "@font-face{font-family:x}", "@"),
+    ("css", "p{background:url( 'http://a.b/c' )}", "address"),
+    ("css", "p{animation:x 1s}", "animation"),
+    ("css", "p{transition:all 1s}", "transition"),
+    ("css", "p:after{content:'99'}", "generated text"),
+    ("css", "</style><script>", "<"),
+    ("js", 'fetch("x"); tl.to("#a", {x: 1}, 0);', "fetch"),
+    ("js", 'setTimeout("x", 5); tl.to("#a", {x: 1}, 0);', "setTimeout"),
+    ("js", 'tl.to("#a", {x: Math.random()}, 0);', "Math"),
+    ("js", 'tl.to("#a", {x: "random(1, 5)"}, 0);', "random"),
+    ("js", 'tl.to("#a", {text: "99"}, 0);', "text"),
+    ("js", 'tl.to("#a", {innerText: 99}, 0);', "innerText"),
+    ("js", 'tl.to("#a", {"innerText": 99}, 0);', "quoted"),
+    ("js", 'tl.to("#a", {attr: {href: "x"}}, 0);', "attr"),
+    ("js", 'tl.to("#a", {onComplete: 1}, 0);', "onComplete"),
+    ("js", 'tl.to("#a", {x: 1, repeat: -1}, 0);', "endless"),
+    ("js", 'tl["to"]("#a", {x: 1}, 0);', "plain values"),
+    ("js", "tl.to(`#a`, {x: 1}, 0);", "plain values"),
+    ("js", 'for (let i = 0; i < 3; i++) tl.to("#a", {x: 1}, 0);', "'for'"),
+    ("js", 'document.title = "x"; tl.to("#a", {x: 1}, 0);', "document"),
+    ("js", 'tl.to("#a", {fill: "url(http://a.b)"}, 0);', "address"),
+    ("js", 'tl.to("#a", {fill: "</script>"}, 0);', "markup"),
+    ("js", "", "nothing would move"),
+])
+def test_refused_code(part, code, word):
+    found = scene_code.problems({**GOOD, part: code}, SCRIPT + " 99")
+    assert any(word in f and f.startswith(part) for f in found), found
+
+
+def test_empty_and_oversized_code():
+    assert scene_code.problems({**GOOD, "html": " "}, SCRIPT) == ["no markup"]
+    assert "characters" in scene_code.problems({**GOOD, "css": "a" * 40_001}, SCRIPT)[0]
+
+
+@pytest.mark.parametrize("text, value, unit", [
+    ("$1.4 billion", "1400000000", ""), ("1.4B", "1400000000", ""), ("$1,400,000,000", "1400000000", ""),
+    ("1.4-billion", "1400000000", ""), ("$764M", "764000000", ""), ("120K", "120000", ""), ("120,000", "120000", ""),
+    ("39%", "39", "%"), ("39 percent", "39", "%"), ("twenty-three", "23", ""), ("Seven", "7", ""), (".5", "0.5", ""), ("half", "50", "%"),
+    ("Q3", "3", ""), ("2010s", "2010", ""), ("7.50", "7.5", ""),
+])
+def test_numbers_by_value(text, value, unit):
+    (found, sign), = scene_code.numbers(text)
+    assert (found, sign) == (Decimal(value), unit)
+
+
+@pytest.mark.parametrize("shown", ["$1.4B", "1.4 billion", "$764M", "23 people", "39%", "120K", "in 2021", "no number", "twenty-three",
+                                   "<span>39</span><span>%</span>", "<b>2021</b> <b>23</b>"])
+def test_a_number_of_the_script_passes(shown):
+    assert scene_code.problems({**GOOD, "html": f"<p>{shown}</p>"}, SCRIPT) == []
+
+
+@pytest.mark.parametrize("shown", ["$1.5B", "1.4 million", "39", "40%", "2022", "Q3", "12", "half", "a third", "three quarters", "doubled"])
+def test_an_invented_number_is_refused(shown):
+    found = scene_code.problems({**GOOD, "html": f"<p>{shown}</p>"}, SCRIPT)
+    assert found and all("not in the script" in f for f in found)
+
+
+def test_ratio_words_compare_by_meaning():
+    share = {**GOOD, "html": "<p>50%</p>"}
+    assert scene_code.problems(share, "Half of them left.") == [] != scene_code.problems(share, "Most of them left.")
+    twice = {**GOOD, "html": "<p>TWICE</p>"}
+    assert scene_code.problems(twice, "Output doubled.") == [] != scene_code.problems(twice, "Output tripled.")
+
+
+@pytest.mark.parametrize("html", [
+    "<svg><text><tspan>2</tspan><tspan>3</tspan></text></svg>", "<p>2<b>3</b></p>", "<p><b>1</b><i>.4</i></p>"])
+def test_a_number_split_over_elements_is_refused(html):
+    assert any("split over" in f for f in scene_code.problems({**GOOD, "html": html}, "2 3 23 1.4 4 1 0.4"))
+
+
+def test_rules_file(tmp_path):
+    folder = tmp_path / "config" / "channels" / "one"
+    folder.mkdir(parents=True)
+    assert scene_code.load_rules("one", tmp_path) is None
+    (folder / "scenes.yaml").write_text("max_scenes: 4\n", encoding="utf-8")
+    assert scene_code.load_rules("one", tmp_path) == scene_code.SceneRules(4)
+    for bad in ("0", "13", "true", "'4'", ""):
+        (folder / "scenes.yaml").write_text(f"max_scenes: {bad}\n", encoding="utf-8")
+        with pytest.raises(ValueError):
+            scene_code.load_rules("one", tmp_path)
+
+
+def test_both_channels_draw():
+    assert {s: scene_code.load_rules(s).max_scenes for s in ("delta_ledger", "mind_patterns")} == {
+        "delta_ledger": 6, "mind_patterns": 6}

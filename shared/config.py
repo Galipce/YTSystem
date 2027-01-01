@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     # this (spec 0005): it keeps following anthropic_base_url.
     text_provider: Literal["legacy", "anthropic", "claude_code"] = "legacy"  # anything else fails at startup
     claude_text_model: str = "claude-haiku-5-5"
+    # Spec 0032: writes and checks drawn scenes, on the same subscription key, allowance and pause.
+    claude_scene_model: Literal["claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-5-5"] = "claude-sonnet-5-6"
+    claude_scene_request_ceiling: int = 70  # past this many requests in a UTC day nothing is drawn: the rest is for the other stages
+    scene_render_url: str = "http://scene_render:8200"
+    scene_render_timeout_s: float = 420.0  # above the renderer's own limit for the longest scene
+    scene_draw_budget_s: float = 1800.0  # nothing new is started for drawn scenes after this long in one video
     # Spec 0003 / ADR 0023. "claude_code" = every text request goes to the
     # claude_text service, which runs the unmodified Claude Code CLI on the
     # owner's subscription (CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`).

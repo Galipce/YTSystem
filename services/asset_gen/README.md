@@ -20,6 +20,9 @@ column records the mapping. State moves to `ASSETS_READY` — `assembler`
 renders the actual mp4s from these files next (concatenating per-scene
 clips for both the long-form video and the Shorts cut).
 
+On a channel with `config/channels/<slug>/scenes.yaml`, `drawn.py` first has Claude draw a few scenes with
+code (spec 0032; rendered by `services/scene_render`); every other scene is sourced as above.
+
 Runs as its own arq worker on the `asset_gen` queue; `scheduler` enqueues
 `generate_assets` after `originality_gate`.
 
