@@ -100,9 +100,9 @@ holds 0030):
 
 **Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
 channel hygiene)** - home server:
-**Done from the branch on 2026-12-17. Do not deploy `master` until specs 0027, 0028, 0029 and 0030 are all merged:**
-production runs the branch of spec 0030 (migration 0041, since 2026-12-31), which holds all of them; a `master` without
-one of them does not know that migration or goes back to older prompts. The steps below are the record of that deploy.
+**Done from the branch on 2026-12-17. Do not deploy `master` until specs 0027, 0028, 0029, 0030 and 0031 are all merged:**
+production runs the branch of spec 0031 (migration 0041, since 2026-12-31), which holds all of them; a `master` without
+one of them does not know that migration, goes back to older prompts or reads the first Claude key only. The steps below are the record of that deploy.
 1. `git pull`, `docker compose build` (idea_gen, script_gen, metadata_gen, uploader, scheduler,
    dashboard and every image that reads `shared/`).
 2. **No upload from here until step 4a:** do not press Upload on `/videos` (uploads run only from
