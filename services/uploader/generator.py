@@ -389,13 +389,51 @@ async def _stop_upload(session, video: Video, which: str, breaks: list[str]) -> 
     )
 
 
-async def upload_video_by_id(video_id) -> str:
-    """Uploads a specific video's long-form cut regardless of its current
-    state (the dashboard button and run_uploader both filter to APPROVED
-    before calling this, but this function itself doesn't gate on state -
-    it just uploads whatever's at video.video_path)."""
+class UploadNotAllowed(Exception):
+    """Spec 0030: the video is not approved (any more), so nothing is sent to YouTube."""
+
+
+LONG_FORM_STATES = (VideoState.APPROVED,)
+SHORT_STATES = (VideoState.APPROVED, VideoState.UPLOADED, VideoState.PUBLISHED, VideoState.ANALYZED)
+
+
+def _require_state(video: Video, allowed: tuple[VideoState, ...]) -> None:
+    if video.state not in allowed:
+        raise UploadNotAllowed(f"the video is {video.state.value}, not approved - nothing was sent to YouTube")
+
+
+async def _mark_uploading(video_id, allowed: tuple[VideoState, ...]) -> None:
+    """Spec 0030 (plan R-6): saves the claim first and reads the state after it. The late reject is
+    one conditional write that refuses a claimed row, so it is either seen here or refused there."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
+        video.claimed_at = datetime.now(timezone.utc)
+        await session.commit()
+    async with get_session() as session:
+        _require_state(await session.get(Video, video_id), allowed)
+
+
+async def _send(client: YouTubeClient, video_id, allowed: tuple[VideoState, ...], data: bytes, metadata: dict) -> str:
+    """The upload itself, marked while it runs; a failed one gives the video back at once."""
+    try:
+        await _mark_uploading(video_id, allowed)
+        return await client.upload_video(data, metadata)
+    except Exception:
+        try:
+            async with get_session() as session:
+                (await session.get(Video, video_id)).claimed_at = None
+                await session.commit()
+        except Exception:
+            logger.exception("uploader: the upload mark of %s was not cleared - it ends after 30 minutes", video_id)
+        raise
+
+
+async def upload_video_by_id(video_id) -> str:
+    """Uploads an approved video's long-form cut (spec 0030: any other state is refused here, not
+    only by the callers)."""
+    async with get_session() as session:
+        video = await session.get(Video, video_id)
+        _require_state(video, LONG_FORM_STATES)
         breaks = _upload_breaks(video, await _topic_concept(session, video)) + _actor_upload_breaks(
             video, await _actor_topic(session, video))
         if breaks:
@@ -419,7 +457,7 @@ async def upload_video_by_id(video_id) -> str:
         sub_niche = video.sub_niche
 
     client = YouTubeClient(channel)
-    youtube_video_id = await client.upload_video(video_bytes, metadata)
+    youtube_video_id = await _send(client, video_id, LONG_FORM_STATES, video_bytes, metadata)
 
     # Commit the real, now-irreversible upload before attempting
     # anything else - a later failure (e.g. the thumbnail call) must
@@ -476,11 +514,12 @@ async def upload_video_by_id(video_id) -> str:
 
 async def upload_shorts_by_id(video_id) -> str:
     """Uploads a specific video's Shorts cut as its own separate YouTube
-    video. Independent of the long-form video's upload state - a video
+    video, once the video is approved (spec 0030). Independent of the long-form upload - a video
     can have its long-form upload and Shorts upload happen in either
     order, or not at all."""
     async with get_session() as session:
         video = await session.get(Video, video_id)
+        _require_state(video, SHORT_STATES)
         breaks = _upload_breaks(video, await _topic_concept(session, video)) + _actor_upload_breaks(
             video, await _actor_topic(session, video))
         if breaks:
@@ -492,11 +531,12 @@ async def upload_shorts_by_id(video_id) -> str:
         metadata = _build_shorts_metadata(video, channel, _format_publish_at(publish_at_dt))
 
     client = YouTubeClient(channel)
-    shorts_youtube_video_id = await client.upload_video(shorts_bytes, metadata)
+    shorts_youtube_video_id = await _send(client, video_id, SHORT_STATES, shorts_bytes, metadata)
 
     async with get_session() as session:
         video = await session.get(Video, video_id)
         video.shorts_youtube_video_id = shorts_youtube_video_id
+        video.claimed_at = None
         video.shorts_scheduled_publish_at = publish_at_dt
         if video.youtube_video_id:  # spec 0015: listed and reminded once both are public (review r1, L-1)
             video.related_video = "pending"

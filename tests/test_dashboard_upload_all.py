@@ -130,7 +130,7 @@ def _render(**fields) -> str:
 
 def test_page_shows_one_upload_button():
     html = _render(video_path="v.mp4", shorts_video_path="s.mp4")
-    assert html.count('action="/videos/') == 1
+    assert html.count("/upload-all\"") == 1  # spec 0030: the page also has the late reject's form
     assert "/upload-all" in html and ">Upload to YouTube<" in html
     assert "/upload-shorts" not in html and '/upload"' not in html
 

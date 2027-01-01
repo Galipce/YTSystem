@@ -66,6 +66,8 @@ better place, one spec at a time.
 - **BR-1 Video state machine:** `IDEA → SCRIPTED → ORIGINALITY_PASSED → ASSETS_READY → ASSEMBLED →
   METADATA_READY → PENDING_REVIEW → APPROVED → UPLOADED → PUBLISHED → ANALYZED` (plus `REJECTED`).
   Every transition is logged (`state_transitions`); every state can be retried.
+  Two steps back exist: `ORIGINALITY_PASSED → SCRIPTED` when the fact check corrected the script (BR-26),
+  and `APPROVED → REJECTED` while nothing of the video is on YouTube (BR-4).
 - **BR-2 Originality gate:** a script below the originality threshold cannot leave production: it goes
   to `REJECTED` (score in its history) and the channel's next video starts under BR-20 - it never
   advances silently (spec 0011; before it, the script stayed `SCRIPTED` and was rewritten).
@@ -73,6 +75,8 @@ better place, one spec at a time.
   (`shared/config.py`; 70.0 since ADR 0015) goes to `REJECTED`, like a human rejection.
 - **BR-4 Human review:** for the first 90 days every video needs one-click human approval
   (reject requires a reason). Automation is increased gradually once metrics and policy confidence settle.
+  An approved video can still be rejected, with a reason, until its upload starts; only an approved
+  video is uploaded, and its Short also after the long-form is (spec 0030).
 - **BR-5 Private, scheduled upload:** `uploader` uploads `privacyStatus: private` with a scheduled
   `publishAt` (YouTube makes it public at that time) - a channel with a publishing calendar takes
   its calendar slots (BR-23; since spec 0022 both channels' calendars are daily), any other channel
@@ -214,6 +218,17 @@ better place, one spec at a time.
   list on `/channel-changes`. The spec 0021 window restarted on the first Monday after the deploy
   (`measurement_windows`), and again after spec 0028's deploy (the latest `start` counts); the scorecard states the restart and shows each long-form video's share
   still watching at 30 seconds and the channel median.
+- **BR-26 Fact check (spec 0030), both channels:** after the originality gate and before narration every
+  script (with its Short, the title drawn on screen and the closing line) is checked by a separate request that searches the web. Each figure, date, quote,
+  named event, study result and claim presented as current is "supported", "contradicted", "outdated" or
+  "not found"; a verdict without an address the search returned counts as "not found". Contradicted and
+  outdated claims are corrected once - only the sentences the findings name, with figures from the finding -
+  then the script passes the format rules and the originality gate again, and the changed sentences with all
+  that rests on them are checked again; still wrong, not correctable or no result within 3 answered requests
+  = `REJECTED` and replaced (BR-20). "Not found" is listed on
+  the review card and stops nothing. At most 3 answered requests per script. A check that cannot run waits
+  (30 minutes, 1, 2, then every 4 hours), sends one Telegram message after 24 hours and never lets the
+  script through unchecked.
 
 **Definition of Done for a video:** originality threshold passed · AI disclosure set correctly ·
 metadata SEO checklist complete · thumbnail checked in mobile preview · scheduled to the right geo

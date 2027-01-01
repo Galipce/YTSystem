@@ -110,6 +110,7 @@ class Video(Base):
     thumbnail_selected: Mapped[int | None] = mapped_column(Integer, nullable=True)  # spec 0023: index into thumbnail_variants the owner picked at review (0 = first, the default); thumbnail_path follows it
     search_term: Mapped[str | None] = mapped_column(String(120), nullable=True)  # spec 0024: the search term the idea targets and the long-form title leads with; NULL = written before 0024 (old title rules apply)
     search_demand: Mapped[str | None] = mapped_column(String(16), nullable=True)  # spec 0024: shared.search_demand - "found" | "not_found" (3 attempts failed) | "not_checked" (suggestion source did not answer)
+    fact_check: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # spec 0030: shared/fact_check.py - status, claims with verdict and source, corrections; NULL = made before the check
     metadata_titles: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: [{text, rationale}] A/B title variants
     metadata_description: Mapped[str | None] = mapped_column(Text, nullable=True)  # metadata_gen output
     metadata_tags: Mapped[list | None] = mapped_column(JSON, nullable=True)  # metadata_gen: search tags

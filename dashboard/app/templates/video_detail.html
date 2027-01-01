@@ -132,7 +132,9 @@
           <a class="btn done" href="https://www.youtube.com/watch?v={{ v.shorts_youtube_video_id }}" target="_blank" rel="noopener">&#10003; Shorts on YouTube</a>
           {% if v.shorts_scheduled_publish_at %}<span class="hint">goes public {{ v.shorts_scheduled_publish_at.strftime("%b %d, %H:%M UTC") }}</span>{% endif %}
         {% endif %}
-        {% if (v.video_path and not v.youtube_video_id) or (v.shorts_video_path and not v.shorts_youtube_video_id) %}
+        {# Spec 0030: only an approved video, or the missing Short of an uploaded one. #}
+        {% if (state_name == "APPROVED" and v.video_path and not v.youtube_video_id)
+              or (state_name in ("APPROVED", "UPLOADED", "PUBLISHED", "ANALYZED") and v.shorts_video_path and not v.shorts_youtube_video_id) %}
           {# Spec 0012: one button uploads whatever is not on YouTube yet - long-form first, then Shorts. #}
           <form method="post" action="/videos/{{ v.id }}/upload-all" onsubmit="this.querySelector('button').disabled = true;">
             <button type="submit" class="btn upload">Upload to YouTube</button>
@@ -140,6 +142,17 @@
         {% endif %}
       </div>
       {% endif %}
+
+      {% if state_name == "APPROVED" and not v.youtube_video_id and not v.shorts_youtube_video_id %}
+      {# Spec 0030: late reject #}
+      <form method="post" action="/videos/{{ v.id }}/reject" class="late-reject">
+        <label for="reject-reason">Reject this approved video - reason</label>
+        <textarea id="reject-reason" name="reason" class="reason" required></textarea>
+        <button type="submit" class="btn reject">Reject</button>
+      </form>
+      {% endif %}
+
+      {% include "_facts.html" %}
 
       {% if v.metadata_description %}
       <div class="metadata">

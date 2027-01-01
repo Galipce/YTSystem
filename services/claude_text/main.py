@@ -61,6 +61,9 @@ class GenerateRequest(BaseModel):
     # L-1); pydantic's own finite check cannot be used: FastAPI's 422 body echoes the input and
     # NaN is not JSON.
     time_limit_s: float | None = None
+    # Spec 0030: the CLI may search the web (and nothing else); the reply then has "searched",
+    # the addresses its searches returned.
+    web_search: bool = False
 
 
 def _run_limit(requested: float | None) -> float:
@@ -111,6 +114,16 @@ def create_app(
             )
         if request.time_limit_s is not None and not math.isfinite(request.time_limit_s):
             return _refusal(422, "invalid_request", "time_limit_s must be a finite number of seconds")
+        if request.web_search and request.images:
+            return _refusal(422, "invalid_request", "web_search and images cannot be combined")
+        searched: list[dict] = []
+
+        async def starting(argv, stdin, env, cwd, timeout):
+            outcome = await start(argv, stdin, env, cwd, timeout)
+            if request.web_search:
+                searched.extend(runner.found_sources(outcome.stdout))
+            return outcome
+
         effort = request.effort if request.effort in EFFORTS else "low"
         async with turn:
             # uvicorn keeps running a request whose client has gone; a caller that
@@ -127,7 +140,7 @@ def create_app(
             await usage.count()
             try:
                 result = await runner.run_once(
-                    start,
+                    starting,
                     prompt=request.prompt,
                     system=request.system,
                     schema=request.json_schema,
@@ -139,6 +152,7 @@ def create_app(
                     host_env=host_env,
                     cwd=workdir,
                     images=[i.model_dump() for i in request.images] if request.images else None,
+                    web_search=request.web_search,
                 )
             except runner.UsageLimit as exc:
                 until = exc.reset_at if exc.reset_at and exc.reset_at > clock() else clock() + PAUSE_WITHOUT_RESET
@@ -154,6 +168,6 @@ def create_app(
             except runner.CliError as exc:
                 logger.warning("claude_text: temporary failure: %s", exc)
                 return _refusal(503, "temporary", str(exc))
-        return {"result": result}
+        return {"result": result, "searched": searched} if request.web_search else {"result": result}
 
     return app

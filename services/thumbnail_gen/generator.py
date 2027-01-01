@@ -30,6 +30,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from shared.commons_client import CommonsClient
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
+from shared.fact_check import corrections_note
 from shared.image_client import ImageClient, ImageUnavailable, _check_decodes
 from shared.kie_client import KieClient
 from shared.llm_client import LLMClient
@@ -366,6 +367,7 @@ def _design_request(video: Video, look, design: str, extra: str = "") -> str:
         f"accent word = {concept.get('accent_word')!r}; style = {concept.get('style')!r}\n"
         f"Channel styles: {', '.join(look.styles)}\n"
         f"Design: {design} - {DESIGN_NOTES[design]}\n\n"
+        f"{corrections_note(video)}"
         f"Script (every number and name on a thumbnail must appear in it word for word):\n{video.script or ''}\n"
         f"{extra}"
     )
@@ -647,7 +649,7 @@ async def run_thumbnail_gen() -> str | None:
 async def _one_thumbnail(session, video: Video, channel, llm) -> None:
     """Before spec 0023 (no thumbnail concept): one thumbnail, as before (plan 0023, A-3)."""
     concept = await llm.generate_json(
-        prompt=f"Title: {video.title}\nConcept: {video.concept_anchor}\nBrief:\n{video.brief}",
+        prompt=f"Title: {video.title}\nConcept: {video.concept_anchor}\nBrief:\n{video.brief}\n\n{corrections_note(video)}",
         schema=THUMBNAIL_SCHEMA,
         system=_system_prompt(channel.slug),
         max_tokens=1024,

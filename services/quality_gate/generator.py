@@ -19,7 +19,7 @@ import re
 import uuid
 from pathlib import Path
 
-from shared import vision_benchmark
+from shared import fact_check, vision_benchmark
 from shared.config import settings
 from sqlalchemy import func, select
 
@@ -512,7 +512,7 @@ async def run_quality_gate() -> dict | None:
                 "quality_gate: %s failed edit coherence - re-sourcing visuals rather than rejecting (%s)",
                 video.id, coherence_reason,
             )
-            await enqueue_up_to("generate_assets", "asset_gen", 2, Video.state == VideoState.ORIGINALITY_PASSED)
+            await enqueue_up_to("generate_assets", "asset_gen", 2, fact_check.narration_ready())
             return {"video_id": str(video.id), "resourcing": True, "reason": coherence_reason}
 
         fresh_video.vidpulse_score = pulse_score

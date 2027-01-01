@@ -80,6 +80,15 @@ server, `docker compose` from `~/ytsystem` (replaces the spec 0002 API path):
 2. `docker compose --profile tools run --rm channel_setup python -m scripts.audit_channel mind_patterns`
    — read the checklist; every `attention` line is the owner's decision before activation.
 
+**Deploy note, spec 0030 (fact check before narration)** — home server: no `.env` change; migration 0041.
+1. Build all services one at a time (`shared/` changed; all at once exhausts the memory), stop `asset_gen` first, then `alembic upgrade head`, then start
+   `claude_text`, `script_gen`, `originality_gate`, `asset_gen`, `quality_gate`, `metadata_gen`,
+   `thumbnail_gen`, `scheduler`, `dashboard`. `uploader` and `competitor_scout` stay stopped.
+2. A video in ORIGINALITY_PASSED without narration is checked like a new one; one with narration goes on.
+3. AC-14: `docker compose exec -T script_gen python - bde28f6c 1ea43edd < scripts/fact_check_probe.py` (two
+   counted requests, writes nothing) must name the wrong Shopify headcount and the outdated Meta guidance.
+4. Rollback: the previous image, then `alembic downgrade 0040`.
+
 **Deploy note, spec 0024 (search-first topics and titles, number-first opening, audio language,
 channel hygiene)** - home server:
 **Done from the branch on 2026-12-17. Do not deploy `master` until specs 0027, 0028, 0029 and 0030 are all merged:**

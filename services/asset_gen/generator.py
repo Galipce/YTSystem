@@ -25,7 +25,7 @@ import httpx
 
 from sqlalchemy import func, select
 
-from shared import kokoro_tts, nvidia_tts
+from shared import fact_check, kokoro_tts, nvidia_tts
 from shared.config import settings
 from shared.db import claim_oldest_video, get_channel, get_session
 from shared.kie_client import KieClient
@@ -759,7 +759,8 @@ async def run_asset_gen() -> str | None:
         # can legitimately take well over an hour, see
         # claim_oldest_video's docstring for why the 120s default isn't
         # enough here.
-        video_id = await claim_oldest_video(session, Video.state == VideoState.ORIGINALITY_PASSED, grace_seconds=6000)
+        # Spec 0030: never a script whose facts are not checked - this claim is the gate.
+        video_id = await claim_oldest_video(session, fact_check.narration_ready(), grace_seconds=6000)
         if video_id is None:
             return None
         video = await session.get(Video, video_id)

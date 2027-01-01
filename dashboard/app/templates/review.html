@@ -125,6 +125,8 @@
       <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail"></div>
       {% endif %}
 
+      {% include "_facts.html" %}
+
       <div class="metadata">
         <h3>Title variants</h3>
         <ul>{% for t in (v.metadata_titles or []) %}<li>{{ t.text }} <span class="hint">({{ t.rationale }})</span></li>{% endfor %}</ul>

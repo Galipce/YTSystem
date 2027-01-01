@@ -298,6 +298,84 @@ async def test_the_tick_starts_one_after_an_upload(db, monkeypatch):
     assert db.ideas() == [str(ch)]
 
 
+# --- spec 0030, AC-6: what starts the fact check ---------------------------------------------
+
+
+class _NaiveNow(datetime):
+    """SQLite gives times back without a zone; the sweep compares them with its own clock."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return NOW.replace(tzinfo=None)
+
+
+@pytest.mark.parametrize("facts, manifest, started", [
+    ({"status": "waiting", "next_try_at": "2026-12-15T00:00:00Z"}, None, ["check_facts"]),
+    (None, None, ["check_facts"]),
+    ({"status": "waiting", "next_try_at": "2999-01-01T00:00:00Z"}, None, []),
+    ({"status": "passed", "next_try_at": None}, None, ["generate_assets"]),
+    (None, {"scenes": []}, ["generate_assets"]),
+])
+async def test_the_sweep_starts_the_fact_check_that_is_due(db, monkeypatch, facts, manifest, started):
+    from scheduler import main as scheduler
+
+    ch = await db.channel()
+    narrated = {} if manifest is None else {"assets_manifest": manifest}  # an explicit None is stored as JSON null (B-58)
+    await db.video(ch, VideoState.ORIGINALITY_PASSED, script="s", fact_check=facts, **narrated)
+    jobs = []
+
+    async def depth(_queue):
+        return 0
+
+    async def quiet(*_a, **_k):
+        return True
+
+    async def record(name, *args, queue_name=None, **kwargs):
+        jobs.append((name, queue_name))
+
+    monkeypatch.setattr(scheduler, "get_session", db.session)
+    monkeypatch.setattr(scheduler, "queue_depth", depth)
+    monkeypatch.setattr(scheduler, "notify_telegram", quiet)
+    monkeypatch.setattr(scheduler, "_release_stranded", quiet)
+    monkeypatch.setattr(scheduler, "_retry_blocked_script", quiet)
+    monkeypatch.setattr(scheduler, "enqueue", record)
+    monkeypatch.setattr(scheduler, "datetime", _NaiveNow)
+    monkeypatch.setattr(queue_module, "datetime", _Frozen)
+    await scheduler.self_heal_pipeline(None)
+    queues = {"check_facts": "script_gen", "generate_assets": "asset_gen"}
+    assert jobs == [(name, queues[name]) for name in started]
+
+
+async def test_an_originality_pass_starts_the_fact_check(db, monkeypatch):
+    from services.originality_gate import checker
+    from services.script_gen.main import WorkerSettings
+
+    ch = await db.channel()
+    vid = await db.video(ch, VideoState.SCRIPTED, script="s")
+    jobs = []
+
+    async def claim(_s, *conds):
+        return vid
+
+    async def record(name, queue, *_a):
+        jobs.append((name, queue))
+
+    class Model:
+        def encode(self, text, normalize_embeddings=False):
+            return [1.0]
+
+    monkeypatch.setattr(checker, "get_session", db.session)
+    monkeypatch.setattr(checker, "claim_oldest_video", claim)
+    monkeypatch.setattr(checker, "_model", lambda: Model())
+    monkeypatch.setattr(checker, "enqueue_up_to", record)
+    await checker.run_originality_gate()
+    video = await db.get(vid)
+    assert video.state == VideoState.ORIGINALITY_PASSED and video.fact_check["status"] == "waiting"
+    assert jobs == [("check_facts", "script_gen")]
+    assert WorkerSettings.queue_name == "script_gen"
+    assert "check_facts" in [f.__name__ for f in WorkerSettings.functions]
+
+
 # --- AC-5: originality --------------------------------------------------------------------
 
 
@@ -484,6 +562,7 @@ async def test_a_temporary_failure_keeps_the_video_and_starts_nothing(db):
         "services/metadata_gen/generator.py",  # reached review / metadata blocked
         "services/originality_gate/checker.py",
         "services/quality_gate/generator.py",
+        "services/script_gen/facts.py",        # spec 0030: a wrong fact that could not be corrected
         "services/script_gen/generator.py",    # spec 0014: format rules still broken after one rewrite (plan R-1)
     }
 
