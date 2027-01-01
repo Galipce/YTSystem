@@ -1,23 +1,12 @@
-<!doctype html>
-<html lang="tr">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YTSystem — VidPulse Sonucu</title>
-  <link rel="stylesheet" href="/static/style.css">
-  {% if status not in ("done", "failed") %}<meta http-equiv="refresh" content="30">{% endif %}
-  <style>
-    nav.top { margin-bottom: 1rem; }
-    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
-    nav.top a:hover { text-decoration: underline; }
-    .vp-error { color: var(--status-bad); }
-  </style>
-</head>
-<body>
-  <header>
-    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/vidpulse">Yeni analiz</a></nav>
-    <h1>VidPulse Sonucu</h1>
-  </header>
+{% extends "_base.html" %}
+{% set active = "vidpulse" %}
+{% block title %}VidPulse sonucu — YTSystem{% endblock %}
+{% block head %}{% if status not in ("done", "failed") %}<meta http-equiv="refresh" content="30">{% endif %}
+{% endblock %}
+{% block content %}
+<header class="page">
+  <h1>VidPulse sonucu</h1>
+</header>
 
   <main class="grid wide">
     {% if error %}
@@ -130,5 +119,4 @@
     </section>
     {% endif %}
   </main>
-</body>
-</html>
+{% endblock %}

@@ -140,8 +140,8 @@ async def test_list_empty_state(env):
     await env.short(public_at=NOW + timedelta(days=5))  # not public yet: not listed
     response = page(env)
     assert response.status_code == 200
-    assert "No Shorts waiting for a related video." in response.text
-    assert "Related video set</button>" not in response.text
+    assert "İlgili videosu ayarlanacak Short yok." in response.text
+    assert "İlgili videoyu ayarladım</button>" not in response.text
 
 
 async def test_list_row_has_both_links_and_button(env):
@@ -150,12 +150,12 @@ async def test_list_row_has_both_links_and_button(env):
     await env.short(related="set", title="Loss Aversion")
     html = page(env).text
     assert "Sunk Cost Fallacy" in html and "Anchoring Bias" in html and "Loss Aversion" not in html
-    assert 'href="https://studio.youtube.com/video/SHORT1/edit"' in html and ">Open the Short in Studio</a>" in html
-    assert 'href="https://youtube.com/watch?v=LONG1"' in html and ">Its long-form video</a>" in html
+    assert 'href="https://studio.youtube.com/video/SHORT1/edit"' in html and ">Short'u Studio'da aç</a>" in html
+    assert 'href="https://youtube.com/watch?v=LONG1"' in html and ">Uzun videosu</a>" in html
     for video_id in (pending, reminded):
         assert f'action="/related-videos/{video_id}/set"' in html
-    assert html.count('<button class="btn" type="submit">Related video set</button>') == 2
-    assert "No Shorts waiting" not in html
+    assert html.count('<button class="btn primary" type="submit">İlgili videoyu ayarladım</button>') == 2
+    assert "ayarlanacak Short yok" not in html
 
 
 async def test_mark_removes_the_row(env):
@@ -164,7 +164,7 @@ async def test_mark_removes_the_row(env):
     response = client.post(f"/related-videos/{video_id}/set", headers=GOOD, follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/related-videos"
     assert (await env.get(video_id)).related_video == "set"
-    assert "No Shorts waiting for a related video." in page(env).text
+    assert "İlgili videosu ayarlanacak Short yok." in page(env).text
     assert await remind() == 0 and env.sent == []  # no reminder follows
 
 

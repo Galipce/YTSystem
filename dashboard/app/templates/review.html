@@ -1,31 +1,9 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YTSystem — Review Queue</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <style>
+{% extends "_base.html" %}
+{% set active = "review" %}
+{% block title %}İnceleme — YTSystem{% endblock %}
+{% block head %}<style>
     .review-card video { width: 100%; max-width: 480px; border-radius: 8px; background: #000; display: block; }
     .review-card .thumbnail img { width: 100%; max-width: 320px; border-radius: 8px; margin-top: 0.6rem; }
-    .review-meta { margin-top: 0.6rem; font-size: 0.82rem; color: var(--text-secondary); }
-    .review-meta .title { color: var(--text-primary); font-weight: 600; display: block; margin-bottom: 0.2rem; }
-    .metadata h3 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 0.6rem 0 0.3rem; }
-    .metadata ul { margin: 0; padding-left: 1.1rem; }
-    .actions { display: flex; gap: 0.75rem; margin-top: 1rem; align-items: flex-start; flex-wrap: wrap; }
-    .actions form { display: flex; gap: 0.5rem; align-items: flex-start; flex-wrap: wrap; max-width: 100%; }
-    .btn { padding: 0.55rem 1.1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.85rem; }
-    .btn.approve { background: var(--status-good); color: white; }
-    .btn.reject { background: var(--bad, #d63b2a); color: white; }
-    textarea.reason { width: min(220px, 100%); height: 2.2rem; padding: 0.4rem; border-radius: 6px; border: 1px solid var(--border); background: var(--page); color: var(--text-primary); font-family: inherit; resize: vertical; box-sizing: border-box; }
-    nav.top { margin-bottom: 1rem; }
-    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
-    nav.top a:hover { text-decoration: underline; }
-    .filter-pills { display: flex; gap: 0.4rem; flex-wrap: wrap; margin: 1rem 0; }
-    .filter-pills a.pill { text-decoration: none; border: 1px solid transparent; }
-    .filter-pills a.pill.active { border-color: currentColor; }
-    .filter-pills a.pill:hover { filter: brightness(1.1); }
-    .validation .blocked-reasons { color: var(--status-bad); }
     .thumb-variants { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.6rem; margin-top: 0.6rem; }
     .thumb-variant { margin: 0; font-size: 0.78rem; color: var(--text-secondary); }
     .thumb-pick { padding: 0; border: 3px solid transparent; border-radius: 8px; background: none; cursor: pointer; width: 100%; display: block; }
@@ -35,66 +13,75 @@
     .thumb-variant figcaption { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.3rem; }
     .thumb-single { margin-top: 0.6rem; max-width: 480px; }
     .thumb-single img { width: 100%; border-radius: 5px; display: block; }
-  </style>
-</head>
-<body>
-  <header>
-    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/videos">All videos</a></nav>
-    <h1>Review Queue</h1>
-    <p class="subtitle">Human review gate — every video needs one-click approve/reject before it can be uploaded (CLAUDE.md, first 90 days).</p>
-  </header>
+</style>
+{% endblock %}
+{% block content %}
+<header class="page">
+  <h1>İnceleme</h1>
+  <p class="subtitle">Her video YouTube'a gitmeden önce burada senin onayını bekler.</p>
+</header>
 
   {% if channels|length > 1 %}
   <div class="filter-pills">
-    <a class="pill {{ 'good active' if not channel_filter else 'muted' }}" href="/review">All channels</a>
+    <a class="pill {{ 'good active' if not channel_filter else 'muted' }}" href="/review">Tüm kanallar</a>
     {% for c in channels %}
     <a class="pill {{ 'good active' if channel_filter == c.slug else 'muted' }}" href="/review?channel={{ c.slug }}">{{ c.name }}</a>
     {% endfor %}
   </div>
   {% endif %}
 
-  <main class="grid wide">
+  <main class="review-list">
     {% for v in videos %}
-    <section class="card review-card">
-      <h2>Pending review</h2>
-      <span class="review-meta title">{{ v.title or "(untitled)" }}</span>
-      <div class="review-meta">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }} &middot; {{ v.created_at.strftime("%Y-%m-%d %H:%M") }} UTC
-        {% if v.contains_synthetic_media %}<span class="pill muted">AI-generated content</span>{% endif %}
+    <section class="card review-card" id="video-{{ v.id }}">
+      <div class="wide">
+      <h2>{{ v.title or "(başlıksız)" }}</h2>
+      <div class="review-meta"><span class="ch" data-channel="{{ v.channel }}">{{ v.channel }}</span> &middot; {{ v.sub_niche or v.niche }} &middot; hazırlandı: {{ local_time(v.created_at) }}
+        {% if v.contains_synthetic_media %}<span class="pill muted">Yapay zekâ içeriği olarak işaretlenecek</span>{% endif %}
       </div>
       {# spec 0024: the search term the idea targets; a missing demand is said in words, not colour #}
       {% if v.search_term %}
-      <div class="review-meta search-term">Search term: {{ v.search_term }}{% if v.search_demand == "not_found" %} &middot; <strong>no search demand found</strong>{% elif v.search_demand == "not_checked" %} &middot; <strong>search demand not checked</strong>{% endif %}</div>
+      <div class="review-meta search-term">Arama terimi: {{ v.search_term }}{% if v.search_demand == "not_found" %} &middot; <strong>bu terim aranmıyor</strong>{% elif v.search_demand == "not_checked" %} &middot; <strong>aranıp aranmadığı denetlenmedi</strong>{% endif %}</div>
       {% endif %}
+      </div>
+
+      <div class="watch">
+      {% if v.video_path %}
+      <video controls preload="metadata" src="/media/{{ v.video_path }}"></video>
+      {% endif %}
+      {% include "_facts.html" %}
+      </div>
+
+      <div class="side-info">
       {# spec 0025: one thumbnail, used as is - shown without a selector, with its design #}
       {% if v.thumbnail_variants and v.thumbnail_variants|length == 1 %}
       {% set t = v.thumbnail_variants[0] %}
-      <figure class="thumb-variant thumb-single" id="video-{{ v.id }}">
-        <img src="/media/{{ t.path }}" alt="Thumbnail ({{ t.design or t.layout }}): {{ t.hook }}">
+      <figure class="thumb-variant thumb-single" id="thumb-{{ v.id }}">
+        <img src="/media/{{ t.path }}" alt="Kapak ({{ t.design or t.layout }}): {{ t.hook }}">
         <figcaption>
-          Thumbnail &middot; design {{ t.design or t.layout }}{% if t.slot %} (slot {{ t.slot }} of 5){% endif %}
-          {% if t.fallback %}<span class="pill muted">fallback</span>{% endif %}
-          <a href="/media/{{ t.path }}" download>Download full size</a>
+          Kapak &middot; tasarım {{ t.design or t.layout }}{% if t.slot %} ({{ t.slot }}/5){% endif %}
+          {% if t.fallback %}<span class="pill muted">yedek kapak</span>{% endif %}
+          <a href="/media/{{ t.path }}" download>Tam boy indir</a>
           {% if t.credit %}<span class="hint">{{ t.credit }}</span>{% endif %}
         </figcaption>
       </figure>
       {# spec 0023: three thumbnail variants side by side; the selected one is uploaded #}
       {% elif v.thumbnail_variants %}
       {% set count = v.thumbnail_variants|length %}
-      <div class="thumb-variants" role="group" aria-label="Thumbnail variants" id="video-{{ v.id }}">
+      <div class="thumb-variants" role="group" aria-label="Kapak seçenekleri" id="thumb-{{ v.id }}">
         {% for t in v.thumbnail_variants %}
         {% set selected = (v.thumbnail_selected or 0) == loop.index0 %}
         <figure class="thumb-variant{{ ' selected' if selected else '' }}">
           <form method="post" action="/review/{{ v.id }}/thumbnail/{{ loop.index }}">
             <button type="submit" class="thumb-pick" aria-pressed="{{ 'true' if selected else 'false' }}"
-                    aria-label="Variant {{ loop.index }} of {{ count }}{{ ', selected' if selected else '' }}{{ ', fallback' if t.fallback else '' }}: {{ t.hook }}">
+                    aria-label="Kapak {{ loop.index }} / {{ count }}{{ ', seçili' if selected else '' }}{{ ', yedek kapak' if t.fallback else '' }}: {{ t.hook }}">
               <img src="/media/{{ t.path }}" alt="{{ t.hook }}">
             </button>
           </form>
           <figcaption>
-            Variant {{ loop.index }} of {{ count }}
-            {% if selected %}<span class="pill good">selected</span>{% endif %}
-            {% if t.fallback %}<span class="pill muted">fallback</span>{% endif %}
-            <a href="/media/{{ t.path }}" download>Download full size</a>
+            Kapak {{ loop.index }} / {{ count }}
+            {% if selected %}<span class="pill good">seçili</span>{% endif %}
+            {% if t.fallback %}<span class="pill muted">yedek kapak</span>{% endif %}
+            <a href="/media/{{ t.path }}" download>Tam boy indir</a>
             {% if t.credit %}<span class="hint">{{ t.credit }}</span>{% endif %}
           </figcaption>
         </figure>
@@ -105,68 +92,67 @@
       {% set mv = v.metadata_validation %}
       <div class="review-meta validation" data-status="{{ mv.status if mv else 'not-validated' }}">
         {% if not mv %}
-        <span class="pill muted">Metadata: not validated</span> <span class="hint">(made before the check existed; the uploader still checks YouTube's limits)</span>
+        <span class="pill muted">Başlık ve açıklama: denetlenmedi</span> <span class="hint">(denetim gelmeden önce yapıldı; yükleme yine de YouTube sınırlarına bakar)</span>
         {% elif mv.status == "passed" %}
-        <span class="pill good">Metadata: passed</span>
+        <span class="pill good">Başlık ve açıklama: uygun</span>
         {% elif mv.status == "warnings" %}
-        <span class="pill warn">Metadata: {{ mv.warnings|length }} warning{{ "" if mv.warnings|length == 1 else "s" }}</span>
-        <ul>{% for w in mv.warnings %}<li>Warning: {{ w }}</li>{% endfor %}</ul>
+        <span class="pill warn">Başlık ve açıklama: {{ mv.warnings|length }} uyarı</span>
+        <ul>{% for w in mv.warnings %}<li>Uyarı: {{ w }}</li>{% endfor %}</ul>
         {% else %}
-        <span class="pill bad">Metadata: blocked</span>
-        <ul class="blocked-reasons">{% for h in mv.hard %}<li>Blocked: {{ h }}</li>{% endfor %}</ul>
-        {% if mv.warnings %}<ul>{% for w in mv.warnings %}<li>Warning: {{ w }}</li>{% endfor %}</ul>{% endif %}
+        <span class="pill bad">Başlık ve açıklama: yüklenemez</span>
+        <ul class="blocked-reasons">{% for h in mv.hard %}<li>Engel: {{ h }}</li>{% endfor %}</ul>
+        {% if mv.warnings %}<ul>{% for w in mv.warnings %}<li>Uyarı: {{ w }}</li>{% endfor %}</ul>{% endif %}
         {% endif %}
       </div>
 
-      {% if v.video_path %}
-      <video controls preload="metadata" src="/media/{{ v.video_path }}"></video>
-      {% endif %}
       {% if v.thumbnail_path and not v.thumbnail_variants %}
       <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail"></div>
       {% endif %}
 
-      {% include "_facts.html" %}
-
-      <div class="metadata">
-        <h3>Title variants</h3>
+      <details class="metadata">
+        <summary>Başlık seçenekleri, açıklama, etiketler, bölümler</summary>
+        <h3>Başlık seçenekleri</h3>
         <ul>{% for t in (v.metadata_titles or []) %}<li>{{ t.text }} <span class="hint">({{ t.rationale }})</span></li>{% endfor %}</ul>
-        <h3>Description</h3>
+        <h3>Açıklama</h3>
         <p style="white-space:pre-wrap;">{{ v.metadata_description }}</p>
-        {# spec 0019: the owner's optional note, added to the long-form description above the sources #}
-        <form method="post" action="/review/{{ v.id }}/note" class="owner-note">
-          <label for="note-{{ v.id }}">Your note (optional, at most {{ note_max }} characters; long-form description only)</label>
-          <textarea id="note-{{ v.id }}" name="note" class="reason" maxlength="{{ note_max }}">{{ v.owner_note or "" }}</textarea>
-          <button type="submit" class="btn">Save note</button>
-          {% if note_error and note_for == v.id|string %}<p class="hint note-error">{{ note_error }}</p>{% endif %}
-          {% if v.owner_note %}<p class="hint">Saved note: {{ v.owner_note }}</p>{% endif %}
-          {% if mv and mv.note_hard %}<ul class="blocked-reasons">{% for h in mv.note_hard %}<li>Blocked by the note: {{ h }}</li>{% endfor %}</ul>{% endif %}
-          {% if mv and mv.note_warnings %}<ul>{% for w in mv.note_warnings %}<li>Warning from the note: {{ w }}</li>{% endfor %}</ul>{% endif %}
-        </form>
-        <h3>Tags</h3>
+        <h3>Etiketler</h3>
         <p>{% for tag in (v.metadata_tags or []) %}<span class="pill muted">{{ tag }}</span>{% endfor %}</p>
-        <h3>Chapters</h3>
+        <h3>Bölümler</h3>
         <ul>
           {% for ch in (v.metadata_chapters or []) %}
           <li>{{ "%d:%02d"|format(ch.start_s // 60, ch.start_s % 60) }} — {{ ch.label }}</li>
           {% endfor %}
         </ul>
+      </details>
+
+      <div class="metadata">
+        {# spec 0019: the owner's optional note, added to the long-form description above the sources #}
+        <form method="post" action="/review/{{ v.id }}/note" class="owner-note">
+          <label for="note-{{ v.id }}">Notun (isteğe bağlı, en çok {{ note_max }} karakter; yalnız uzun videonun açıklamasına eklenir)</label>
+          <textarea id="note-{{ v.id }}" name="note" class="reason" maxlength="{{ note_max }}">{{ v.owner_note or "" }}</textarea>
+          <button type="submit" class="btn">Notu kaydet</button>
+          {% if note_error and note_for == v.id|string %}<p class="hint note-error">{{ note_error }}</p>{% endif %}
+          {% if v.owner_note %}<p class="hint">Kayıtlı not: {{ v.owner_note }}</p>{% endif %}
+          {% if mv and mv.note_hard %}<ul class="blocked-reasons">{% for h in mv.note_hard %}<li>Notun engeli: {{ h }}</li>{% endfor %}</ul>{% endif %}
+          {% if mv and mv.note_warnings %}<ul>{% for w in mv.note_warnings %}<li>Notla ilgili uyarı: {{ w }}</li>{% endfor %}</ul>{% endif %}
+        </form>
+      </div>
       </div>
 
       <div class="actions">
         <form method="post" action="/review/{{ v.id }}/approve">
-          <button type="submit" class="btn approve">Approve</button>
-          {% if mv and mv.note_hard %}<p class="hint">Fix or clear the note before approving: the note is what blocks this upload.</p>
-          {% elif mv and mv.status == "blocked" %}<p class="hint">Approving will not upload: YouTube would reject this metadata. Reject it with the reason; a fixed version needs a new generation.</p>{% endif %}
+          <button type="submit" class="btn approve">Onayla</button>
+          {% if mv and mv.note_hard %}<p class="hint">Onaylamadan önce notu düzelt ya da sil: yüklemeyi engelleyen şey not.</p>
+          {% elif mv and mv.status == "blocked" %}<p class="hint">Onaylasan da yüklenmez: YouTube bu başlık ve açıklamayı kabul etmez. Sebebini yazıp reddet; düzeltilmiş hâli yeniden üretilir.</p>{% endif %}
         </form>
-        <form method="post" action="/review/{{ v.id }}/reject">
-          <textarea name="reason" class="reason" placeholder="Reason for rejection..." required></textarea>
-          <button type="submit" class="btn reject">Reject</button>
+        <form method="post" action="/review/{{ v.id }}/reject" class="reject-form">
+          <textarea name="reason" class="reason" aria-label="Reddetme sebebi" placeholder="Reddetme sebebi" required></textarea>
+          <button type="submit" class="btn reject">Reddet</button>
         </form>
       </div>
     </section>
     {% else %}
-    <p class="empty">Nothing waiting for review{{ " for this channel" if channel_filter else "" }}.</p>
+    <p class="empty">{{ "Bu kanalda i" if channel_filter else "İ" }}ncelenecek video yok. Yeni bir video hazır olunca Telegram'dan haber gelir.</p>
     {% endfor %}
   </main>
-</body>
-</html>
+{% endblock %}

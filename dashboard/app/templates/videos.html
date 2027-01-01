@@ -1,20 +1,7 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YTSystem — Videos</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <style>
-    nav.top { margin-bottom: 1rem; }
-    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
-    nav.top a:hover { text-decoration: underline; }
-
-    .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 1.25rem 0 0.75rem; flex-wrap: wrap; }
-    .filter-pills { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-    .filter-pills a.pill { text-decoration: none; border: 1px solid transparent; }
-    .filter-pills a.pill.active { border-color: currentColor; }
-    .filter-pills a.pill:hover { filter: brightness(1.1); }
+{% extends "_base.html" %}
+{% set active = "videos" %}
+{% block title %}Videolar — YTSystem{% endblock %}
+{% block head %}<style>
 
     .vlist-row { cursor: pointer; }
     .vlist-row:hover td { background: var(--page); }
@@ -31,24 +18,18 @@
     .yt-cell a:hover { text-decoration: underline; }
     .yt-cell .none { color: var(--text-muted); font-size: 0.78rem; }
 
-    .pager { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: 1.25rem; }
-    .pager a, .pager span { font-size: 0.85rem; color: var(--series-1); text-decoration: none; }
-    .pager a:hover { text-decoration: underline; }
-    .pager .disabled { color: var(--text-muted); pointer-events: none; }
-    .pager .count { color: var(--text-muted); }
-  </style>
-</head>
-<body>
-  <header>
-    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/review">Review queue</a><a href="/related-videos">Related videos</a></nav>
-    <h1>Pipeline Videos</h1>
-    <p class="subtitle">{{ total }} video{{ "" if total == 1 else "s" }} — click a row for players, metadata and YouTube upload</p>
-  </header>
+</style>
+{% endblock %}
+{% block content %}
+<header class="page">
+  <h1>Videolar</h1>
+  <p class="subtitle">{{ total }} video. Oynatmak, bilgilerini görmek ya da yüklemek için başlığına tıkla.</p>
+</header>
 
   {% if channels|length > 1 %}
   <div class="toolbar">
     <div class="filter-pills">
-      <a class="pill {{ 'good active' if not channel_filter else 'muted' }}" href="/videos{{ '?state=' + state_filter if state_filter else '' }}">All channels</a>
+      <a class="pill {{ 'good active' if not channel_filter else 'muted' }}" href="/videos{{ '?state=' + state_filter if state_filter else '' }}">Tüm kanallar</a>
       {% for c in channels %}
       <a class="pill {{ 'good active' if channel_filter == c.slug else 'muted' }}" href="/videos?channel={{ c.slug }}{{ '&state=' + state_filter if state_filter else '' }}">{{ c.name }}</a>
       {% endfor %}
@@ -58,24 +39,24 @@
 
   <div class="toolbar">
     <div class="filter-pills">
-      <a class="pill {{ 'good active' if not state_filter else 'muted' }}" href="/videos{{ '?channel=' + channel_filter if channel_filter else '' }}">All states</a>
+      <a class="pill {{ 'good active' if not state_filter else 'muted' }}" href="/videos{{ '?channel=' + channel_filter if channel_filter else '' }}">Tüm durumlar</a>
       {% for s in all_states %}
-      <a class="pill {{ 'good active' if state_filter == s else 'muted' }}" href="/videos?state={{ s }}{{ '&channel=' + channel_filter if channel_filter else '' }}">{{ s.replace("_", " ") }}</a>
+      <a class="pill {{ 'good active' if state_filter == s else 'muted' }}" href="/videos?state={{ s }}{{ '&channel=' + channel_filter if channel_filter else '' }}">{{ state_label(s) }}</a>
       {% endfor %}
     </div>
   </div>
 
-  <main class="card" style="padding: 0;">
+  <main class="card list">
     {% if videos %}
     <table>
       <thead>
         <tr>
-          <th></th>
-          <th>Title</th>
-          <th>State</th>
-          <th>Scores</th>
+          <th><span class="sr">Kapak</span></th>
+          <th>Başlık</th>
+          <th>Durum</th>
+          <th>Puanlar</th>
           <th>YouTube</th>
-          <th>Created</th>
+          <th>Oluşturuldu</th>
         </tr>
       </thead>
       <tbody>
@@ -89,42 +70,41 @@
             {% endif %}
           </td>
           <td class="title-cell wrap">
-            <span class="t">{{ v.title or "(untitled)" }}</span>
-            <span class="sub">{{ v.channel }} &middot; {{ v.sub_niche or v.niche }}</span>
+            <a class="t" href="/videos/{{ v.id }}">{{ v.title or "(başlıksız)" }}</a>
+            <span class="sub"><span class="ch" data-channel="{{ v.channel }}">{{ v.channel }}</span> &middot; {{ v.sub_niche or v.niche }}</span>
           </td>
-          <td><span class="pill {{ {'PENDING_REVIEW': 'warn', 'APPROVED': 'warn', 'UPLOADED': 'good', 'PUBLISHED': 'good', 'ANALYZED': 'good', 'REJECTED': 'bad'}.get(v.state.value, 'muted') }}">{{ v.state.value.replace("_", " ") }}</span></td>
+          <td><span class="pill {{ {'PENDING_REVIEW': 'warn', 'APPROVED': 'warn', 'UPLOADED': 'good', 'PUBLISHED': 'good', 'ANALYZED': 'good', 'REJECTED': 'bad'}.get(v.state.value, 'muted') }}">{{ state_label(v.state.value) }}</span></td>
           <td class="score-cell">
-            {% if v.originality_score is not none %}orig {{ "%.0f"|format(v.originality_score) }}{% else %}<span class="miss">&mdash;</span>{% endif %}
-            {% if v.vidpulse_score is not none %} &middot; pulse {{ "%.0f"|format(v.vidpulse_score) }}{% endif %}
+            {% if v.originality_score is not none %}özgünlük {{ "%.0f"|format(v.originality_score) }}{% else %}<span class="miss">&mdash;</span>{% endif %}
+            {% if v.vidpulse_score is not none %} &middot; VidPulse {{ "%.0f"|format(v.vidpulse_score) }}{% endif %}
           </td>
           <td class="yt-cell">
-            {% if v.youtube_video_id %}<a href="https://www.youtube.com/watch?v={{ v.youtube_video_id }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">&#9654; long-form</a>{% endif %}
+            {% if v.youtube_video_id %}<a href="https://www.youtube.com/watch?v={{ v.youtube_video_id }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">uzun video</a>{% endif %}
             {% if v.youtube_video_id and v.shorts_youtube_video_id %}<br>{% endif %}
-            {% if v.shorts_youtube_video_id %}<a href="https://www.youtube.com/watch?v={{ v.shorts_youtube_video_id }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">&#9654; shorts</a>{% endif %}
-            {% if not v.youtube_video_id and not v.shorts_youtube_video_id %}<span class="none">not uploaded</span>{% endif %}
+            {% if v.shorts_youtube_video_id %}<a href="https://www.youtube.com/watch?v={{ v.shorts_youtube_video_id }}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Short</a>{% endif %}
+            {% if not v.youtube_video_id and not v.shorts_youtube_video_id %}<span class="none">yüklenmedi</span>{% endif %}
           </td>
-          <td>{{ v.created_at.strftime("%b %d, %H:%M") }}</td>
+          <td>{{ local_time(v.created_at) }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
     {% else %}
-    <p class="empty" style="padding: 1.25rem;">No videos{{ " in this state" if state_filter else "" }}{{ " for this channel" if channel_filter else "" }} yet.</p>
+    <p class="empty" style="padding: 1.25rem;">{{ "Bu seçime uyan video yok." if state_filter or channel_filter else "Henüz video yok." }}</p>
     {% endif %}
   </main>
 
   <div class="pager">
     {% if page > 1 %}
-    <a href="/videos?page={{ page - 1 }}{{ '&state=' + state_filter if state_filter else '' }}{{ '&channel=' + channel_filter if channel_filter else '' }}">&larr; Prev</a>
+    <a href="/videos?page={{ page - 1 }}{{ '&state=' + state_filter if state_filter else '' }}{{ '&channel=' + channel_filter if channel_filter else '' }}">&larr; Önceki</a>
     {% else %}
-    <span class="disabled">&larr; Prev</span>
+    <span class="disabled">&larr; Önceki</span>
     {% endif %}
-    <span class="count">Page {{ page }}</span>
+    <span class="count">Sayfa {{ page }}</span>
     {% if has_next %}
-    <a href="/videos?page={{ page + 1 }}{{ '&state=' + state_filter if state_filter else '' }}{{ '&channel=' + channel_filter if channel_filter else '' }}">Next &rarr;</a>
+    <a href="/videos?page={{ page + 1 }}{{ '&state=' + state_filter if state_filter else '' }}{{ '&channel=' + channel_filter if channel_filter else '' }}">Sonraki &rarr;</a>
     {% else %}
-    <span class="disabled">Next &rarr;</span>
+    <span class="disabled">Sonraki &rarr;</span>
     {% endif %}
   </div>
-</body>
-</html>
+{% endblock %}

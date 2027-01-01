@@ -121,7 +121,7 @@ async def test_a_dead_upload_does_not_block_the_reject_for_ever(env):
 
 async def test_empty_reason_is_refused(env):
     await env.add()
-    assert "reason" in (await env.reject("  "))["error"][0]
+    assert "sebebini" in (await env.reject("  "))["error"][0]
     assert (await env.get()).state == VideoState.APPROVED
 
 
@@ -206,18 +206,18 @@ def _claim(verdict, quote):
 
 
 def test_the_card_shows_every_facts_state():
-    assert "Not checked <span" in card(_video(fact_check=None))
-    assert "Not checked yet" in card(_video(fact_check=FC.start(datetime.now(timezone.utc))))
+    assert "Denetlenmedi <span" in card(_video(fact_check=None))
+    assert "Henüz denetlenmedi" in card(_video(fact_check=FC.start(datetime.now(timezone.utc))))
 
     html = card(_video(fact_check=_facts(_claim("supported", "Sales rose."))))
-    assert "1 supported · 0 not found · 0 corrected" in html and 'href="https://investor.example/q3"' in html
+    assert "1 doğrulandı · 0 bulunamadı · 0 düzeltildi" in html and 'href="https://investor.example/q3"' in html
 
     html = card(_video(fact_check=_facts(_claim("not_found", "Nobody <b>knows</b>."))))
-    assert "0 supported · 1 not found" in html and "Nobody &lt;b&gt;knows&lt;/b&gt;." in html
+    assert "0 doğrulandı · 1 bulunamadı" in html and "Nobody &lt;b&gt;knows&lt;/b&gt;." in html
 
     fixed = {"old": "It was 115.", "new": "It was 135.", "url": "https://investor.example/q3", "publisher": "Meta"}
     html = card(_video(fact_check=_facts(corrections=[fixed])))
-    assert "Old: It was 115." in html and "New: It was 135." in html and "Source: <a href=" in html
+    assert "Eski: It was 115." in html and "Yeni: It was 135." in html and "Kaynak: <a href=" in html
 
     bad = {**_claim("supported", "x"), "url": "javascript:alert(1)"}
     assert "javascript:" not in card(_video(fact_check=_facts(bad)))

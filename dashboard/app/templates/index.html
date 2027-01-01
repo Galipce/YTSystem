@@ -1,74 +1,91 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YTSystem Dashboard</title>
-  <link rel="stylesheet" href="/static/style.css">
-</head>
-<body>
-  <header>
-    <h1>YTSystem Dashboard</h1>
-    <p class="subtitle">Phase 1 Intelligence — niche scores, trend signals, platform/policy updates</p>
-    <p>
-      <a href="/videos" style="color:var(--series-1)">Pipeline videos &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/review" style="color:var(--series-1)">Review queue &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/related-videos" style="color:var(--series-1)">Related videos &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/scorecard" style="color:var(--series-1)">Distribution scorecard &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/channel-changes" style="color:var(--series-1)">Channel changes &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/vidpulse" style="color:var(--series-1)">VidPulse analiz &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/strategy" style="color:var(--series-1)">Strategy report &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/channels/mind_patterns/diagnosis" style="color:var(--series-1)">Mind Patterns teşhis &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/channels/delta_ledger/diagnosis" style="color:var(--series-1)">Delta Ledger teşhis &rarr;</a>
-      &nbsp;&middot;&nbsp;
-      <a href="/youtube-connections" style="color:var(--series-1)">YouTube connections &rarr;</a>
-    </p>
-    {# spec 0023 (plan R-7): both paid components' spend this UTC month, next to each other #}
-    <p class="spend" id="spend-this-month">
-      {% if spend %}
-      Spend this month ({{ spend.month }}, UTC):
-      Anthropic ${{ "%.2f"|format(spend.anthropic) }} of ${{ "%.2f"|format(spend.anthropic_cap) }}
-      &middot; Images ${{ "%.2f"|format(spend.images) }} of ${{ "%.2f"|format(spend.images_cap) }}
-      {% else %}
-      Spend this month: unavailable (database not reachable)
-      {% endif %}
-    </p>
-  </header>
+{% extends "_base.html" %}
+{% set active = "home" %}
+{% block title %}Bugün — YTSystem{% endblock %}
+{% macro thumb(v) %}{% if v.thumbnail_path %}<img src="/media/{{ v.thumbnail_path }}" alt="" loading="lazy">{% else %}<span class="no-thumb"></span>{% endif %}{% endmacro %}
+{% macro task(v, href, what, button) %}
+<li class="task">
+  {{ thumb(v) }}
+  <div class="what">
+    <span class="t">{{ v.title or "(başlıksız)" }}</span>
+    <span class="sub"><span class="ch" data-channel="{{ v.channel }}">{{ v.channel }}</span> {{ what }}</span>
+  </div>
+  <a class="btn go" href="{{ href }}">{{ button }}<span class="sr">: {{ v.title or "başlıksız video" }}</span></a>
+</li>
+{% endmacro %}
+{% block content %}
+<header class="page">
+  <p class="date">{{ today }}</p>
+  {% if not o %}
+  <h1>Veritabanına ulaşılamıyor</h1>
+  <p class="subtitle">Videolar şu an gösterilemiyor. Sunucu yeni açıldıysa bir dakika sonra sayfayı yenile.</p>
+  {% else %}
+  {% set waiting = o.review|length + o.upload|length + o.related|length %}
+  <h1>{% if waiting %}{{ waiting }} iş seni bekliyor{% else %}Bugün senden bir şey beklenmiyor{% endif %}</h1>
+  {% endif %}
+</header>
 
-  <main class="grid wide">
-    <section class="card" style="grid-column: 1 / -1;">
-      <h2>Niche Scores <span class="hint">latest niche_analyzer run, US</span></h2>
-      <div class="chart-legend">
-        <span class="key"><span class="swatch" style="background:var(--series-1)"></span>Below pilot threshold</span>
-        <span class="key"><span class="swatch" style="background:var(--status-good)"></span>Pilot eligible (&ge; 70)</span>
-      </div>
-      <div id="niche-chart"></div>
-    </section>
+{% if o %}
+<main class="home">
+  <section class="tasks" aria-labelledby="tasks-h">
+    <h2 id="tasks-h">Seni bekleyenler</h2>
+    {% if waiting %}
+    <ul>
+      {% for v in o.review %}{{ task(v, "/review#video-" ~ v.id, "izle, onayla ya da reddet", "İncele") }}{% endfor %}
+      {% for v in o.upload %}{{ task(v, "/videos/" ~ v.id, "onaylandı, YouTube'a yüklenmeyi bekliyor", "Yüklemeye git") }}{% endfor %}
+      {% for v in o.related %}{{ task(v, "/related-videos", "Short yayında, ilgili videosu ayarlanacak", "Ayarla") }}{% endfor %}
+    </ul>
+    {% else %}
+    <p class="empty">Yeni bir video hazır olunca burada görünür ve Telegram'dan haber gelir.</p>
+    {% endif %}
+  </section>
 
-    <section class="card" style="grid-column: 1 / -1;">
-      <h2>Niche Score Breakdown</h2>
-      <div id="niche-table"></div>
-    </section>
+  <section class="next" aria-labelledby="next-h">
+    <h2 id="next-h">Sıradaki yayınlar</h2>
+    {% if o.next %}
+    <ol>
+      {% for p in o.next %}
+      <li><time datetime="{{ p.at.isoformat() }}">{{ local_time(p.at) }}</time>
+        <a href="/videos/{{ p.video.id }}">{{ p.video.title or "(başlıksız)" }}</a>
+        <span class="sub"><span class="ch" data-channel="{{ p.video.channel }}">{{ p.video.channel }}</span> {{ p.kind }}</span></li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty">Planlanmış yayın yok. Yüklediğin video buraya kendi saatiyle gelir.</p>
+    {% endif %}
+  </section>
 
-    <section class="card">
-      <h2>Recent Trend Signals <span class="hint">last 7 days</span></h2>
-      <div id="trends-table"></div>
-    </section>
+  <section class="lines" aria-labelledby="lines-h">
+    <h2 id="lines-h">Üretim hattı</h2>
+    {% for line in o.lines %}
+    <div class="line">
+      <h3><span class="ch" data-channel="{{ line.channel.name }}">{{ line.channel.name }}</span> <a class="more" href="/channels/{{ line.channel.slug }}/diagnosis">Kanal teşhisi</a></h3>
+      <ol class="steps-row">
+        {% for s in line.steps %}<li{% if s.count %} class="busy"{% endif %}><span class="n">{{ s.count }}</span><span class="name">{{ s.name }}</span></li>{% endfor %}
+      </ol>
+    </div>
+    {% else %}
+    <p class="empty">Etkin kanal yok.</p>
+    {% endfor %}
+  </section>
+</main>
+{% endif %}
 
-    <section class="card">
-      <h2>Platform / Policy Updates <span class="hint">last 7 days</span></h2>
-      <div id="policy-table"></div>
-    </section>
-  </main>
-
-  <script src="/static/dashboard.js"></script>
-</body>
-</html>
+<footer class="meters">
+  {% if o %}
+  <div class="meter">
+    <label for="claude-use">Bugünkü Claude isteği: {{ o.requests }} / {{ o.requests_cap }}</label>
+    <meter id="claude-use" min="0" max="{{ o.requests_cap }}" high="{{ (o.requests_cap * 0.8)|int }}" optimum="0" value="{{ [o.requests, o.requests_cap]|min }}">{{ o.requests }} / {{ o.requests_cap }}</meter>
+  </div>
+  {% endif %}
+  {# spec 0023 (plan R-7): both paid components' spend this UTC month, next to each other #}
+  <p class="spend" id="spend-this-month">
+    {% if spend %}
+    Bu ayki harcama ({{ spend.month }}, UTC):
+    Anthropic ${{ "%.2f"|format(spend.anthropic) }} / ${{ "%.2f"|format(spend.anthropic_cap) }}
+    &middot; Görsel ${{ "%.2f"|format(spend.images) }} / ${{ "%.2f"|format(spend.images_cap) }}
+    {% else %}
+    Bu ayki harcama: gösterilemiyor (veritabanına ulaşılamadı)
+    {% endif %}
+  </p>
+</footer>
+{% endblock %}

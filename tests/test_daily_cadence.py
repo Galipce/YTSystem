@@ -261,5 +261,5 @@ async def test_reminder_waits_for_the_long_form(related_env):
         s.add(v)
         await s.commit()
     assert await remind() == 0 and related_env.sent == []
-    assert "No Shorts waiting for a related video." in page(related_env).text
+    assert "İlgili videosu ayarlanacak Short yok." in page(related_env).text
     assert await remind(REAL_NOW + timedelta(minutes=31)) == 1  # the long-form is public now

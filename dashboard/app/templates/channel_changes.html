@@ -1,31 +1,15 @@
-<!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YTSystem — Channel changes</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <style>
-    nav.top { margin-bottom: 1rem; }
-    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
-    .msg { padding: 0.6rem 0.9rem; border-radius: 6px; margin-bottom: 1rem; }
-    .msg.error { border: 2px solid var(--status-bad, #b00020); }
-    .msg.ok { border: 2px solid var(--status-good, #1a7f37); }
-    .note { font-size: 0.85rem; color: var(--text-secondary); }
-    .btn { padding: 0.55rem 1.1rem; border-radius: 6px; border: none; font-weight: 600; cursor: pointer; font-size: 0.9rem; color: white; }
-    .btn.approve { background: var(--status-good); }
-    .btn.decline { background: var(--status-bad, #b00020); }
-    .btn.build { background: var(--series-1); }
-    form.inline { display: inline-block; margin-right: 0.6rem; }
+{% extends "_base.html" %}
+{% set active = "changes" %}
+{% block title %}Channel changes — YTSystem{% endblock %}
+{% block head %}<style>
     code.kw { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
-  </style>
-</head>
-<body>
-  <header>
-    <nav class="top"><a href="/">&larr; Dashboard</a><a href="/scorecard">Scorecard</a></nav>
-    <h1>Channel changes</h1>
-    <p class="subtitle">Spec 0024 — playlists and keywords that follow today's topics. Nothing changes on YouTube until you approve this exact list.</p>
-  </header>
+</style>
+{% endblock %}
+{% block content %}
+<header class="page">
+  <h1>Channel changes</h1>
+  <p class="subtitle">Spec 0024 — playlists and keywords that follow today's topics. Nothing changes on YouTube until you approve this exact list.</p>
+</header>
 
   {% if error %}<div class="msg error" role="alert">{{ error }}</div>{% endif %}
   {% if msg %}<div class="msg ok" role="status">{{ msg }}</div>{% endif %}
@@ -87,5 +71,4 @@
     </form>
   </section>
   {% endif %}
-</body>
-</html>
+{% endblock %}

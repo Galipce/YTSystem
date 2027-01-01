@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, or_, select, update
 
+from dashboard.app import home
 from dashboard.app.auth import require_operator
 from dashboard.app.diagnosis import router as diagnosis_router
 from dashboard.app.scorecard import router as scorecard_router
@@ -56,6 +57,7 @@ app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 app.mount("/media", StaticFiles(directory=MEDIA_ROOT), name="media")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 templates.env.globals["facts_card"] = fact_check.card  # spec 0030, _facts.html
+templates.env.globals.update(local_time=home.local_time, state_label=home.state_name)  # spec 0034
 app.include_router(vidpulse_router)
 app.include_router(diagnosis_router)
 app.include_router(scorecard_router)  # spec 0021
@@ -283,7 +285,13 @@ async def _spend_this_month() -> dict | None:
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    return templates.TemplateResponse(request, "index.html", {"spend": await _spend_this_month()})
+    return templates.TemplateResponse(request, "index.html", {
+        "spend": await _spend_this_month(), "o": await home.overview(get_session), "today": home.today_line()})
+
+
+@app.get("/research", response_class=HTMLResponse)
+async def research(request: Request):
+    return templates.TemplateResponse(request, "research.html", {})
 
 
 PAGE_SIZE = 25
@@ -405,26 +413,26 @@ async def upload_all_now(video_id: str):
         if video is None:
             return RedirectResponse("/videos?error=Video+not+found", status_code=303)
         cuts = [
-            ("long-form", video.video_path, video.youtube_video_id, upload_video_by_id),
-            ("Shorts", video.shorts_video_path, video.shorts_youtube_video_id, upload_shorts_by_id),
+            ("Uzun video", video.video_path, video.youtube_video_id, upload_video_by_id),
+            ("Short", video.shorts_video_path, video.shorts_youtube_video_id, upload_shorts_by_id),
         ]
 
     outcomes = []
     for label, path, youtube_id, upload in cuts:
         if not path:
-            outcomes.append(f"{label}: no cut")
+            outcomes.append(f"{label}: hazır değil")
             continue
         if youtube_id:
-            outcomes.append(f"{label}: already on YouTube")
+            outcomes.append(f"{label}: zaten YouTube'da")
             continue
         try:
             new_id = await upload(uuid.UUID(video_id))
         except Exception as exc:
-            outcomes.append(f"{label} failed: {exc}")
+            outcomes.append(f"{label} yüklenemedi: {exc}")
             return RedirectResponse(
                 f"/videos/{video_id}?error={quote(' · '.join(outcomes))}", status_code=303
             )
-        outcomes.append(f"{label}: uploaded as {new_id}")
+        outcomes.append(f"{label}: yüklendi ({new_id})")
     return RedirectResponse(f"/videos/{video_id}?msg={quote(' · '.join(outcomes))}", status_code=303)
 
 
@@ -494,7 +502,7 @@ async def approve_video(video_id: str):
         if (getattr(video, "metadata_validation", None) or {}).get("note_hard"):
             # Spec 0019, review r1 L-1: the owner's note blocks the upload and only the note can
             # fix it - approved, the video would sit blocked with its note no longer editable.
-            message = "Not approved: your note blocks the upload. Fix or clear the note first."
+            message = "Onaylanmadı: notun yüklemeyi engelliyor. Önce notu düzelt ya da sil."
             return RedirectResponse(f"/review?note_for={video_id}&note_error={quote(message)}", status_code=303)
         video.state = VideoState.APPROVED
         session.add(
@@ -613,7 +621,7 @@ async def reject_approved_video(video_id: str, reason: str = Form("")):
     back = f"/videos/{video_id}"
     reason = reason.strip()
     if not reason:
-        return RedirectResponse(f"{back}?error={quote('Write a reason for the rejection')}", status_code=303)
+        return RedirectResponse(f"{back}?error={quote('Reddetme sebebini yaz')}", status_code=303)
     async with get_session() as session:
         result = await session.execute(
             update(Video)
@@ -627,7 +635,7 @@ async def reject_approved_video(video_id: str, reason: str = Form("")):
         )
         if result.rowcount != 1:
             await session.rollback()
-            text = "Not rejected: only an approved video that is not on YouTube and not being uploaded can be"
+            text = "Reddedilmedi: yalnız onaylanmış, YouTube'da olmayan ve o an yüklenmeyen bir video reddedilebilir"
             return RedirectResponse(f"{back}?error={quote(text)}", status_code=303)
         session.add(StateTransition(
             id=uuid.uuid4(), video_id=uuid.UUID(video_id), from_state=VideoState.APPROVED,
@@ -636,7 +644,7 @@ async def reject_approved_video(video_id: str, reason: str = Form("")):
         await session.commit()
         channel_id = (await session.get(Video, uuid.UUID(video_id))).channel_id
     await _start_next_video(channel_id)
-    return RedirectResponse(f"{back}?msg=Rejected", status_code=303)
+    return RedirectResponse(f"{back}?msg=Reddedildi", status_code=303)
 
 
 # --- Spec 0024 (Requirement 12): channel changes need the owner's approval -------------------

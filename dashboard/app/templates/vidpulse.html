@@ -1,11 +1,7 @@
-<!doctype html>
-<html lang="tr">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>YTSystem — VidPulse Analiz</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <style>
+{% extends "_base.html" %}
+{% set active = "vidpulse" %}
+{% block title %}VidPulse analizi — YTSystem{% endblock %}
+{% block head %}<style>
     .vp-form-card { max-width: 560px; }
     .vp-form label { display: block; font-weight: 600; margin-top: 1rem; margin-bottom: 0.4rem; font-size: 0.85rem; color: var(--text-secondary); }
     .vp-form input[type="text"], .vp-form input[type="file"] {
@@ -15,23 +11,18 @@
     .vp-form input:focus { outline: 2px solid var(--series-1); outline-offset: 1px; }
     .vp-divider { display: flex; align-items: center; gap: 0.75rem; color: var(--text-muted); font-size: 0.78rem; margin: 1.2rem 0; }
     .vp-divider::before, .vp-divider::after { content: ""; flex: 1; height: 1px; background: var(--gridline); }
-    .vp-error { color: var(--status-bad); margin-top: 0.8rem; font-size: 0.85rem; }
     .vp-submit {
       margin-top: 1.3rem; width: 100%; padding: 0.7rem; border-radius: 8px; border: none;
       background: var(--series-1); color: white; font-weight: 700; font-size: 0.92rem; cursor: pointer;
     }
     .vp-submit:hover { filter: brightness(1.08); }
-    nav.top { margin-bottom: 1rem; }
-    nav.top a { color: var(--series-1); text-decoration: none; font-size: 0.85rem; margin-right: 1rem; }
-    nav.top a:hover { text-decoration: underline; }
-  </style>
-</head>
-<body>
-  <header>
-    <nav class="top"><a href="/">&larr; Dashboard</a></nav>
-    <h1>VidPulse Analiz</h1>
-    <p class="subtitle">Bir YouTube linki yapıştırın veya video dosyası yükleyin — VidPulse gerçek analiz yapar, sonucu Türkçe olarak gösteririz.</p>
-  </header>
+</style>
+{% endblock %}
+{% block content %}
+<header class="page">
+  <h1>VidPulse analizi</h1>
+  <p class="subtitle">Bir YouTube linki yapıştırın veya video dosyası yükleyin — VidPulse gerçek analiz yapar, sonucu Türkçe olarak gösteririz.</p>
+</header>
 
   <main class="grid wide">
     <section class="card vp-form-card">
@@ -52,5 +43,4 @@
       <p class="hint" style="margin-top:1.1rem; display:block;">VidPulse'un gerçek analizi (ASR + sahne tespiti + Claude değerlendirmesi) videoya göre 30-90 dakika sürebilir. Analiz başladıktan sonra sonuç sayfası otomatik olarak yenilenir.</p>
     </section>
   </main>
-</body>
-</html>
+{% endblock %}

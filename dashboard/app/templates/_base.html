@@ -1,0 +1,40 @@
+{# Spec 0034: the frame every signed-in page shares. A page sets `active` to its menu key. #}
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}YTSystem{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body class="app">
+  {% macro item(key, href, label) %}<a href="{{ href }}"{% if active == key %} aria-current="page"{% endif %}>{{ label }}</a>{% endmacro %}
+  <a class="skip" href="#content">İçeriğe geç</a>
+  <nav class="side" aria-label="Ana menü">
+    <a class="brand" href="/">YTSystem</a>
+    <div class="group">
+      {{ item("home", "/", "Bugün") }}
+      {{ item("review", "/review", "İnceleme") }}
+      {{ item("videos", "/videos", "Videolar") }}
+      {{ item("related", "/related-videos", "İlgili videolar") }}
+    </div>
+    <div class="group">
+      <span class="group-name">Kanallar</span>
+      {{ item("connections", "/youtube-connections", "YouTube bağlantıları") }}
+      {{ item("changes", "/channel-changes", "Kanal değişiklikleri") }}
+    </div>
+    <div class="group">
+      <span class="group-name">Ölçüm</span>
+      {{ item("scorecard", "/scorecard", "Haftalık karne") }}
+      {{ item("vidpulse", "/vidpulse", "VidPulse analizi") }}
+      {{ item("research", "/research", "Niş ve trendler") }}
+      {{ item("strategy", "/strategy", "Strateji raporu") }}
+    </div>
+  </nav>
+  <div class="content" id="content">
+    {% block content %}{% endblock %}
+  </div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

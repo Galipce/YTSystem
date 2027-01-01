@@ -79,29 +79,29 @@ def test_uploads_long_then_shorts(setup):
 
 def test_message_names_each_outcome(setup):
     msg, _ = _post(setup)
-    assert "long-form: uploaded as LONG123" in msg
-    assert "Shorts: uploaded as SHORT456" in msg
+    assert "Uzun video: yüklendi (LONG123)" in msg
+    assert "Short: yüklendi (SHORT456)" in msg
 
 
 def test_skips_cut_already_on_youtube(setup):
     setup["video"] = _FakeVideo(long_id="OLD1")
     msg, error = _post(setup)
     assert setup["calls"] == ["shorts"]
-    assert "long-form: already on YouTube" in msg and "Shorts: uploaded as SHORT456" in msg
+    assert "Uzun video: zaten YouTube'da" in msg and "Short: yüklendi (SHORT456)" in msg
     assert error is None
 
     setup["calls"].clear()
     setup["video"] = _FakeVideo(long_id="OLD1", shorts_id="OLD2")
     msg, _ = _post(setup)
     assert setup["calls"] == []
-    assert "long-form: already on YouTube" in msg and "Shorts: already on YouTube" in msg
+    assert "Uzun video: zaten YouTube'da" in msg and "Short: zaten YouTube'da" in msg
 
 
 def test_skips_missing_cut(setup):
     setup["video"] = _FakeVideo(shorts_path=None)
     msg, _ = _post(setup)
     assert setup["calls"] == ["long"]
-    assert "Shorts: no cut" in msg
+    assert "Short: hazır değil" in msg
 
 
 def test_long_failure_stops_before_shorts(setup):
@@ -109,14 +109,14 @@ def test_long_failure_stops_before_shorts(setup):
     msg, error = _post(setup)
     assert setup["calls"] == ["long"]
     assert msg is None
-    assert "long-form failed" in error and "long boom" in error
+    assert "Uzun video yüklenemedi" in error and "long boom" in error
 
 
 def test_shorts_failure_keeps_long_outcome(setup):
     setup["fail"].add("shorts")
     msg, error = _post(setup)
     assert setup["calls"] == ["long", "shorts"]
-    assert "long-form: uploaded as LONG123" in error and "Shorts failed" in error
+    assert "Uzun video: yüklendi (LONG123)" in error and "Short yüklenemedi" in error
 
 
 def _render(**fields) -> str:
@@ -131,7 +131,7 @@ def _render(**fields) -> str:
 def test_page_shows_one_upload_button():
     html = _render(video_path="v.mp4", shorts_video_path="s.mp4")
     assert html.count("/upload-all\"") == 1  # spec 0030: the page also has the late reject's form
-    assert "/upload-all" in html and ">Upload to YouTube<" in html
+    assert "/upload-all" in html and ">YouTube'a yükle<" in html
     assert "/upload-shorts" not in html and '/upload"' not in html
 
     html = _render(video_path="v.mp4", shorts_video_path="s.mp4", youtube_video_id="L1")
@@ -145,6 +145,6 @@ def test_uploaded_cuts_keep_links_and_no_button():
         scheduled_publish_at=publish, shorts_scheduled_publish_at=publish,
     )
     assert "/upload-all" not in html
-    assert "watch?v=L1" in html and "Long-form on YouTube" in html
-    assert "watch?v=S1" in html and "Shorts on YouTube" in html
-    assert html.count("goes public Dec 10, 00:00 UTC") == 2
+    assert "watch?v=L1" in html and "Uzun video YouTube'da" in html
+    assert "watch?v=S1" in html and "Short YouTube'da" in html
+    assert html.count("yayın zamanı: 10 Aralık 2026 03:00") == 2

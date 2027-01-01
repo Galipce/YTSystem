@@ -73,9 +73,9 @@ def _buttons(html):
 def test_three_variants_side_by_side_with_the_first_selected():
     html = card(with_variants())
     assert _buttons(html) == [
-        ("true", "Variant 1 of 3, selected: Half GONE"),
-        ("false", "Variant 2 of 3, fallback: $4B GONE"),
-        ("false", "Variant 3 of 3: Amon&#39;s BET"),
+        ("true", "Kapak 1 / 3, seçili: Half GONE"),
+        ("false", "Kapak 2 / 3, yedek kapak: $4B GONE"),
+        ("false", "Kapak 3 / 3: Amon&#39;s BET"),
     ]
     assert html.count('<figure class="thumb-variant') == 3 and html.count('<figure class="thumb-variant selected"') == 1
     # the hook is each variant's alt text and in its button's accessible name (review r1, L-1);
@@ -84,8 +84,8 @@ def test_three_variants_side_by_side_with_the_first_selected():
         assert f'alt="{hook}"' in html
     vid = re.search(r'id="video-([0-9a-f-]+)"', html).group(1)
     for n in (1, 2, 3):
-        assert f'<a href="/media/{vid}/thumbnail-{n}.jpg" download>Download full size</a>' in html
-    assert ">fallback<" in html and "Wikimedia Commons, CC BY-SA 4.0" in html
+        assert f'<a href="/media/{vid}/thumbnail-{n}.jpg" download>Tam boy indir</a>' in html
+    assert ">yedek kapak<" in html and "Wikimedia Commons, CC BY-SA 4.0" in html
     assert 'alt="thumbnail"' not in html  # no second, single thumbnail
 
 
@@ -96,8 +96,8 @@ def test_selecting_another_moves_the_mark_and_survives_a_reload(dash):
     assert dash.session.commits == 1 and "thumbnail variant 3 selected" in dash.session.added[-1].reason
     assert r.headers["location"] == f"/review#video-{v.id}"
     # a reload renders from the stored row
-    assert _buttons(card(v))[2] == ("true", "Variant 3 of 3, selected: Amon&#39;s BET")
-    assert _buttons(card(v))[0] == ("false", "Variant 1 of 3: Half GONE")
+    assert _buttons(card(v))[2] == ("true", "Kapak 3 / 3, seçili: Amon&#39;s BET")
+    assert _buttons(card(v))[0] == ("false", "Kapak 1 / 3: Half GONE")
 
 
 @pytest.mark.parametrize("n", [0, 4, 99])
@@ -126,7 +126,7 @@ def test_a_video_from_before_the_deploy_shows_one_thumbnail_without_a_selector()
     v.thumbnail_variants = None
     html = card(v)
     assert '<img src="/media/old/thumbnail.jpg" alt="thumbnail">' in html
-    assert 'class="thumb-pick"' not in html and "Variant 1 of" not in html
+    assert 'class="thumb-pick"' not in html and "Kapak 1 /" not in html
 
 
 def test_a_video_without_any_thumbnail_shows_no_thumbnail_section():
@@ -162,8 +162,8 @@ def test_the_home_page_shows_both_month_totals(monkeypatch):
     monkeypatch.setattr(main, "get_session", lambda: session)
     html = TestClient(main.app).get("/", auth=(USER, PASSWORD)).text
     month = datetime.now(timezone.utc).strftime("%Y-%m")
-    assert f"Spend this month ({month}, UTC):" in html
-    assert "Anthropic $3.40 of $15.00" in html and "Images $2.02 of $10.00" in html
+    assert f"Bu ayki harcama ({month}, UTC):" in html
+    assert "Anthropic $3.40 / $15.00" in html and "Görsel $2.02 / $10.00" in html
 
 
 def test_the_home_page_renders_without_a_database(monkeypatch):
@@ -175,7 +175,7 @@ def test_the_home_page_renders_without_a_database(monkeypatch):
 
     monkeypatch.setattr(main, "get_session", broken)
     r = TestClient(main.app).get("/", auth=(USER, PASSWORD))
-    assert r.status_code == 200 and "Spend this month: unavailable" in r.text
+    assert r.status_code == 200 and "Bu ayki harcama: gösterilemiyor" in r.text
 
 
 # --- Spec 0025, CB-5: one thumbnail, used as is - no selector ------------------------------------
@@ -197,10 +197,10 @@ def test_single_thumbnail_no_selector():
     html = card(v)
     assert _buttons(html) == [] and 'class="thumb-pick"' not in html and f"/review/{v.id}/thumbnail/" not in html
     assert html.count(f'src="/media/{v.id}/thumbnail-1.jpg"') == 1  # shown once, not again below
-    assert "design big_number (slot 4 of 5)" in html
-    assert f'<a href="/media/{v.id}/thumbnail-1.jpg" download>Download full size</a>' in html
-    assert 'alt="Thumbnail (big_number): $4B GONE"' in html
-    assert 'class="pill muted">fallback<' not in html
+    assert "tasarım big_number (4/5)" in html
+    assert f'<a href="/media/{v.id}/thumbnail-1.jpg" download>Tam boy indir</a>' in html
+    assert 'alt="Kapak (big_number): $4B GONE"' in html
+    assert 'class="pill muted">yedek kapak<' not in html
 
 
 def test_single_thumbnail_marks_a_fallback_and_shows_a_credit():
@@ -208,5 +208,5 @@ def test_single_thumbnail_marks_a_fallback_and_shows_a_credit():
     v.thumbnail_variants[0].update(fallback=True, design="top_banner", layout="top_banner",
                                    credit="Thumbnail photo: Jane Doe / Wikimedia Commons, CC BY-SA 4.0")
     html = card(v)
-    assert 'class="pill muted">fallback<' in html and "design top_banner (slot 4 of 5)" in html
+    assert 'class="pill muted">yedek kapak<' in html and "tasarım top_banner (4/5)" in html
     assert "Jane Doe / Wikimedia Commons" in html

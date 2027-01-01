@@ -1,0 +1,32 @@
+{% extends "_base.html" %}
+{% set active = "research" %}
+{% block title %}Niş ve trendler — YTSystem{% endblock %}
+{% block content %}
+<header class="page">
+  <h1>Niş ve trendler</h1>
+  <p class="subtitle">Yeni kanal ve konu seçimi için toplanan araştırma verisi. Grafiklerin dili İngilizce.</p>
+</header>
+<main class="grid wide">
+  <section class="card full">
+    <h2>Niş puanları <span class="hint">son ölçüm, ABD</span></h2>
+    <div class="chart-legend">
+      <span class="key"><span class="swatch" style="background:var(--series-1)"></span>Deneme eşiğinin altında</span>
+      <span class="key"><span class="swatch" style="background:var(--status-good)"></span>Denenebilir (&ge; 70)</span>
+    </div>
+    <div id="niche-chart"></div>
+  </section>
+  <section class="card full">
+    <h2>Puanların dökümü</h2>
+    <div id="niche-table"></div>
+  </section>
+  <section class="card">
+    <h2>Trend sinyalleri <span class="hint">son 7 gün</span></h2>
+    <div id="trends-table"></div>
+  </section>
+  <section class="card">
+    <h2>YouTube kural ve platform haberleri <span class="hint">son 7 gün</span></h2>
+    <div id="policy-table"></div>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="/static/dashboard.js"></script>{% endblock %}

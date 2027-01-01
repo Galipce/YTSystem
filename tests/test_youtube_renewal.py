@@ -182,12 +182,12 @@ def test_page_shows_live_state_per_channel(env):
 
     html = env["client"].get("/youtube-connections", auth=(USER, PASSWORD)).text
 
-    assert "Connected as @mind_patterns" in html
-    assert "Disconnected: Token has been expired or revoked." in html
-    assert "Could not check: Google could not be reached (ConnectError)" in html
+    assert "Bağlı: @mind_patterns" in html
+    assert "Bağlantı kopmuş: Token has been expired or revoked." in html
+    assert "Denetlenemedi: Google could not be reached (ConnectError)" in html
     for slug in ("delta_ledger", "mind_patterns", "third"):  # every channel can be renewed
         assert html.count(f'action="/youtube-connections/{slug}/start"') == 1
-    assert "No channel has YouTube keys yet" not in html
+    assert "Henüz hiçbir kanalın" not in html
 
 
 @pytest.mark.parametrize("status, kind", [(400, "dead"), (401, "dead"), (408, "unknown"), (429, "unknown"),
@@ -215,7 +215,7 @@ async def test_an_unusable_proxy_reads_as_could_not_check(env, monkeypatch):
 def test_page_empty_state(env):
     env["channels"].clear()
     html = env["client"].get("/youtube-connections", auth=(USER, PASSWORD)).text
-    assert "No channel has YouTube keys yet." in html
+    assert "Henüz hiçbir kanalın YouTube anahtarı yok." in html
 
 
 def test_channel_without_client_is_not_listed(env):

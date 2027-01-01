@@ -63,21 +63,21 @@ def test_videos_endpoint():
 def test_index_page_renders():
     response = client.get("/")
     assert response.status_code == 200
-    assert "YTSystem Dashboard" in response.text
+    assert "<title>Bugün — YTSystem</title>" in response.text
 
 
 def test_videos_page_renders():
     response = client.get("/videos")
     if response.status_code != 200:
         pytest.skip(f"postgres not reachable/matching in this environment: {response.status_code}")
-    assert "Pipeline Videos" in response.text
+    assert "<h1>Videolar</h1>" in response.text
 
 
 def test_review_page_renders():
     response = client.get("/review")
     if response.status_code != 200:
         pytest.skip(f"postgres not reachable/matching in this environment: {response.status_code}")
-    assert "Review Queue" in response.text
+    assert "<h1>İnceleme</h1>" in response.text
 
 
 def test_reject_requires_a_reason():

@@ -148,7 +148,7 @@ def test_note_saved_and_shown(dash):
     assert query == {} and v.owner_note == NOTE and dash.session.commits == 1
     assert v.metadata_validation["status"] == "passed"
     assert "note saved" in dash.session.added[0].reason
-    assert f"Saved note: {NOTE}" in _card(v)
+    assert f"Kayıtlı not: {NOTE}" in _card(v)
 
 
 def test_over_200_refused_nothing_saved(dash):
@@ -169,7 +169,7 @@ def test_blocking_note_shows_reason(dash):
     v = dash.session.video
     assert v.metadata_validation["status"] == "blocked"
     card = _card(v)
-    assert "Metadata: blocked" in card and "Blocked by the note: description:" in card
+    assert "Başlık ve açıklama: yüklenemez" in card and "Notun engeli: description:" in card
     # Clearing it restores the result metadata_gen found.
     dash.post("")
     assert v.owner_note is None and v.metadata_validation["status"] == "passed"
@@ -181,11 +181,11 @@ def test_blocking_note_cannot_be_approved(dash):
     # longer editable - Approve is refused until the note is fixed or cleared.
     dash.post("See <this> link")
     v = dash.session.video
-    assert "Fix or clear the note before approving" in _card(v)
-    assert "a fixed version needs a new generation" not in _card(v)
+    assert "Onaylamadan önce notu düzelt ya da sil" in _card(v)
+    assert "düzeltilmiş hâli yeniden üretilir" not in _card(v)
     query = dash.approve()
     assert v.state == VideoState.PENDING_REVIEW
-    assert query["note_error"] == ["Not approved: your note blocks the upload. Fix or clear the note first."]
+    assert query["note_error"] == ["Onaylanmadı: notun yüklemeyi engelliyor. Önce notu düzelt ya da sil."]
     dash.post("Thanks for watching.")
     dash.approve()
     assert v.state == VideoState.APPROVED
@@ -195,7 +195,7 @@ def test_blocked_without_the_note_keeps_its_hint_and_approve(dash):
     # A block metadata_gen found (not the note) keeps spec 0008's behaviour.
     v = dash.session.video
     v.metadata_validation = {**v.metadata_validation, "status": "blocked", "hard": ["tags: 510 > 500 characters"]}
-    assert "a fixed version needs a new generation" in _card(v)
+    assert "düzeltilmiş hâli yeniden üretilir" in _card(v)
     dash.approve()
     assert v.state == VideoState.APPROVED
 

@@ -2,23 +2,23 @@
 {% macro source(c) %}{% if c.url and c.url.startswith(("https://", "http://")) %}<a href="{{ c.url }}" target="_blank" rel="noopener noreferrer">{{ c.publisher or c.url }}</a>{% if c.date %} ({{ c.date }}){% endif %}{% endif %}{% endmacro %}
 {% set facts = facts_card(v) %}
 <div class="metadata facts" data-state="{{ facts.state }}">
-  <h3>Facts</h3>
+  <h3>Bilgi denetimi</h3>
   {% if facts.state == "not_checked" %}
-  <p>Not checked <span class="hint">(made before the fact check existed)</span></p>
+  <p>Denetlenmedi <span class="hint">(bilgi denetimi gelmeden önce yapıldı)</span></p>
   {% elif facts.state == "not_finished" %}
-  <p>Not checked yet, or the check did not pass <span class="hint">(see the history below)</span></p>
+  <p>Henüz denetlenmedi ya da denetimi geçemedi <span class="hint">(aşağıdaki geçmişe bak)</span></p>
   {% else %}
-  <p>{{ facts.supported|length }} supported · {{ facts.not_found|length }} not found · {{ facts.corrections|length }} corrected</p>
+  <p>{{ facts.supported|length }} doğrulandı · {{ facts.not_found|length }} bulunamadı · {{ facts.corrections|length }} düzeltildi</p>
   {% if facts.not_found %}
-  <h4>Not found - no source settles these</h4>
+  <h4>Bulunamadı: bunları kesinleştiren bir kaynak yok</h4>
   <ul>{% for c in facts.not_found %}<li>{{ c.quote }}{% if c.note %} <span class="hint">({{ c.note }})</span>{% endif %}</li>{% endfor %}</ul>
   {% endif %}
   {% if facts.corrections %}
-  <h4>Corrected</h4>
-  <ul>{% for c in facts.corrections %}<li>Old: {{ c.old }}<br>New: {{ c.new }}<br>Source: {{ source(c) }}</li>{% endfor %}</ul>
+  <h4>Düzeltildi</h4>
+  <ul>{% for c in facts.corrections %}<li>Eski: {{ c.old }}<br>Yeni: {{ c.new }}<br>Kaynak: {{ source(c) }}</li>{% endfor %}</ul>
   {% endif %}
   {% if facts.supported %}
-  <details><summary>Supported ({{ facts.supported|length }})</summary>
+  <details><summary>Doğrulananlar ({{ facts.supported|length }})</summary>
     <ul>{% for c in facts.supported %}<li>{{ c.quote }} - {{ source(c) }}</li>{% endfor %}</ul>
   </details>
   {% endif %}
