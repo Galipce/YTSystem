@@ -102,8 +102,9 @@ def test_no_line_of_one_channel_is_offered_by_another():
 def test_the_rules_forbid_advice():
     sources = yaml.safe_load((ROOT / "config" / "channels" / SLUG / "sources.yaml").read_text(encoding="utf-8"))
     assert "never tells the viewer" in " ".join(sources["no_advice_rule"].split())
-    for name in ("script_gen/line_item_v1", "idea_gen/line_item_v1", "metadata_gen/line_item_v1"):
-        assert "advice" in (ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8")
+    # The rule itself, not the bare word: "no 'not advice' line" once satisfied this test without any rule.
+    for name, rule in (("script_gen", "**Explain, never advise"), ("metadata_gen", "**Explain, never advise"), ("idea_gen", "- No advice,")):
+        assert rule in (ROOT / "prompts" / name / "line_item_v1.md").read_text(encoding="utf-8")
 
 
 def test_it_starts_closed():

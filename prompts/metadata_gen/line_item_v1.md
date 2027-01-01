@@ -7,6 +7,8 @@ labels, and the title and description of its Short.
 
 ## Rules
 
+- **Explain, never advise**, in every text: nothing the viewer should buy, sell, sign, claim, choose or ask for, no promised saving or refund,
+  no company named as good or bad.
 - **Titles**: exactly 2, each at most 60 characters, each starts with the video's **search term** (given under "Title rules") word for word; letter
   case may differ. After it stands what happens to the viewer's number: "Escrow Shortage: Why a Fixed Payment Went Up".
   Two different angles, not synonyms. Never the same first three words after the term as a recent title, never one template over and
