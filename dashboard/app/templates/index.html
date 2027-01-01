@@ -19,7 +19,7 @@
   <h1>Veritabanına ulaşılamıyor</h1>
   <p class="subtitle">Videolar şu an gösterilemiyor. Sunucu yeni açıldıysa bir dakika sonra sayfayı yenile.</p>
   {% else %}
-  {% set waiting = o.review|length + o.upload|length + o.related|length %}
+  {% set waiting = o.review|length + o.upload|length + o.half|length + o.stuck|length + o.related|length %}
   <h1>{% if waiting %}{{ waiting }} iş seni bekliyor{% else %}Bugün senden bir şey beklenmiyor{% endif %}</h1>
   {% endif %}
 </header>
@@ -32,10 +32,12 @@
     <ul>
       {% for v in o.review %}{{ task(v, "/review#video-" ~ v.id, "izle, onayla ya da reddet", "İncele") }}{% endfor %}
       {% for v in o.upload %}{{ task(v, "/videos/" ~ v.id, "onaylandı, YouTube'a yüklenmeyi bekliyor", "Yüklemeye git") }}{% endfor %}
+      {% for v in o.half %}{{ task(v, "/videos/" ~ v.id, "uzun videosu yüklendi, Short'u yüklenmedi", "Short'u yükle") }}{% endfor %}
+      {% for v in o.stuck %}{{ task(v, "/videos/" ~ v.id, "onaylandı ama yüklenemez: YouTube başlık ya da açıklamayı kabul etmez", "Videoyu aç") }}{% endfor %}
       {% for v in o.related %}{{ task(v, "/related-videos", "Short yayında, ilgili videosu ayarlanacak", "Ayarla") }}{% endfor %}
     </ul>
     {% else %}
-    <p class="empty">Yeni bir video hazır olunca burada görünür ve Telegram'dan haber gelir.</p>
+    <p class="empty">Yeni bir video hazır olunca burada görünür.</p>
     {% endif %}
   </section>
 
@@ -66,6 +68,7 @@
     {% else %}
     <p class="empty">Etkin kanal yok.</p>
     {% endfor %}
+    {% if o.resting %}<p class="resting">Üretimi durmuş:{% for c in o.resting %} {{ c.name }} (<a href="/channels/{{ c.slug }}/diagnosis">teşhis</a>){% if not loop.last %},{% endif %}{% endfor %}</p>{% endif %}
   </section>
 </main>
 {% endif %}
@@ -73,7 +76,7 @@
 <footer class="meters">
   {% if o %}
   <div class="meter">
-    <label for="claude-use">Bugünkü Claude isteği: {{ o.requests }} / {{ o.requests_cap }}</label>
+    <label for="claude-use">Bugünkü Claude isteği (UTC): {{ o.requests }} / {{ o.requests_cap }}</label>
     <meter id="claude-use" min="0" max="{{ o.requests_cap }}" high="{{ (o.requests_cap * 0.8)|int }}" optimum="0" value="{{ [o.requests, o.requests_cap]|min }}">{{ o.requests }} / {{ o.requests_cap }}</meter>
   </div>
   {% endif %}

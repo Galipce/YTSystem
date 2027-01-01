@@ -155,20 +155,20 @@ def _card(validation):
 
 
 @pytest.mark.parametrize("validation, texts", [
-    (None, ["Metadata: not validated"]),
-    ({"status": "passed", "hard": [], "warnings": []}, ["Metadata: passed"]),
+    (None, ["Başlık ve açıklama: denetlenmedi"]),
+    ({"status": "passed", "hard": [], "warnings": []}, ["Başlık ve açıklama: uygun"]),
     ({"status": "warnings", "hard": [], "warnings": ["tags: 3 tags, expected 10-15", "x: y"]},
-     ["Metadata: 2 warnings", "Warning: tags: 3 tags, expected 10-15", "Warning: x: y"]),
+     ["Başlık ve açıklama: 2 uyarı", "Uyarı: tags: 3 tags, expected 10-15", "Uyarı: x: y"]),
     ({"status": "blocked", "hard": ['description: contains "<"'], "warnings": []},
-     ["Metadata: blocked", "Blocked: description: contains &#34;&lt;&#34;", "Approving will not upload",
-      "a fixed version needs a new generation", 'class="blocked-reasons"']),
+     ["Başlık ve açıklama: yüklenemez", "Engel: description: contains &#34;&lt;&#34;", "Onaylasan da yüklenmez",
+      "düzeltilmiş hâli kendiliğinden üretilmez", 'class="blocked-reasons"']),
 ])
 def test_the_review_card_shows_the_result_as_text(validation, texts):
     html = _render([_card(validation)])
     for text in texts:
         assert text in html
     if validation is None or validation["status"] != "blocked":
-        assert "Approving will not upload" not in html
+        assert "Onaylasan da yüklenmez" not in html
 
 
 async def test_a_breaking_translation_does_not_block_and_is_not_sent(monkeypatch):

@@ -125,7 +125,7 @@ def test_a_video_from_before_the_deploy_shows_one_thumbnail_without_a_selector()
     v = _video(thumbnail_path="old/thumbnail.jpg")
     v.thumbnail_variants = None
     html = card(v)
-    assert '<img src="/media/old/thumbnail.jpg" alt="thumbnail">' in html
+    assert '<img src="/media/old/thumbnail.jpg" alt="Kapak">' in html
     assert 'class="thumb-pick"' not in html and "Kapak 1 /" not in html
 
 

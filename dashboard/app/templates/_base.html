@@ -32,7 +32,7 @@
       {{ item("strategy", "/strategy", "Strateji raporu") }}
     </div>
   </nav>
-  <div class="content" id="content">
+  <div class="content" id="content"{% if content_lang %} lang="{{ content_lang }}"{% endif %}>
     {% block content %}{% endblock %}
   </div>
   {% block scripts %}{% endblock %}

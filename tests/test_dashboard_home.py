@@ -86,6 +86,25 @@ async def test_the_home_page_lists_what_waits(env):
         assert title not in tasks
 
 
+async def test_half_uploaded_stuck_and_running_uploads(env):
+    short = {"shorts_video_path": "s.mp4", "youtube_video_id": "L"}
+    half = await env.video("Half", VideoState.UPLOADED, **short)
+    await env.video("Whole", VideoState.UPLOADED, shorts_youtube_video_id="S", **short)
+    await env.video("Old half", VideoState.UPLOADED, **{**short, "created_at": NOW - timedelta(days=40)})
+    stuck = await env.video("Stuck", VideoState.APPROVED, metadata_validation={"status": "blocked", "hard": ["x"]})
+    await env.video("Running", VideoState.APPROVED, claimed_at=NOW - timedelta(minutes=5))
+    dead = await env.video("Stopped upload", VideoState.APPROVED, claimed_at=NOW - timedelta(minutes=31))
+    got = await home.overview(env.session, NOW)
+    assert ([v.id for v in got["half"]], [v.id for v in got["stuck"]], [v.id for v in got["upload"]]) == ([half], [stuck], [dead])
+    html = env.page().text
+    assert "3 iş seni bekliyor" in html and "Short&#39;u yüklenmedi" in html and "yüklenemez" in html
+
+
+async def test_a_paused_channel_keeps_its_diagnosis_link(env):
+    html = env.page().text
+    assert 'href="/channels/resting/diagnosis"' in html and 'href="/channels/mind_patterns/diagnosis"' in html
+
+
 async def test_an_empty_day_says_so(env):
     html = env.page().text
     assert "Bugün senden bir şey beklenmiyor" in html and "Planlanmış yayın yok" in html
@@ -111,7 +130,7 @@ async def test_requests_and_spend(env, monkeypatch):
         s.add(LlmUsageDay(day=datetime.now(timezone.utc).strftime("%Y-%m-%d"), requests=43))
         await s.commit()
     html = env.page().text
-    assert "Bugünkü Claude isteği: 43 / 100" in html and "Bu ayki harcama (" in html
+    assert "Bugünkü Claude isteği (UTC): 43 / 100" in html and "Bu ayki harcama (" in html
 
 
 def test_without_a_database_the_page_opens_and_says_so(monkeypatch):

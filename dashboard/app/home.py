@@ -3,7 +3,7 @@ Read-only; the page's wording is in templates/index.html."""
 
 import logging
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
@@ -28,6 +28,8 @@ STEPS = (
 DAYS = ("Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar")
 MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık")
 NEXT_PUBLICATIONS = 6
+UPLOAD_CLAIM = timedelta(minutes=30)  # services/uploader/generator.py, _mark_uploading
+MISSING_SHORT_FOR = timedelta(days=30)  # older videos without a Short are history, not a task
 
 
 def state_name(value: str) -> str:
@@ -65,19 +67,34 @@ def _publications(videos, now: datetime) -> list[dict]:
     return sorted(out, key=lambda p: p["at"])[:NEXT_PUBLICATIONS]
 
 
+def _uploading(video: Video, now: datetime) -> bool:
+    return video.claimed_at is not None and _aware(video.claimed_at) > now - UPLOAD_CLAIM
+
+
+def _refused(video: Video) -> bool:
+    return (video.metadata_validation or {}).get("status") == "blocked"
+
+
 async def overview(session_factory: Callable, now: datetime | None = None) -> dict | None:
-    """None when the database cannot be read - the home page still opens and says so."""
+    """`half`: the long video is on YouTube, its Short is not. `stuck`: approved, but YouTube would refuse its texts.
+    An upload that runs now is nobody's task. None when the database cannot be read - the home page still opens and says so."""
     now = now or datetime.now(timezone.utc)
     shown = [VideoState(s) for _, states in STEPS for s in states]
     try:
         async with session_factory() as session:
             channels = (await session.execute(
-                select(Channel).where(Channel.status == "active").order_by(Channel.name))).scalars().all()
+                select(Channel).where(Channel.status != "placeholder").order_by(Channel.name))).scalars().all()
             counts = (await session.execute(
                 select(Video.channel_id, Video.state, func.count()).where(Video.state.in_(shown))
                 .group_by(Video.channel_id, Video.state))).all()
             waiting = (await session.execute(
                 select(Video).where(Video.state.in_([VideoState.PENDING_REVIEW, VideoState.APPROVED]))
+                .order_by(Video.created_at.asc()))).scalars().all()
+            half = (await session.execute(
+                select(Video).where(
+                    Video.state.in_([VideoState.UPLOADED, VideoState.PUBLISHED, VideoState.ANALYZED]),
+                    Video.shorts_video_path.is_not(None), Video.shorts_youtube_video_id.is_(None),
+                    Video.created_at > now - MISSING_SHORT_FOR)
                 .order_by(Video.created_at.asc()))).scalars().all()
             related = (await session.execute(
                 select(Video).where(
@@ -96,12 +113,17 @@ async def overview(session_factory: Callable, now: datetime | None = None) -> di
     for channel_id, state, n in counts:
         by_state[(channel_id, state.value)] = n
     lines = [{"channel": c, "steps": [
-        {"name": name, "count": sum(by_state.get((c.id, s), 0) for s in states)} for name, states in STEPS]} for c in channels]
+        {"name": name, "count": sum(by_state.get((c.id, s), 0) for s in states)} for name, states in STEPS]}
+        for c in channels if c.status == "active"]
+    approved = [v for v in waiting if v.state == VideoState.APPROVED and not _uploading(v, now)]
     return {
         "review": [v for v in waiting if v.state == VideoState.PENDING_REVIEW],
-        "upload": [v for v in waiting if v.state == VideoState.APPROVED],
+        "upload": [v for v in approved if not _refused(v)],
+        "stuck": [v for v in approved if _refused(v)],
+        "half": [v for v in half if not _uploading(v, now)],
         "related": related,
         "lines": lines,
+        "resting": [c for c in channels if c.status != "active"],
         "next": _publications(scheduled, now),
         "requests": int(requests or 0),
         "requests_cap": int(settings.claude_daily_request_cap),

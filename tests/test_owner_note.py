@@ -156,9 +156,9 @@ def test_over_200_refused_nothing_saved(dash):
     query = dash.post("x" * 201)
     v = dash.session.video
     assert v.owner_note is None and dash.session.commits == 0 and v.metadata_validation == before
-    assert query["note_error"] == ["Note not saved: 201 characters, the limit is 200."]
+    assert query["note_error"] == ["Not kaydedilmedi: 201 karakter, sınır 200."]
     card = _card(v, note_for=query["note_for"][0], note_error=query["note_error"][0])
-    assert "the limit is 200" in card
+    assert "sınır 200" in card
     # Exactly 200 is accepted.
     dash.post("y" * 200)
     assert dash.session.video.owner_note == "y" * 200
@@ -182,7 +182,7 @@ def test_blocking_note_cannot_be_approved(dash):
     dash.post("See <this> link")
     v = dash.session.video
     assert "Onaylamadan önce notu düzelt ya da sil" in _card(v)
-    assert "düzeltilmiş hâli yeniden üretilir" not in _card(v)
+    assert "düzeltilmiş hâli kendiliğinden üretilmez" not in _card(v)
     query = dash.approve()
     assert v.state == VideoState.PENDING_REVIEW
     assert query["note_error"] == ["Onaylanmadı: notun yüklemeyi engelliyor. Önce notu düzelt ya da sil."]
@@ -195,7 +195,7 @@ def test_blocked_without_the_note_keeps_its_hint_and_approve(dash):
     # A block metadata_gen found (not the note) keeps spec 0008's behaviour.
     v = dash.session.video
     v.metadata_validation = {**v.metadata_validation, "status": "blocked", "hard": ["tags: 510 > 500 characters"]}
-    assert "düzeltilmiş hâli yeniden üretilir" in _card(v)
+    assert "düzeltilmiş hâli kendiliğinden üretilmez" in _card(v)
     dash.approve()
     assert v.state == VideoState.APPROVED
 

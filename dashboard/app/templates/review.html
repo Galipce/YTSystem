@@ -40,7 +40,7 @@
       </div>
       {# spec 0024: the search term the idea targets; a missing demand is said in words, not colour #}
       {% if v.search_term %}
-      <div class="review-meta search-term">Arama terimi: {{ v.search_term }}{% if v.search_demand == "not_found" %} &middot; <strong>bu terim aranmıyor</strong>{% elif v.search_demand == "not_checked" %} &middot; <strong>aranıp aranmadığı denetlenmedi</strong>{% endif %}</div>
+      <div class="review-meta search-term">Arama terimi: {{ v.search_term }}{% if v.search_demand == "not_found" %} &middot; <strong>arama talebi bulunamadı</strong>{% elif v.search_demand == "not_checked" %} &middot; <strong>aranıp aranmadığı denetlenmedi</strong>{% endif %}</div>
       {% endif %}
       </div>
 
@@ -106,7 +106,7 @@
       </div>
 
       {% if v.thumbnail_path and not v.thumbnail_variants %}
-      <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="thumbnail"></div>
+      <div class="thumbnail"><img src="/media/{{ v.thumbnail_path }}" alt="Kapak"></div>
       {% endif %}
 
       <details class="metadata">
@@ -143,7 +143,7 @@
         <form method="post" action="/review/{{ v.id }}/approve">
           <button type="submit" class="btn approve">Onayla</button>
           {% if mv and mv.note_hard %}<p class="hint">Onaylamadan önce notu düzelt ya da sil: yüklemeyi engelleyen şey not.</p>
-          {% elif mv and mv.status == "blocked" %}<p class="hint">Onaylasan da yüklenmez: YouTube bu başlık ve açıklamayı kabul etmez. Sebebini yazıp reddet; düzeltilmiş hâli yeniden üretilir.</p>{% endif %}
+          {% elif mv and mv.status == "blocked" %}<p class="hint">Onaylasan da yüklenmez: YouTube bu başlık ve açıklamayı kabul etmez. Reddedersen bu video kapanır ve kanal yeni bir videoya geçer; düzeltilmiş hâli kendiliğinden üretilmez.</p>{% endif %}
         </form>
         <form method="post" action="/review/{{ v.id }}/reject" class="reject-form">
           <textarea name="reason" class="reason" aria-label="Reddetme sebebi" placeholder="Reddetme sebebi" required></textarea>
@@ -152,7 +152,7 @@
       </div>
     </section>
     {% else %}
-    <p class="empty">{{ "Bu kanalda i" if channel_filter else "İ" }}ncelenecek video yok. Yeni bir video hazır olunca Telegram'dan haber gelir.</p>
+    <p class="empty">{{ "Bu kanalda i" if channel_filter else "İ" }}ncelenecek video yok. Yeni bir video hazır olunca burada görünür.</p>
     {% endfor %}
   </main>
 {% endblock %}

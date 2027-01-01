@@ -36,19 +36,19 @@ MEDIA_ROOT.mkdir(parents=True, exist_ok=True)
 
 def _humanize_seconds(seconds: float) -> str:
     """Coarsest-unit-first duration for the video-detail timeline (e.g.
-    "2d 3h", "45m", "12s") - a bare timestamp list doesn't answer "which
+    "2 gün 3 sa", "45 dk 0 sn") - a bare timestamp list doesn't answer "which
     step took how long," this does."""
     seconds = max(0, int(seconds))
     days, rem = divmod(seconds, 86400)
     hours, rem = divmod(rem, 3600)
     minutes, secs = divmod(rem, 60)
     if days:
-        return f"{days}d {hours}h"
+        return f"{days} gün {hours} sa"
     if hours:
-        return f"{hours}h {minutes}m"
+        return f"{hours} sa {minutes} dk"
     if minutes:
-        return f"{minutes}m {secs}s"
-    return f"{secs}s"
+        return f"{minutes} dk {secs} sn"
+    return f"{secs} sn"
 
 
 app = FastAPI(title="YTSystem Dashboard")
@@ -553,7 +553,7 @@ async def save_owner_note(video_id: str, note: str = Form("")):
     otherwise it is saved and checked like every other description line (with_note)."""
     note = note.strip()
     if len(note) > NOTE_MAX:
-        message = f"Note not saved: {len(note)} characters, the limit is {NOTE_MAX}."
+        message = f"Not kaydedilmedi: {len(note)} karakter, sınır {NOTE_MAX}."
         return RedirectResponse(f"/review?note_for={video_id}&note_error={quote(message)}", status_code=303)
     async with get_session() as session:
         video = await session.get(Video, uuid.UUID(video_id))
@@ -757,14 +757,14 @@ async def youtube_connection_start(request: Request, slug: str):
         return HTMLResponse("Unknown channel", status_code=404)
     if not channel.youtube_client_id:
         return RedirectResponse("/youtube-connections?error=" + quote(
-            f"{channel.name} has no OAuth client stored - set it up with channel setup first"), status_code=303)
+            f"{channel.name}: OAuth istemcisi kayıtlı değil, önce kanal kurulumu çalışmalı"), status_code=303)
     redis = _renewal_redis()
     try:
         url = await start_renewal(channel, redis)
     except Exception as exc:
         logger.error("youtube renewal: %s - not started (%s)", slug, type(exc).__name__)
         return RedirectResponse("/youtube-connections?error=" + quote(
-            f"{channel.name}: the renewal could not be started ({type(exc).__name__}) - try again"), status_code=303)
+            f"{channel.name}: yenileme başlatılamadı ({type(exc).__name__}), tekrar dene"), status_code=303)
     finally:
         await redis.aclose()
     # Rendered, not redirected: the consent link carries the renewal's state.
@@ -785,8 +785,8 @@ async def youtube_connection_complete(slug: str, pasted: str = Form("")):
         except Exception as exc:  # the type only, as below
             logger.error("youtube renewal: %s - not finished (%s)", slug, type(exc).__name__)
             return RedirectResponse("/youtube-connections?error=" + quote(
-                f"{channel.name}: the renewal could not be finished ({type(exc).__name__}) - nothing was changed; "
-                "start a new renewal"), status_code=303)
+                f"{channel.name}: yenileme bitirilemedi ({type(exc).__name__}); hiçbir şey değişmedi, "
+                "yeni bir yenileme başlat"), status_code=303)
         if not outcome.ok:
             return RedirectResponse("/youtube-connections?error=" + quote(f"{channel.name}: {outcome.message}"),
                                     status_code=303)
@@ -797,14 +797,14 @@ async def youtube_connection_complete(slug: str, pasted: str = Form("")):
             # token included (same rule as scripts/bootstrap_channels.py, review 0007 M-1).
             logger.error("youtube renewal: %s - storing the new token failed (%s)", slug, type(exc).__name__)
             return RedirectResponse("/youtube-connections?error=" + quote(
-                f"{channel.name}: the new token could not be saved ({type(exc).__name__}) - the old one is "
-                "unchanged; start a new renewal"), status_code=303)
+                f"{channel.name}: yeni erişim kaydedilemedi ({type(exc).__name__}); eskisi "
+                "duruyor, yeni bir yenileme başlat"), status_code=303)
         message = outcome.message
         try:
             await finish_renewal(channel, redis)
         except Exception as exc:  # the new token is already stored
             logger.error("youtube renewal: %s - renewed, old access not cleared (%s)", slug, type(exc).__name__)
-            message += ". The old access could not be cleared, so uploads may fail for up to an hour"
+            message += ". Eski erişim temizlenemedi, yüklemeler bir saate kadar hata verebilir"
     finally:
         await redis.aclose()
     return RedirectResponse("/youtube-connections?msg=" + quote(f"{channel.name}: {message}"),

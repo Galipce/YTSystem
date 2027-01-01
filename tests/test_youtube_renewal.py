@@ -344,7 +344,7 @@ def test_a_failed_cache_clear_still_reports_the_renewal(env, monkeypatch):
     monkeypatch.setattr(env["redis"], "delete", down)
     msg, error, _ = _complete(env, _returned(params["state"]))
     assert error is None and env["stored"] == [(env["dl"].id, NEW_TOKEN)]
-    assert "Renewed" in msg and "uploads may fail for up to an hour" in msg
+    assert "Renewed" in msg and "yüklemeler bir saate kadar hata verebilir" in msg
 
 
 def test_redis_down_is_told_and_changes_nothing(env, monkeypatch):
@@ -356,10 +356,10 @@ def test_redis_down_is_told_and_changes_nothing(env, monkeypatch):
     monkeypatch.setattr(env["redis"], "get", down)
     monkeypatch.setattr(env["redis"], "set", down)
     msg, error, _ = _complete(env, _returned(params["state"]))
-    assert msg is None and "could not be finished (ConnectionError)" in error
+    assert msg is None and "yenileme bitirilemedi (ConnectionError)" in error
     response = env["client"].post("/youtube-connections/delta_ledger/start", auth=(USER, PASSWORD),
                                   follow_redirects=False)
-    assert "could not be started" in unquote(response.headers["location"])
+    assert "yenileme başlatılamadı" in unquote(response.headers["location"])
     assert env["stored"] == [] and env["dl"].youtube_refresh_token == OLD_TOKEN
 
 
@@ -526,7 +526,7 @@ def _case_reaches_no_channel(env):
 def _case_store_fails(env):
     env["store_fails"] = True
     _, params = _start(env)
-    return _returned(params["state"]), "the new token could not be saved (RuntimeError)"
+    return _returned(params["state"]), "yeni erişim kaydedilemedi (RuntimeError)"
 
 
 def _case_permission_left_out(env):
@@ -595,7 +595,7 @@ def test_start_without_client_is_refused(env):
     response = env["client"].post("/youtube-connections/delta_ledger/start", auth=(USER, PASSWORD),
                                   follow_redirects=False)
     assert response.status_code == 303
-    assert "has no OAuth client stored" in parse_qs(urlsplit(response.headers["location"]).query)["error"][0]
+    assert "OAuth istemcisi kayıtlı değil" in parse_qs(urlsplit(response.headers["location"]).query)["error"][0]
 
 
 # --- AC-6 -----------------------------------------------------------------------------------------

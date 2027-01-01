@@ -70,7 +70,7 @@
             {% endif %}
           </td>
           <td class="title-cell wrap">
-            <a class="t" href="/videos/{{ v.id }}">{{ v.title or "(başlıksız)" }}</a>
+            <a class="t" href="/videos/{{ v.id }}" onclick="event.stopPropagation()">{{ v.title or "(başlıksız)" }}</a>
             <span class="sub"><span class="ch" data-channel="{{ v.channel }}">{{ v.channel }}</span> &middot; {{ v.sub_niche or v.niche }}</span>
           </td>
           <td><span class="pill {{ {'PENDING_REVIEW': 'warn', 'APPROVED': 'warn', 'UPLOADED': 'good', 'PUBLISHED': 'good', 'ANALYZED': 'good', 'REJECTED': 'bad'}.get(v.state.value, 'muted') }}">{{ state_label(v.state.value) }}</span></td>
