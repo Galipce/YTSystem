@@ -140,7 +140,8 @@ def test_ratio_words_compare_by_meaning():
     assert scene_code.problems(twice, "Output doubled.") == [] != scene_code.problems(twice, "Output tripled.")
     for shown, said in (("3x", "It tripled."), ("3x", "It is three times as big."), ("tenfold", "It is 10 times as big."), ("1/3", "A third left."),
                         ("¾", "Three quarters left."), ("2x", "It doubled."), ("500", "Five hundred left."), ("A DOZEN", "12 left."), ("$764 M", "It lost 764 million."), ("4/5", "Four out of five left."),
-                        ("3/4", "Three in every four left."), ("1/12", "A twelfth a month."), ("DOZENS", "A few dozen left.")):
+                        ("3/4", "Three in every four left."), ("1/12", "A twelfth a month."), ("DOZENS", "A few dozen left."),
+                        ("2020", "In 2020 T-Mobile closed the deal."), ("2023", "In 2023 M&A slowed.")):
         assert scene_code.problems({**GOOD, "html": f"<p>{shown}</p>"}, said) == [], shown
 
 

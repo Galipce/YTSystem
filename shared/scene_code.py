@@ -216,7 +216,7 @@ _FOLD = re.compile(rf"\b({_BELOW_1000}|\d+(?:\.\d+)?)[ -]?fold\b", re.I)
 _TIMES = re.compile(r"(?<![\d.,])(\d+(?:,\d{3})*(?:\.\d+)?)(?: ?[x\u00d7](?!\w)|[ -](times)\b)", re.I)
 _NUMBER = re.compile(
     r"(?<![\d.])(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"
-    r"(?:\s*(%|percent\b|per cent\b)|[\s-]*(thousand|million|billion|trillion)\b|(k|mn|m|bn|b|tn|t)\b|(?-i:\s?(K|MM|MN|M|BN|B|TN|T)\b))?", re.I)
+    r"(?:\s*(%|percent\b|per cent\b)|[\s-]*(thousand|million|billion|trillion)\b|(k|mn|m|bn|b|tn|t)\b|(?-i:\s?(K|MM|MN|M|BN|B|TN|T)(?![\w&-])))?", re.I)
 # A minus sign before a figure says "down" or "taken off": the script must say so of that very figure.
 # A dash between two things, with a space on each side, is none; "\n" stands between the texts of two elements.
 _MINUS = re.compile(r"(?<![\w.%)])(?:[-\u2212\u2013]|(?<![\w.%)] )(?<!\d\n)[-\u2212\u2013][ \n])[$\u20ac\u00a3]?(?=\.?\d)")
