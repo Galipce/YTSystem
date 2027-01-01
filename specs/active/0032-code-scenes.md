@@ -1,6 +1,6 @@
 # Spec 0032 — Scenes Claude draws with code
 
-- Status: Draft
+- Status: Approved
 - Mode: lite (from AGENTS.md at creation time)
 - Plan: `specs/plans/0032-plan.md`
 - Self-critique: done
