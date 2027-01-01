@@ -1,6 +1,6 @@
 # Spec 0033 - Line Item's long-form format; the keys are explained in mind_patterns/format.yaml.
 # The word range starts at Mind Patterns' and is corrected from the first narrated videos.
 words: [1100, 1400]
-words_target: 1250
+words_target: 1330  # drafts come out about 200 words shorter than asked (1,063 and 1,095 at 1250, 2027-01-01)
 minutes: [6.0, 8.0]
 tolerance: 0.10

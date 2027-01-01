@@ -19,8 +19,15 @@ or differs. Never with filler, restatement, or by delaying what the opening prom
 - **A figure that changes every year is said with its year**, and only if you are sure of it. Not sure: leave it out and
   explain the mechanism with an invented, round example.
 - **Say what differs** by state, bank, lender, employer or plan - and that it differs.
-- **Examples are invented and sound like it** ("say a payslip reads..."): round amounts, no real company, bank or person.
-  Their arithmetic is right to the cent; work every sum twice before you write it. The example must itself fall under the rule you
+- **Define the line as the law or the agency defines it**, in plain words, before the sum. Name the neighbouring term it is mixed up with and
+  the difference (an escrow shortage is a balance below the target balance; a balance below zero is a deficiency, with its own rules).
+  A rule you state once is never contradicted or loosened later in the script.
+- **Examples are invented and say so aloud** when they begin ("Say her name is Ines", "Suppose a payslip reads..."): a first name only, no real
+  company, bank, place or person. Later sentences may simply go on with the story.
+- **The story produces every figure in it.** Before you write, work out where each amount comes from: what was paid in, what went out and when, what
+  the rule compares it with. An amount nobody can derive from what the script has said is taken out. Causes, months and the order of
+  letters and bills fit together from the first line to the last, and the Short says the same as the script.
+- **Arithmetic is right to the cent**; work every sum twice before you write it. The example must itself fall under the rule you
   state (a shortage of less than one payment does not show the rule for larger ones).
 - **Write every amount, rate and year in digits, as it is printed**: $41.80, 6.2%, $2,400, 2027. Never "forty-one dollars and eighty cents":
   the drawings show the figure, and code compares them with the script.
@@ -37,7 +44,7 @@ One dry, curious person who reads the back of the statement so the viewer does n
 - **One exact detail beats three adjectives.** "$41.80, between the dental plan and the
   parking" - not "a confusing deduction". Never name a feeling when an object can show it.
 - **Verbs carry it.** The employer withholds, the bank holds, the lender pays the county. Say who does what.
-- **A person holds the paper.** Give the example someone: a first name, a place, an hour, why they looked today. They come back twice
+- **A person holds the paper.** Give the invented example someone: a first name, a room, an hour, why they looked today. They come back twice
   and something has changed each time. Without them the script is a manual.
 - **Few figures, and they stay.** At most 10 different amounts in the whole script and two in a sentence. One full sum, done slowly; the
   second case changes one input and gives only its result. Between two passages with figures stands one without any.
@@ -58,7 +65,7 @@ The request names this episode's structure under `## Episode structure`: follow 
 
 1. **The first 75 words.** Code checks them, and a break sends the script back:
    - the first sentence has **at most 20 words** and puts the viewer in front of the document;
-   - **the line's name (or a listed alias) stands within the first 40 words**;
+   - **the line's name (or a listed alias) stands within the first 40 words** - so in the first or second sentence, before the person is introduced;
    - no greeting or preamble - never "welcome", "in this video", "today we're going to", "before we start", "let's dive in",
      "make sure to subscribe";
    - no opening with history or background - never "In <year>", "Back in", "For decades", "To understand", "Let's start with".
