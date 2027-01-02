@@ -36,8 +36,8 @@ sentence.
    part below for a few seconds). Text is at least 36 px. At most 12 words on
    screen at once. No two texts overlap, and no line crosses a text.
    The typeface is wide and has one weight: never set `font-weight` or `font-style`. Work out the width of every text
-   before you place it: font size x 0.82 for a capital, 0.66 for a small letter, 0.68 for a digit or "$", 1.0 for "%", 0.35 for a
-   space or a mark. PROGRESS at 60 px is about 395 px wide. The sign, tag, paper or frame around a text is at least
+   before you place it: font size x 0.82 for a capital, 0.66 for a small letter, 0.68 for a digit or "$", 1.05 for M, W, m, w
+   and a sign such as % ½ & +, 0.35 for a space, point, comma or hyphen. PROGRESS at 60 px is about 395 px wide. The sign, tag, paper or frame around a text is at least
    20 % wider than the text; whatever stands beside it, a word next to a big number too, begins at least 30 px after its end.
    Once a text is on screen nothing passes over it: a door closes beside the label, a falling part lands clear of it.
 6. Animate `transform` (x, y, scale, rotation), `opacity` and `strokeDashoffset` only.

@@ -31,13 +31,14 @@ def test_the_drawing_prompts_name_the_machine_made_look():
 
 @pytest.mark.parametrize("font", ["ArchivoBlack-Regular", "AlfaSlabOne-Regular"])
 @pytest.mark.parametrize("text", ["PROGRESS", "temporary", "capital spending", "26", "markets", "Commitments", "WAREHOUSE",
-                                  "MONTHLY", "$47", "2 a week", "10,000", "3.5%"])
+                                  "MONTHLY", "$47", "2 a week", "10,000", "3.5%", "3½%", "WOMAN", "women", "W", "Q&A", "+12%"])
 def test_the_widths_given_to_the_writer_fit_the_real_typeface(font, text):
     prompt = (PROMPTS / "scene_code" / "scene_v2.md").read_text(encoding="utf-8")
-    assert '0.82 for a capital, 0.66 for a small letter, 0.68 for a digit or "$", 1.0 for "%", 0.35 for a' in prompt
+    assert '0.82 for a capital, 0.66 for a small letter, 0.68 for a digit or "$", 1.05 for M, W, m, w\n' in prompt
+    assert "a sign such as % ½ & +, 0.35 for a space, point, comma or hyphen" in prompt
     assert "20 % wider than the text" in prompt
-    told = sum(0.82 if c.isupper() else 0.66 if c.islower() else 0.68 if c.isdigit() or c == "$" else 1.0 if c == "%" else 0.35
-               for c in text)
+    told = sum(1.05 if c in "MWmw%½&+" else 0.35 if c in " .,-" else 0.68 if c in "0123456789$" else 0.82 if c.isupper()
+               else 0.66 for c in text)
     real = ImageFont.truetype(ROOT / "assets" / "fonts" / f"{font}.ttf", 100).getlength(text) / 100
     assert real <= told * 1.2, "a frame of the told width would not hold the text"
     assert told <= real * 1.35, "the writer would leave too much room"
