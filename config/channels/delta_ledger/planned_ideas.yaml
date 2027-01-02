@@ -72,7 +72,7 @@ ideas:
     main_actor: "Sega"
     search_term: "sega dreamcast"
     sub_niche: emsal_tarihsel
-    title: "Sega Dreamcast: Sold Out at Launch, Dead in 18 Months"
+    title: "Sega Dreamcast: A Record US Launch, Over in 18 Months"
     angle: "A record US launch in September 1999 and the end of production announced in January 2001. The launch numbers were real, so why was it over: debt from earlier consoles, piracy, and the PlayStation 2, from Sega annual reports."
     hook: "Open with the launch-day sales figure."
     evidence: "small channel (median 1,950) got 91,920"
@@ -90,10 +90,10 @@ ideas:
     sub_niche: emsal_tarihsel
     title: "Xerox PARC Built the Modern Office in 1973. Who Got Paid"
     angle: "The Alto of 1973 had windows, a mouse and a network. What Xerox earned from PARC after all, the laser printer above all, against the legend that it gave everything away."
-    hook: "Open with 1973 and what was already on the desk."
+    hook: "Open with a figure that tests the legend, such as how many Altos were built or what the laser printer earned."
     evidence: "small channels (medians 230 and 5,400) got 40,500 and 86,198"
   - id: builder-ai
-    main_actor: "Builder.ai"
+    main_actor: "Builder AI"
     search_term: "builder ai"
     sub_niche: kanitlar_ai_economy
     title: "Builder AI: A $1.5 Billion Startup and Its Sales Figures"
@@ -112,17 +112,17 @@ ideas:
     main_actor: "Napster"
     search_term: "napster"
     sub_niche: emsal_tarihsel
-    title: "Napster Had 80 Million Users and Closed in Two Years"
-    angle: "What the 2001 injunction really ordered, what happened to record sales before and after, and which of the two sides won in the end. Court rulings and RIAA figures. Link to AI training lawsuits only where a ruling cites it."
+    title: "Napster Had 80 Million Registered Users, Then a Judge"
+    angle: "What the 2001 injunction really ordered, what happened to record sales before and after, and which of the two sides won in the end. Court rulings and RIAA figures. Registered users, not active ones: measured use was far lower. Link to AI training lawsuits only where a ruling cites it."
     hook: "Open with the user count and the shutdown month."
     evidence: "small channel (median 5,400) got 114,614"
   - id: amazon-alexa
     main_actor: "Amazon"
     search_term: "amazon alexa"
     sub_niche: kanitlar_ai_economy
-    title: "Amazon Alexa: Hundreds of Millions Sold, Billions Lost"
-    angle: "Amazon's device count against the reported losses of its devices unit, and whether the paid AI version changes the sum. Keep the company's figures and the newspaper's figures apart."
-    hook: "Open with the number of devices Amazon says it sold."
+    title: "Amazon Alexa: Hundreds of Millions of Devices, Billions Lost"
+    angle: "Amazon's device count against the reported losses of its devices unit, and whether the paid AI version changes the sum. Keep the company's figures and the newspaper's figures apart; the count includes other makers' devices, the losses cover the whole devices unit."
+    hook: "Open with the number of Alexa devices Amazon reports."
     evidence: "median of 15 videos 70,991; small channel (median 874) got 59,356"
   - id: concorde-economics
     main_actor: "Concorde"
@@ -130,7 +130,7 @@ ideas:
     sub_niche: emsal_tarihsel
     title: "Concorde Economics: 14 Planes, 27 Years, and the Bill"
     angle: "Only 14 aircraft entered airline service. What governments paid, what British Airways earned on it, and which reason ended it in 2003. Parliamentary records and airline reports."
-    hook: "Open with how many were ordered and how many flew passengers."
+    hook: "Open with how many were ordered or optioned and how many flew passengers."
     evidence: "median of 10 videos 306,316; small channels got 306,316 and 37,375"
   - id: theranos-technology
     main_actor: "Theranos"
@@ -145,7 +145,7 @@ ideas:
     search_term: "myspace"
     sub_niche: emsal_tarihsel
     title: "MySpace Sold for $580 Million, Then for $35 Million"
-    angle: "Two prices six years apart. The 2006 Google advertising deal and its page-view targets against the usual story that Facebook was simply better. News Corp filings."
+    angle: "Two prices six years apart. The 2006 Google advertising deal and its page-view targets against the usual story that Facebook was simply better. News Corp filings. The 2005 price was for Intermix Media, MySpace's parent company: say so."
     hook: "Open with the two prices."
     evidence: "median of 13 videos 50,460; small channel (median 5,400) got 61,441"
   - id: general-magic
@@ -154,7 +154,7 @@ ideas:
     sub_niche: emsal_tarihsel
     title: "General Magic Designed the Smartphone in 1994"
     angle: "A pocket device with a touch screen, apps and messages, backed by Apple, Sony and AT&T, sold in the low thousands. What was missing in 1994, from its own IPO filing."
-    hook: "Open with 1994 and the list of what the device could do."
+    hook: "Open with how few devices were sold, then the list of what they could do."
     evidence: "small channel (median 5,550) got 23,183"
   - id: hyperloop-one
     main_actor: "Hyperloop One"

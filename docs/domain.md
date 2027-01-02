@@ -228,8 +228,8 @@ better place, one spec at a time.
   publication; the system closes every description with that source and the no-advice note. 1,100-1,400 words, 6-8 minutes. The
   channel is a pilot: 4 videos, at most 2 a week, then the thresholds of `docs/roadmap.md`.
 - **BR-29 Planned ideas (spec 0035), for a channel with `config/channels/<slug>/planned_ideas.yaml`:** the first listed idea that
-  was never tried is made next, whatever its search demand; each is tried once. One that BR-21 or BR-24 forbids today keeps its turn.
-  With none left the channel chooses freely.
+  was never tried is made next, whatever its search demand; each is tried once. One that BR-21 or BR-24 forbids today keeps its turn; one refused twice is tried
+  again at the next idea job, after a free idea in this one. With none left the channel chooses freely.
 - **BR-26 Fact check (spec 0030), every channel:** after the originality gate and before narration every
   script (with its Short, the title drawn on screen and the closing line) is checked by a separate request that searches the web. Each figure, date, quote,
   named event, study result and claim presented as current is "supported", "contradicted", "outdated" or

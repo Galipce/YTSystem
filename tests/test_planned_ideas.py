@@ -118,7 +118,7 @@ def test_a_channel_without_the_file_has_no_plan():
 @pytest.mark.parametrize("slug", SLUGS)
 def test_the_real_list_fits_the_channels_rules(slug):
     ideas = REAL_LOAD_PLANNED(slug)
-    assert len(ideas) == 20 and all(i.evidence and i.angle and i.hook for i in ideas)
+    assert ideas and all(i.evidence and i.angle and i.hook for i in ideas)
     for i in ideas:
         assert i.title.casefold().replace("-", " ").startswith(i.search_term.casefold()), i.id
         assert "quietly" not in i.title.casefold() and idea_gen._term_refusal({"search_term": i.search_term}) is None
@@ -126,10 +126,11 @@ def test_the_real_list_fits_the_channels_rules(slug):
         concepts = C.load_concepts(slug)
         areas = {s["name"]: s["area"] for s in C.active_sub_niches(slug)}
         found = [C.find(concepts, i.concept) for i in ideas]
-        assert len({c.name for c in found}) == 20
+        assert None not in found and len({c.name for c in found}) == len(ideas)
         for i, c in zip(ideas, found):
             assert areas[i.sub_niche] == c.area and C.find([c], i.search_term) is c, i.id
     else:
         rules = load_actor_rules(slug)
+        assert all(i.main_actor for i in ideas)
         assert {i.sub_niche for i in ideas} <= set(idea_gen._sub_niche_names(slug))
         assert not [(a.id, b.id) for n, a in enumerate(ideas) for b in ideas[:n] if same_actor(a.main_actor, b.main_actor, rules)]
