@@ -1,0 +1,166 @@
+# Spec 0035 - Delta Ledger's next videos, first entry first (shared/planned_ideas.py). Each idea is tried once; when all
+# are made the channel chooses freely again. Reorder, edit or delete freely (a deploy, no code change); never
+# reuse an id. `evidence` is for the owner: YouTube views measured 2027-01-02 on videos of the last 12 months;
+# "small channel" = its last 30 videos have a median under 8,000 views, or it has fewer than 30 videos.
+# Chosen for: promise against outcome, a name people search, and proof that a small channel was watched with it.
+ideas:
+  - id: foxconn-wisconsin
+    main_actor: "Foxconn"
+    search_term: "foxconn wisconsin"
+    sub_niche: capex_dosyalari
+    title: "Foxconn Wisconsin: 13,000 Promised Jobs and What Was Built"
+    angle: "Foxconn's 2017 promise of 13,000 jobs and a 10 billion dollar plant, against the state's own job audits, the contract rewritten in 2021 and what stands on the site now, Microsoft's data centers included. Sources: the WEDC contract and audits, Wisconsin legislative records."
+    hook: "State the promise as it was announced at the White House, number first, then the number the state later certified."
+    evidence: "small channel (7 videos, median 286) got 25,391"
+  - id: nokia-downfall
+    main_actor: "Nokia"
+    search_term: "nokia downfall"
+    sub_niche: emsal_tarihsel
+    title: "Nokia Downfall: From 40% of All Phones to a Sale"
+    angle: "How the company that sold about four in ten phones in 2007 sold its phone business to Microsoft six years later. The decisions between, year by year, from annual reports and the 2011 \"burning platform\" memo."
+    hook: "Open with the market share at the top and the date it was sold."
+    evidence: "small channels got 457,144, 314,427 and 273,871"
+  - id: openai-stargate
+    main_actor: "OpenAI"
+    search_term: "openai stargate"
+    sub_niche: capex_dosyalari
+    title: "OpenAI Stargate: The $500 Billion Plan, Site by Site"
+    angle: "The 500 billion dollar plan announced in January 2025 against what has been financed, permitted and switched on since. Separate announced, signed and running; use company releases, lender filings and local permits."
+    hook: "Open with 500 billion dollars and the 100 billion said to start immediately."
+    evidence: "small channels (medians 248 and 5,600) got 303,340 and 29,315"
+  - id: meta-metaverse
+    main_actor: "Meta"
+    search_term: "metaverse"
+    sub_niche: kanitlar_ai_economy
+    title: "Metaverse: What Meta Spent and What People Used"
+    angle: "Reality Labs' yearly operating losses in Meta's 10-K filings against what Meta said about users, from the 2021 renaming on. What the losses bought that is still used, the glasses included."
+    hook: "Open with the total loss added up from the filings."
+    evidence: "median of 16 videos 205,897; small channel got 1,020,082"
+  - id: waymo-safety
+    main_actor: "Waymo"
+    search_term: "waymo"
+    sub_niche: kanitlar_ai_economy
+    title: "Waymo: The Crash Numbers Behind the Safety Claim"
+    angle: "Waymo's published safety comparison with human drivers: what is counted, over how many miles, and what the federal crash reports and recalls add. Say plainly where the claim holds."
+    hook: "Open with the percentage Waymo publishes, stated as true."
+    evidence: "median of 16 videos 49,178; small channel (median 204) got 54,314"
+  - id: blackberry-fall
+    main_actor: "BlackBerry"
+    search_term: "blackberry"
+    sub_niche: emsal_tarihsel
+    title: "BlackBerry Peaked After the iPhone Came Out. Then It Vanished"
+    angle: "From about half of US smartphones to almost none: what the company said about the iPhone at the time against its own subscriber and sales figures in its annual reports. Subscribers kept growing for years after the iPhone, which is the part most retellings miss."
+    hook: "Open with the peak share, then the year subscribers still grew."
+    evidence: "small channels got 195,200 and 174,821"
+  - id: intel-ohio
+    main_actor: "Intel"
+    search_term: "intel ohio"
+    sub_niche: capex_dosyalari
+    title: "Intel Ohio: The $20 Billion Fab That Keeps Moving"
+    angle: "The plant announced in January 2022 with chips due in 2025, against each revised date, the CHIPS Act award and the state's own incentive agreement. What has been built and what each delay was blamed on."
+    hook: "Open with the first opening date and the current one."
+    evidence: "small channels (medians 1,200 and 2,750) got 42,582 and 26,234"
+  - id: google-glass
+    main_actor: "Google"
+    search_term: "google glass"
+    sub_niche: emsal_tarihsel
+    title: "Google Glass Cost $1,500. Why It Comes Back Now"
+    angle: "The 2013 glasses sold to testers for 1,500 dollars and stopped in 2015, the factory version stopped in 2023, and the new AI glasses: which of the old reasons for failing are solved and which are not."
+    hook: "Open with the price and the day sales stopped."
+    evidence: "median of 19 videos 63,263; small channel (median 983) got 60,259"
+  - id: sega-dreamcast
+    main_actor: "Sega"
+    search_term: "sega dreamcast"
+    sub_niche: emsal_tarihsel
+    title: "Sega Dreamcast: Sold Out at Launch, Dead in 18 Months"
+    angle: "A record US launch in September 1999 and the end of production announced in January 2001. The launch numbers were real, so why was it over: debt from earlier consoles, piracy, and the PlayStation 2, from Sega annual reports."
+    hook: "Open with the launch-day sales figure."
+    evidence: "small channel (median 1,950) got 91,920"
+  - id: tesla-optimus
+    main_actor: "Tesla"
+    search_term: "tesla optimus"
+    sub_niche: kanitlar_ai_economy
+    title: "Tesla Optimus: The Robot Count, Promised and Real"
+    angle: "Elon Musk's dated statements about how many Optimus robots would be working and when, against what Tesla's filings and calls later reported. Only dated quotes and filings, no rumours."
+    hook: "Open with the number promised for a year that has passed."
+    evidence: "median of 16 videos 37,660; small channel (median 390) got 36,327"
+  - id: xerox-parc
+    main_actor: "Xerox"
+    search_term: "xerox parc"
+    sub_niche: emsal_tarihsel
+    title: "Xerox PARC Built the Modern Office in 1973. Who Got Paid"
+    angle: "The Alto of 1973 had windows, a mouse and a network. What Xerox earned from PARC after all, the laser printer above all, against the legend that it gave everything away."
+    hook: "Open with 1973 and what was already on the desk."
+    evidence: "small channels (medians 230 and 5,400) got 40,500 and 86,198"
+  - id: builder-ai
+    main_actor: "Builder.ai"
+    search_term: "builder ai"
+    sub_niche: kanitlar_ai_economy
+    title: "Builder AI: A $1.5 Billion Startup and Its Sales Figures"
+    angle: "The London startup valued at about 1.5 billion dollars that entered insolvency in 2025: the revenue it told lenders against the revenue found later, and what is and is not proven about engineers doing the AI work."
+    hook: "Open with the valuation and the insolvency date."
+    evidence: "median of 17 videos 29,959; small channel (median 643) got 46,502"
+  - id: apple-car
+    main_actor: "Apple"
+    search_term: "apple car"
+    sub_niche: emsal_tarihsel
+    title: "Apple Car: Ten Years of Work and No Car"
+    angle: "Project Titan from about 2014 to its end in February 2024: what testing permits, patents and court cases show it was, and what the staff moved to. Only what documents and named reporting support."
+    hook: "Open with ten years and zero cars."
+    evidence: "median of 15 videos 139,023; small channel (median 1,100) got 42,289"
+  - id: napster-shutdown
+    main_actor: "Napster"
+    search_term: "napster"
+    sub_niche: emsal_tarihsel
+    title: "Napster Had 80 Million Users and Closed in Two Years"
+    angle: "What the 2001 injunction really ordered, what happened to record sales before and after, and which of the two sides won in the end. Court rulings and RIAA figures. Link to AI training lawsuits only where a ruling cites it."
+    hook: "Open with the user count and the shutdown month."
+    evidence: "small channel (median 5,400) got 114,614"
+  - id: amazon-alexa
+    main_actor: "Amazon"
+    search_term: "amazon alexa"
+    sub_niche: kanitlar_ai_economy
+    title: "Amazon Alexa: Hundreds of Millions Sold, Billions Lost"
+    angle: "Amazon's device count against the reported losses of its devices unit, and whether the paid AI version changes the sum. Keep the company's figures and the newspaper's figures apart."
+    hook: "Open with the number of devices Amazon says it sold."
+    evidence: "median of 15 videos 70,991; small channel (median 874) got 59,356"
+  - id: concorde-economics
+    main_actor: "Concorde"
+    search_term: "concorde"
+    sub_niche: emsal_tarihsel
+    title: "Concorde Economics: 14 Planes, 27 Years, and the Bill"
+    angle: "Only 14 aircraft entered airline service. What governments paid, what British Airways earned on it, and which reason ended it in 2003. Parliamentary records and airline reports."
+    hook: "Open with how many were ordered and how many flew passengers."
+    evidence: "median of 10 videos 306,316; small channels got 306,316 and 37,375"
+  - id: theranos-technology
+    main_actor: "Theranos"
+    search_term: "theranos"
+    sub_niche: emsal_tarihsel
+    title: "Theranos: What the Machine Could Really Test"
+    angle: "How many of the tests it sold ran on its own device, from the federal inspection report, the SEC complaint and trial exhibits. The technology story, not the personality story."
+    hook: "Open with the number of tests advertised against the number run on its own machine."
+    evidence: "median of 6 videos 3,037,348; small channel (median 1,700) got 376,892"
+  - id: myspace-sale
+    main_actor: "MySpace"
+    search_term: "myspace"
+    sub_niche: emsal_tarihsel
+    title: "MySpace Sold for $580 Million, Then for $35 Million"
+    angle: "Two prices six years apart. The 2006 Google advertising deal and its page-view targets against the usual story that Facebook was simply better. News Corp filings."
+    hook: "Open with the two prices."
+    evidence: "median of 13 videos 50,460; small channel (median 5,400) got 61,441"
+  - id: general-magic
+    main_actor: "General Magic"
+    search_term: "general magic"
+    sub_niche: emsal_tarihsel
+    title: "General Magic Designed the Smartphone in 1994"
+    angle: "A pocket device with a touch screen, apps and messages, backed by Apple, Sony and AT&T, sold in the low thousands. What was missing in 1994, from its own IPO filing."
+    hook: "Open with 1994 and the list of what the device could do."
+    evidence: "small channel (median 5,550) got 23,183"
+  - id: hyperloop-one
+    main_actor: "Hyperloop One"
+    search_term: "hyperloop"
+    sub_niche: capex_dosyalari
+    title: "Hyperloop: $450 Million Raised, 500 Meters Built"
+    angle: "Ten years after the 2013 paper the best known company closed. The money raised, the one passenger test and the speeds reached against the speeds promised."
+    hook: "Open with the speed promised and the speed of the only ride with people."
+    evidence: "small channels got 164,987, 30,568 and 9,697"

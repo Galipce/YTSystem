@@ -60,3 +60,15 @@ def calendar_on_the_hour(monkeypatch):
         return _as_shipped(slug, real(slug, *args, **kwargs))
 
     monkeypatch.setattr(uploader, "load_calendar", load_calendar)
+
+
+from shared import planned_ideas  # noqa: E402
+
+REAL_LOAD_PLANNED = planned_ideas.load_planned
+
+
+@pytest.fixture(autouse=True)
+def no_planned_ideas(monkeypatch):
+    """Spec 0035: the owner's list changes often, so no other test depends on it; its own tests
+    (tests/test_planned_ideas.py) give a list or read the real one."""
+    monkeypatch.setattr(planned_ideas, "load_planned", lambda *a, **k: [])

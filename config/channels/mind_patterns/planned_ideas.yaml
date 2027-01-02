@@ -1,0 +1,166 @@
+# Spec 0035 - Mind Patterns's next videos, first entry first (shared/planned_ideas.py). Each idea is tried once; when all
+# are made the channel chooses freely again. Reorder, edit or delete freely (a deploy, no code change); never
+# reuse an id. `evidence` is for the owner: YouTube views measured 2027-01-02 on videos of the last 12 months;
+# "small channel" = its last 30 videos have a median under 8,000 views, or it has fewer than 30 videos.
+# Chosen from the unused concepts: measured interest first, then how well one scene shows it.
+ideas:
+  - id: emotional-intelligence
+    concept: "Emotional Intelligence"
+    search_term: "emotional intelligence"
+    sub_niche: work_failure_psychology
+    title: "Emotional Intelligence: The 5 Parts and the One Most People Skip"
+    angle: "Goleman's five parts at one tense work meeting, each shown by what the same person does a second later. Say what research disputes: how far it predicts performance beyond ability and personality."
+    hook: "One sharp email arrives; five people read it and only one waits before answering."
+    evidence: "median 55,236; small channels (medians 3,200 and 6,750) got 55,236 and 240,881"
+  - id: anxious-attachment
+    concept: "Anxious Attachment"
+    search_term: "anxious attachment"
+    sub_niche: loneliness_psychology
+    title: "Anxious Attachment: Why a Late Reply Feels Like Goodbye"
+    angle: "What happens in the three hours between a message and its answer, and why checking the phone makes it worse. Everyday behaviour, a tendency and not a diagnosis; attachment can change over time."
+    hook: "A message is read at 9:14 and not answered; follow the next ten minutes."
+    evidence: "median 18,631; small channel (median 6,150) got 20,485"
+  - id: cognitive-dissonance
+    concept: "Cognitive Dissonance"
+    search_term: "cognitive dissonance"
+    sub_niche: decision_psychology
+    title: "Cognitive Dissonance: Why You Defend a Choice You Regret"
+    angle: "Festinger and Carlsmith's 1959 result: people paid 1 dollar to call a dull task fun believed it more than people paid 20. Then the same turn in a purchase you defend. Mention the large repeat study of 2024 and what it found."
+    hook: "Two people tell the same lie, one for 1 dollar and one for 20; ask who ends up believing it."
+    evidence: "median 17,047, but songs with this title are among the results; 10 search suggestions"
+  - id: overtrading
+    concept: "Investor Overconfidence"
+    search_term: "overtrading"
+    sub_niche: money_psychology
+    title: "Overtrading: Why the Busiest Investors Earned the Least"
+    angle: "Barber and Odean's brokerage accounts: the households that traded most earned clearly less than the market. Why each trade still felt right. A study of behaviour, never advice on what to buy."
+    hook: "Two accounts start the same morning; one is touched every day."
+    evidence: "median 10,557; small channel (median 2,400) got 9,001"
+  - id: rejection-in-love
+    concept: "Romantic Rejection"
+    search_term: "rejection in love"
+    sub_niche: breakup_heartbreak_psychology
+    title: "Rejection in Love: Why You Want Them More After No"
+    angle: "Fisher's 2010 brain scans of people recently rejected, looking at a photo of the person: areas linked to reward and craving were active. What that does and does not prove from 15 people."
+    hook: "The answer was no, and the wanting gets stronger; ask why."
+    evidence: "median 18,510; small channels (medians 907, 967, 1,300) got 32,843, 14,417 and 54,327"
+  - id: flow-state
+    concept: "Flow"
+    search_term: "flow state"
+    sub_niche: procrastination_psychology
+    title: "Flow State: Why It Never Comes When You Chase It"
+    angle: "The balance of challenge and skill, shown as one task made too easy, too hard and just right. Conditions you can set and the part you cannot force."
+    hook: "The same hour of work feels like ten minutes or like four hours; show both clocks."
+    evidence: "median 6,805, top 10,484,491"
+  - id: halo-effect
+    concept: "Halo Effect"
+    search_term: "halo effect"
+    sub_niche: decision_psychology
+    title: "Halo Effect: How One Good Trait Hides Five Bad Ones"
+    angle: "Thorndike's officers rated by their superiors in 1920: looks, intelligence and character moved together far too neatly. Then a job interview and a product page."
+    hook: "Show one photo and ask for an opinion about honesty."
+    evidence: "median 6,622, top 256,493"
+  - id: fixed-mindset
+    concept: "Growth Mindset"
+    search_term: "fixed mindset"
+    sub_niche: work_failure_psychology
+    title: "Fixed Mindset: What the Big Studies Really Found"
+    angle: "Dweck's idea against the large trials: the 2019 national study of US ninth graders found a small gain, mostly for lower achieving students. What survives is smaller and more useful than the poster version."
+    hook: "Everyone was told to add the word yet; then 12,000 students were measured."
+    evidence: "median 38,513; small channel (median 1,450) got 140,488"
+  - id: secure-attachment
+    concept: "Secure Attachment"
+    search_term: "secure attachment"
+    sub_niche: loneliness_psychology
+    title: "Secure Attachment: What Calm Couples Do in an Argument"
+    angle: "One disagreement played twice, the second time with a secure reply at each turn. Small observable moves and the evidence that security can grow in adults."
+    hook: "The same argument starts twice with the same words and ends differently."
+    evidence: "median 18,631, 10 of 13 videos above 10,000"
+  - id: scarcity-mindset
+    concept: "Scarcity Mindset"
+    search_term: "scarcity mindset"
+    sub_niche: money_psychology
+    title: "Scarcity Mindset: Why Being Broke Makes Bills Harder"
+    angle: "Mullainathan and Shafir: how too little money takes up attention, with the shopping-mall experiment and the farmers before and after harvest. Say which parts later tests repeated and which they did not."
+    hook: "One car repair bill, two people, the same test; the scores differ."
+    evidence: "median 3,735; channel of 28 videos got 206,953"
+  - id: paradox-of-choice
+    concept: "Choice Overload"
+    search_term: "paradox of choice"
+    sub_niche: decision_psychology
+    title: "Paradox of Choice: 24 Jams, 6 Jams, and Who Bought"
+    angle: "Iyengar and Lepper in 2000, and the later reviews that found the effect often near zero. When many options really hurt and when they do not."
+    hook: "Two tables of jam; the crowd stands at one and the money is at the other."
+    evidence: "small channels got 504,040 and 17,863"
+  - id: power-of-free
+    concept: "Zero Price Effect"
+    search_term: "power of free"
+    sub_niche: money_psychology
+    title: "Power of Free: Why $0 Beats a Better Deal"
+    angle: "The chocolate experiment: one cent less on both, and the choice flips when one becomes free. Then free shipping and the extra item in the basket."
+    hook: "Two chocolates get one cent cheaper and the crowd changes sides."
+    evidence: "weak: most results were not about this concept; chosen because one scene shows it"
+  - id: goal-setting-theory
+    concept: "Goal-Setting Theory"
+    search_term: "goal setting theory"
+    sub_niche: procrastination_psychology
+    title: "Goal Setting Theory: Why \"Do Your Best\" Fails"
+    angle: "Locke and Latham: specific and hard goals beat do your best, on conditions. Then the other side: goals that made people cut corners."
+    hook: "Two teams get the same job; only one is given a number."
+    evidence: "median 5,086, top 86,758"
+  - id: diderot-effect
+    concept: "Diderot Effect"
+    search_term: "diderot effect"
+    sub_niche: money_psychology
+    title: "Diderot Effect: One New Thing, Then Nine More"
+    angle: "Diderot and the red dressing gown that made his room look shabby. Follow one new sofa through a living room and add up the receipt."
+    hook: "A gift arrives and makes everything around it look old."
+    evidence: "small channel (median 2,700) got 12,836; top 70,338"
+  - id: illusion-of-control
+    concept: "Illusion of Control"
+    search_term: "illusion of control"
+    sub_niche: decision_psychology
+    title: "Illusion of Control: Why Your Own Lottery Ticket Feels Luckier"
+    angle: "Langer's lottery: people who picked their own ticket asked about four times more to sell it. Then the lift button and the dice."
+    hook: "Two tickets with the same odds; one owner will not sell."
+    evidence: "small channels (medians 7,250 and 296) got 72,407 and 9,950; some results are songs"
+  - id: money-illusion
+    concept: "Money Illusion"
+    search_term: "money illusion"
+    sub_niche: money_psychology
+    title: "Money Illusion: Why a 5% Raise Can Be a Pay Cut"
+    angle: "Shafir, Diamond and Tversky: people judge the number on the slip, not what it buys. Two salaries, two inflation rates, one shopping basket."
+    hook: "Anna gets 2 percent and Ben gets 5 percent; ask who is better off."
+    evidence: "small channels (medians 7,650 and 238) got 11,874 and 9,734"
+  - id: confirmation-bias
+    concept: "Confirmation Bias"
+    search_term: "confirmation bias"
+    sub_niche: decision_psychology
+    title: "Confirmation Bias: The 2-4-6 Puzzle Most People Fail"
+    angle: "Wason's number puzzle, played with the viewer: people test what fits their rule and hardly ever what would break it. Then one search typed in two ways."
+    hook: "Three numbers follow a rule; the viewer gets a guess before the answer."
+    evidence: "high search interest (10 suggestions); top 1,282,997, median only 84"
+  - id: ben-franklin-effect
+    concept: "Ben Franklin Effect"
+    search_term: "ben franklin effect"
+    sub_niche: loneliness_psychology
+    title: "Ben Franklin Effect: Ask a Favor to Be Liked More"
+    angle: "The borrowed book and the 1969 experiment in which people who returned money as a favour liked the researcher more. Small, polite, real requests, never a trick to control anyone."
+    hook: "A rival lends Franklin a book and the rivalry ends."
+    evidence: "median 366, top 4,761; weak demand, strong single scene"
+  - id: thirty-six-questions
+    concept: "36 Questions"
+    search_term: "36 questions"
+    sub_niche: loneliness_psychology
+    title: "36 Questions: What the 1997 Experiment Really Showed"
+    angle: "Aron's strangers felt closer after 45 minutes than pairs who made small talk. It measured closeness, not love. Show how the questions get deeper step by step."
+    hook: "Two strangers sit down; the last question is one nobody asks at a party."
+    evidence: "small channel (median 3,500) got 12,359"
+  - id: reactance
+    concept: "Psychological Reactance"
+    search_term: "reactance"
+    sub_niche: decision_psychology
+    title: "Reactance: Why Being Told No Makes You Want It"
+    angle: "Brehm's idea that a freedom taken away becomes more attractive, through a teenager, a banned product and a pushy sales page. What wording lowers it."
+    hook: "A sign says do not touch; everyone who was walking past stops."
+    evidence: "top 114,999, median only 46"

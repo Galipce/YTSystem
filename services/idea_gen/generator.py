@@ -20,6 +20,8 @@ from shared.actors import WINDOW as ACTOR_WINDOW
 from shared.actors import load_actor_rules, recent_long_form, repeated_actor
 from shared.db import get_channel, get_session
 from shared.look import load_look
+from shared.planned_ideas import REASON as PLANNED
+from shared.planned_ideas import next_planned, prompt_context
 from shared.llm_client import LLMClient
 from shared.queue import enqueue_up_to, next_idea_slot, production_hold
 from shared.thumbnail_concept import concept_refusal
@@ -394,6 +396,8 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
         recent = await recent_long_form(session, channel_id, ACTOR_WINDOW, now) if actor_rules is not None else None
         # Spec 0023: the channel's thumbnail styles (look.yaml) - an idea's thumbnail concept picks one.
         styles = list(load_look(channel.slug).thumbnail.styles)
+        # Spec 0035: the owner's next planned idea, when the channel has one it may use today.
+        planned = await next_planned(session, channel_id, channel.slug, unused, recent, actor_rules)
 
     trend_context = await _recent_trend_context(channel.niche)
     policy_context = await _recent_policy_context()
@@ -421,7 +425,29 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
     chosen, demand = None, search_demand.NOT_FOUND
     failed_terms: list[str] = []
     failed_concepts: set[str] = set()
-    for search_attempt in range(1, SEARCH_ATTEMPTS + 1):
+    if planned is not None:
+        def planned_refusal(b):
+            # What the owner chose is set here, never left to the answer.
+            b.update(search_term=planned.search_term, sub_niche=planned.sub_niche)
+            if concepts is not None:
+                b["concept_anchor"] = planned.concept
+                return _refusal(b, concepts, unused, active_sub_niches(channel.slug)) or _concept_term_refusal(b, concepts) or _thumbnail_refusal(b, styles)
+            b["main_actor"] = planned.main_actor
+            return _term_refusal(b) or _thumbnail_refusal(b, styles)
+
+        chosen = first = await _one_idea(
+            client, channel.slug, prompt_context(planned) + user_prompt,
+            _brief_schema(channel.slug, [find_concept(concepts, planned.concept).name] if concepts is not None else None,
+                          [planned.sub_niche], styles),
+            planned_refusal, lambda b: f"planned={planned.id}", "Keep the planned idea and fix only that.",
+        )
+        if chosen is None:
+            logger.warning("idea_gen: channel %s - planned idea %s refused twice, choosing freely", channel.slug, planned.id)
+            planned = None
+        else:
+            # The owner's choice stands without search demand; the review card says so.
+            demand = await search_demand.check(planned.search_term)
+    for search_attempt in range(1, SEARCH_ATTEMPTS + 1) if chosen is None else ():
         if concepts is None and actor_rules is None:
             brief = await _one_idea(
                 client, channel.slug, _no_demand_context(failed_terms) + user_prompt,
@@ -520,7 +546,7 @@ async def run_idea_gen(channel_id: uuid.UUID, now: datetime | None = None) -> st
                 video_id=video_id,
                 from_state=None,
                 to_state=VideoState.IDEA,
-                reason="idea_gen",
+                reason=f"{PLANNED}{planned.id}" if planned is not None else "idea_gen",
             )
         )
         await session.commit()
