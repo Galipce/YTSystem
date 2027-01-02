@@ -3,8 +3,10 @@
 from pathlib import Path
 
 import pytest
+from PIL import ImageFont
 
-PROMPTS = Path(__file__).resolve().parents[1] / "prompts"
+ROOT = Path(__file__).resolve().parents[1]
+PROMPTS = ROOT / "prompts"
 
 
 @pytest.mark.parametrize("before, after", [("delta_ledger_v7", "delta_ledger_v8"), ("mind_patterns_v6", "mind_patterns_v7")])
@@ -22,6 +24,25 @@ def test_delta_ledger_scenes_stay_sourced():
 
 
 def test_the_drawing_prompts_name_the_machine_made_look():
-    for name in ("scene_v1.md", "look_v1.md"):
+    for name in ("scene_v2.md", "look_v1.md"):
         text = (PROMPTS / "scene_code" / name).read_text(encoding="utf-8")
         assert "glass panels" in text and "glow" in text and "floating icons" in text
+
+
+@pytest.mark.parametrize("font", ["ArchivoBlack-Regular", "AlfaSlabOne-Regular"])
+@pytest.mark.parametrize("text", ["PROGRESS", "temporary", "capital spending", "26", "markets", "Commitments", "WAREHOUSE",
+                                  "MONTHLY", "$47", "2 a week", "10,000", "3.5%"])
+def test_the_widths_given_to_the_writer_fit_the_real_typeface(font, text):
+    prompt = (PROMPTS / "scene_code" / "scene_v2.md").read_text(encoding="utf-8")
+    assert '0.82 for a capital, 0.66 for a small letter, 0.68 for a digit or "$", 1.0 for "%", 0.35 for a' in prompt
+    assert "20 % wider than the text" in prompt
+    told = sum(0.82 if c.isupper() else 0.66 if c.islower() else 0.68 if c.isdigit() or c == "$" else 1.0 if c == "%" else 0.35
+               for c in text)
+    real = ImageFont.truetype(ROOT / "assets" / "fonts" / f"{font}.ttf", 100).getlength(text) / 100
+    assert real <= told * 1.2, "a frame of the told width would not hold the text"
+    assert told <= real * 1.35, "the writer would leave too much room"
+
+
+def test_the_second_drawing_prompt_kept_every_rule_of_the_first():
+    first, second = ((PROMPTS / "scene_code" / f"scene_v{n}.md").read_text(encoding="utf-8").splitlines() for n in (1, 2))
+    assert [line for line in first[1:] if line not in second] == []

@@ -167,7 +167,7 @@ class _Artist:
                  "shape": self.look.shape, "highlight": self.look.text, "font": "Scene"}
         reply = await self.llm.generate_json(
             prompt=f"Look: {json.dumps(style)}\n\nScenes:\n{json.dumps(items, indent=1, ensure_ascii=False)}",
-            schema=WRITE_SCHEMA, system=_prompt("scene_v1.md"), effort="medium", purpose="scene",
+            schema=WRITE_SCHEMA, system=_prompt("scene_v2.md"), effort="medium", purpose="scene",
             time_limit_s=settings.claude_call_timeout_max_s, attempts=1)
         return {s["index"]: s for s in reply["scenes"]}
 

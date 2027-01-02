@@ -56,6 +56,11 @@ async def _render(runner, **change):
                                font=body["font"], transport=_http(runner))
 
 
+def test_the_page_never_fakes_a_bold_or_italic():
+    """Each typeface has one weight; a thickened letter runs into the next one."""
+    assert "#root *{font-family:Scene!important;font-synthesis:none!important}" in main.page(main.RenderRequest(**BODY))
+
+
 @pytest.mark.parametrize("seconds", [4.0, 4.0001, 4.21, 7.333333, 19.99])
 def test_whole_frames(seconds):
     length = main.whole_frames(seconds)
