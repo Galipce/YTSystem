@@ -30,7 +30,7 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8">
 @font-face{{font-family:Scene;src:url(assets/{font})}}
 html,body{{margin:0;background:{background}}}
 #root{{position:relative;width:1920px;height:1080px;overflow:hidden;background:{background};color:{ink}}}
-#root *{{font-family:Scene!important}}
+#root *{{font-family:Scene!important;font-synthesis:none!important}}
 #scene{{position:absolute;inset:0}}
 #scene>svg{{position:absolute;inset:0;width:1920px;height:1080px}}
 {css}</style></head><body>

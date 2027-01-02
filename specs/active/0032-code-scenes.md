@@ -53,7 +53,7 @@ none — no user interface. The video's history line says how many scenes were d
 - [ ] AC-8 — On the server the render container reaches neither the internet nor Postgres nor Redis, and its environment holds no secret.
 - [ ] AC-9 — Each clip's length is its narration's length, within 0.1 s, at 1920x1080 and 30 fps.
 - [ ] AC-11 — Both channels' newest script prompt holds the scene section and every rule of the version before it; the drawing and look prompts name what looks machine-made.
-- [ ] AC-10 — Live: one real video per channel is finished with drawn scenes, each looked at frame by frame, with no wrong number and no hidden text.
+- [ ] AC-10 — Live: one real video per channel is finished with drawn scenes, each looked at at 2 pictures a second or more, with no wrong number and no text covered or unreadable for half a second or longer (wording: A-4 of the plan).
 
 ## Definition of Done
 - [ ] Every acceptance criterion mapped to proof (test or reproducible observation)

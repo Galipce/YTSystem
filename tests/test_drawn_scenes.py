@@ -193,6 +193,7 @@ async def test_a_failed_look_goes_back_once(tmp_path):
     out, _ = await _draw(claude, tmp_path)
     assert list(out.visuals) == [1] and not out.refused
     asked = claude.writes[1][0][0]
+    assert all("Work out the width of every text" in k["system"] for _, k in claude.writes)
     assert asked["what_was_wrong"] == "the label is covered" and asked["your_last_scene"]["html"] == CODE["html"]
 
 
